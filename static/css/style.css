@@ -3512,3 +3512,157 @@ input[type="range"]::-webkit-slider-thumb {
 }
 
 .filter-bar .filter-stats { margin-left: auto; }
+
+/* ==========================================================
+   数据管理
+   ========================================================== */
+.data-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    align-items: start;
+}
+
+.data-card { padding: 20px; }
+
+.data-desc {
+    font-size: 13px;
+    color: var(--text-secondary);
+    line-height: 1.8;
+    margin: 4px 0 14px;
+}
+
+.data-desc code,
+.data-tip code {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--neon-cyan);
+    background: rgba(0, 240, 255, 0.08);
+    padding: 1px 5px;
+}
+
+.data-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+}
+
+.data-hint { font-size: 12px; color: var(--text-muted); font-family: var(--font-mono); }
+
+.data-tip {
+    margin-top: 14px;
+    font-size: 12px;
+    color: var(--text-muted);
+    line-height: 1.8;
+    padding: 10px 12px;
+    background: rgba(255, 255, 255, 0.03);
+    border-left: 2px solid rgba(0, 240, 255, 0.35);
+}
+
+.export-list { display: flex; flex-direction: column; }
+
+.export-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 4px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.export-row:last-child { border-bottom: none; }
+
+.export-info { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.export-icon { font-size: 18px; }
+.export-name { font-size: 13px; color: var(--text-primary); }
+.export-sub { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+.export-right { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+.export-count { font-size: 12px; color: var(--text-secondary); font-family: var(--font-mono); }
+
+.import-zone {
+    border: 1px dashed rgba(0, 240, 255, 0.35);
+    padding: 22px 16px;
+    text-align: center;
+    cursor: pointer;
+    transition: all .2s;
+    color: var(--text-secondary);
+    font-size: 13px;
+    background: rgba(0, 240, 255, 0.02);
+}
+
+.import-zone:hover {
+    border-color: var(--neon-cyan);
+    background: rgba(0, 240, 255, 0.06);
+    color: var(--neon-cyan);
+}
+
+.import-zone-icon { font-size: 26px; margin-bottom: 6px; opacity: .8; }
+.import-zone-sub { font-size: 11px; color: var(--text-muted); margin-top: 4px; }
+
+.import-preview { margin-top: 14px; }
+
+.import-file-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 8px 10px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.import-file-name { font-size: 12px; color: var(--text-primary); }
+.import-file-meta { font-size: 11px; color: var(--text-muted); font-family: var(--font-mono); margin-right: auto; }
+
+.import-warn {
+    margin-top: 8px;
+    font-size: 12px;
+    color: var(--neon-yellow);
+    background: rgba(255, 242, 0, 0.07);
+    border-left: 2px solid var(--neon-yellow);
+    padding: 8px 10px;
+}
+
+.preview-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 10px;
+    font-size: 11px;
+    font-family: var(--font-mono);
+    table-layout: fixed;
+}
+
+.preview-table th,
+.preview-table td {
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    padding: 6px 8px;
+    text-align: left;
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.preview-table th { color: var(--neon-cyan); background: rgba(0, 240, 255, 0.05); font-weight: 500; }
+
+.import-more { font-size: 11px; color: var(--text-muted); margin-top: 6px; font-family: var(--font-mono); }
+
+.import-result {
+    margin-top: 12px;
+    padding: 12px;
+    border: 1px solid rgba(5, 255, 161, 0.25);
+    background: rgba(5, 255, 161, 0.04);
+}
+
+.import-result-head { display: flex; gap: 16px; font-size: 13px; font-family: var(--font-mono); }
+.import-result-head .ok { color: var(--neon-green); }
+.import-result-head .skip { color: var(--text-secondary); }
+.import-result-head .err { color: var(--neon-pink); }
+
+.import-errors { margin: 8px 0 0 18px; font-size: 12px; color: var(--neon-pink); line-height: 1.7; }
+
+@media (max-width: 1100px) {
+    .data-grid { grid-template-columns: 1fr; }
+}

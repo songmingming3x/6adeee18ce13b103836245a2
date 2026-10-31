@@ -36,6 +36,7 @@ PORT=5002 FLASK_DEBUG=0 python3 app.py
 | 物流跟踪 `/shipments` | 运单与轨迹、状态推进 |
 | 产品管理 `/products` | 产品、库存、出入库流水、批次入库、销售排行、滞销分析 |
 | 标签管理 `/tags` | 标签 CRUD |
+| 数据管理 `/data` | 一键备份数据库、CSV 导出（客户/订单/产品/会员）、CSV 导入（客户/产品，自动识别 UTF-8/GBK）|
 
 ## 会员体系规则
 
@@ -61,6 +62,13 @@ GET    /api/members/stats                    会员经营数据
 GET    /api/contracts/expiring?days=30       合同到期提醒
 POST   /api/contracts/<id>/generate-order    合同生成订单
 POST   /api/cashier/checkout                 收银（支持 use_member_balance）
+
+GET    /api/data/overview                    数据概览（各表条数/库大小）
+GET    /api/backup/db                        下载数据库一致性快照
+GET    /api/export/{customers|orders|products|members}.csv   导出 CSV
+GET    /api/export/template/{customers|products}.csv         导入模板
+POST   /api/import/customers                 CSV 导入客户（multipart: file）
+POST   /api/import/products                  CSV 导入产品（multipart: file）
 ```
 
 ## 目录结构
@@ -84,6 +92,11 @@ instance/crm.db        SQLite 数据库
 - 版本控制：`git log` 查看改动；`instance/*.db` 已忽略，不会误提交数据
 
 ## 变更记录
+
+- **2026-11-01（数据管理）**
+  - 新增 `/data` 数据管理页：数据库备份、四类 CSV 导出、客户/产品 CSV 导入（含预览、判重、错误行提示）
+  - 导入自动识别 UTF-8 / UTF-8-BOM / GBK / GB18030；导出带 BOM，Excel 直接打开不乱码
+  - 备份走 SQLite backup API，服务运行中也能拿到一致性快照
 
 - **2026-11-01**
   - 新增会员体系（等级/储值/充值赠送/积分/流水/冻结），收银台支持会员折扣与余额支付

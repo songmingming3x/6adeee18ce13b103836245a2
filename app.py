@@ -1,6 +1,7 @@
 import os
 from datetime import datetime, timedelta, date
-from flask import Flask, render_template, request, jsonify, redirect, url_for
+from flask import (Flask, render_template, request, jsonify, redirect, url_for,
+                   Response, send_file, after_this_request)
 from config import Config
 from models import db, Customer, Relationship, Tag, Interaction, RELATIONSHIP_TYPES, CustomerProfile, RADAR_METRICS, Shipment, TrackingEvent, SHIPMENT_STATUS, Product, StockMovement, PRODUCT_STATUS, STOCK_MOVEMENT_TYPES, Career, Order, OrderItem, ORDER_STATUS, Contract, CONTRACT_STATUS
 from models import (Member, MemberTransaction, MEMBER_LEVELS, MEMBER_STATUS,
@@ -148,6 +149,10 @@ def create_app():
     @app.route('/members')
     def members_page():
         return render_template('members.html', active_page='members')
+
+    @app.route('/data')
+    def data_page():
+        return render_template('data.html', active_page='data')
 
     @app.route('/customers/<int:customer_id>')
     def customer_detail_page(customer_id):
@@ -4404,6 +4409,454 @@ def create_app():
             'followups': followups[:6],
             'followup_total': len(followups),
             'activity': activity[:8],
+        })
+
+    # ==========================================================
+    # ========== 数据备份 / 导出 / 导入 ========================
+    # ==========================================================
+
+    def _csv_response(filename, headers, rows):
+        """生成带 BOM 的 CSV 下载响应（Excel 直接双击不乱码）"""
+        import csv
+        import io
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(headers)
+        for r in rows:
+            writer.writerow(r)
+        payload = '\ufeff' + buf.getvalue()
+        return Response(
+            payload,
+            mimetype='text/csv; charset=utf-8',
+            headers={'Content-Disposition': f'attachment; filename="{filename}"'},
+        )
+
+    def _dt_text(value):
+        return value.strftime('%Y-%m-%d %H:%M:%S') if value else ''
+
+    def _date_text(value):
+        return value.strftime('%Y-%m-%d') if value else ''
+
+    @app.route('/api/data/overview', methods=['GET'])
+    def data_overview():
+        """数据概览：各表条数 + 数据库文件大小"""
+        db_path = db.engine.url.database
+        size = os.path.getsize(db_path) if db_path and os.path.exists(db_path) else 0
+        updated = datetime.fromtimestamp(os.path.getmtime(db_path)) if size else None
+        return jsonify({
+            'counts': {
+                'customers': Customer.query.count(),
+                'products': Product.query.count(),
+                'orders': Order.query.count(),
+                'contracts': Contract.query.count(),
+                'shipments': Shipment.query.count(),
+                'members': Member.query.count(),
+                'tags': Tag.query.count(),
+            },
+            'db_size': size,
+            'db_size_text': f'{size / 1024 / 1024:.2f} MB',
+            'db_updated_at': _dt_text(updated),
+            'db_path': db_path,
+        })
+
+    @app.route('/api/backup/db', methods=['GET'])
+    def backup_database():
+        """在线备份 SQLite：用 sqlite3 backup API 生成一致性快照再下载"""
+        import sqlite3
+        import tempfile
+
+        src_path = db.engine.url.database
+        if not src_path or not os.path.exists(src_path):
+            return jsonify({'error': '数据库文件不存在'}), 404
+
+        fd, tmp_path = tempfile.mkstemp(suffix='.db')
+        os.close(fd)
+        try:
+            src = sqlite3.connect(src_path)
+            dst = sqlite3.connect(tmp_path)
+            src.backup(dst)
+            dst.close()
+            src.close()
+        except Exception as e:
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+            return jsonify({'error': f'备份失败：{e}'}), 500
+
+        @after_this_request
+        def _cleanup(response):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+            return response
+
+        name = f"crm-backup-{datetime.now().strftime('%Y%m%d-%H%M%S')}.db"
+        return send_file(tmp_path, as_attachment=True, download_name=name,
+                         mimetype='application/octet-stream')
+
+    @app.route('/api/export/customers.csv', methods=['GET'])
+    def export_customers_csv():
+        stage_map = {s['key']: s['label'] for s in SALES_STAGES}
+        status_map = {'active': '活跃', 'potential': '潜在', 'inactive': '不活跃'}
+        headers = ['客户ID', '姓名', '公司', '职位', '电话', '邮箱', '地址', '网站',
+                   '状态', '销售阶段', '预计金额', '部门', '标签',
+                   '会员等级', '会员余额', '会员积分', '创建时间']
+        rows = []
+        for c in Customer.query.order_by(Customer.id.asc()).all():
+            m = c.member_card
+            rows.append([
+                c.id, c.name, c.company or '', c.title or '', c.phone or '', c.email or '',
+                c.address or '', c.website or '',
+                status_map.get(c.status, c.status or ''),
+                stage_map.get(c.sales_stage, c.sales_stage or ''),
+                round(c.estimated_value or 0, 2),
+                c.department or '',
+                '、'.join(t.name for t in c.tags),
+                m.get_level_info()['name'] if m else '',
+                round(m.balance or 0, 2) if m else '',
+                m.points if m else '',
+                _dt_text(c.created_at),
+            ])
+        return _csv_response(f'customers-{datetime.now().strftime("%Y%m%d")}.csv', headers, rows)
+
+    @app.route('/api/export/orders.csv', methods=['GET'])
+    def export_orders_csv():
+        status_map = {s['key']: s['label'] for s in ORDER_STATUS}
+        pay_map = {'cash': '现金', 'wechat': '微信', 'alipay': '支付宝', 'card': '刷卡', 'member': '会员余额'}
+        headers = ['订单号', '客户', '下单时间', '状态', '商品件数', '小计', '优惠', '运费',
+                   '实收金额', '支付方式', '会员余额抵扣', '备注']
+        rows = []
+        for o in Order.query.order_by(Order.id.asc()).all():
+            rows.append([
+                o.order_no,
+                o.customer.name if o.customer else (o.contact_name or ''),
+                _dt_text(o.order_date),
+                status_map.get(o.status, o.status or ''),
+                o.item_count,
+                round(o.subtotal or 0, 2),
+                round(o.discount or 0, 2),
+                round(o.shipping_fee or 0, 2),
+                round(o.total_amount or 0, 2),
+                pay_map.get(o.pay_method or 'cash', o.pay_method or ''),
+                round(o.member_paid or 0, 2),
+                (o.notes or '').replace('\n', ' '),
+            ])
+        return _csv_response(f'orders-{datetime.now().strftime("%Y%m%d")}.csv', headers, rows)
+
+    @app.route('/api/export/products.csv', methods=['GET'])
+    def export_products_csv():
+        status_map = {'active': '在售', 'out_of_stock': '缺货', 'discontinued': '停产'}
+        headers = ['SKU', '名称', '分类', '品牌', '规格', '单位', '成本价', '售价',
+                   '库存', '安全库存', '状态', '累计出货量', '累计出货金额']
+        rows = []
+        for p in Product.query.order_by(Product.id.asc()).all():
+            rows.append([
+                p.sku, p.name, p.category or '', p.brand or '', p.spec or '', p.unit or '',
+                round(p.cost_price or 0, 2), round(p.selling_price or 0, 2),
+                p.stock or 0, p.safety_stock or 0,
+                status_map.get(p.status, p.status or ''),
+                p.shipped_quantity or 0, round(p.shipped_amount or 0, 2),
+            ])
+        return _csv_response(f'products-{datetime.now().strftime("%Y%m%d")}.csv', headers, rows)
+
+    @app.route('/api/export/members.csv', methods=['GET'])
+    def export_members_csv():
+        headers = ['会员卡号', '客户', '电话', '公司', '等级', '余额', '累计充值',
+                   '累计赠送', '累计消费', '积分', '状态', '开卡时间', '有效期']
+        rows = []
+        for m in Member.query.order_by(Member.id.asc()).all():
+            cust = m.customer
+            rows.append([
+                m.member_no,
+                cust.name if cust else '',
+                cust.phone if cust else '',
+                cust.company if cust else '',
+                m.get_level_info()['name'],
+                round(m.balance or 0, 2),
+                round(m.total_recharge or 0, 2),
+                round(m.total_bonus or 0, 2),
+                round(m.total_consumed or 0, 2),
+                m.points or 0,
+                m.get_status_info()['label'],
+                _dt_text(m.joined_at),
+                _date_text(m.expires_at),
+            ])
+        return _csv_response(f'members-{datetime.now().strftime("%Y%m%d")}.csv', headers, rows)
+
+    @app.route('/api/export/template/<kind>.csv', methods=['GET'])
+    def export_import_template(kind):
+        """下载导入模板（表头 + 一行示例）"""
+        if kind == 'customers':
+            headers = ['姓名', '公司', '职位', '电话', '邮箱', '地址', '网站',
+                       '状态', '销售阶段', '预计金额', '部门', '标签', '备注']
+            sample = ['张三', '示例科技有限公司', '采购经理', '13800000000',
+                      'zhangsan@example.com', '上海市浦东新区', 'https://example.com',
+                      '活跃', '意向', 50000, '采购部', '重要客户、待跟进', '通过展会认识']
+            return _csv_response('customers-template.csv', headers, [sample])
+        if kind == 'products':
+            headers = ['SKU', '名称', '分类', '品牌', '规格', '单位', '成本价', '售价',
+                       '库存', '安全库存', '状态', '描述']
+            sample = ['SKU-DEMO-001', '示例产品', '软件', '自有品牌', '标准版', '套',
+                      1000, 2000, 100, 10, '在售', '示例描述']
+            return _csv_response('products-template.csv', headers, [sample])
+        return jsonify({'error': '未知模板类型'}), 404
+
+    # ---------- 导入 ----------
+
+    def _norm_header(text):
+        return (text or '').strip().lower().replace(' ', '').replace('_', '').replace('-', '')
+
+    def _read_upload_csv(upload):
+        """读取上传的 CSV，自动识别 UTF-8 / GBK，返回 (表头, 行列表)"""
+        import csv
+        import io
+
+        raw = upload.read()
+        if not raw:
+            return None, None, '文件是空的'
+        text = None
+        for enc in ('utf-8-sig', 'utf-8', 'gbk', 'gb18030'):
+            try:
+                text = raw.decode(enc)
+                break
+            except UnicodeDecodeError:
+                continue
+        if text is None:
+            return None, None, '无法识别文件编码，请另存为 UTF-8 或 GBK 的 CSV'
+
+        reader = csv.DictReader(io.StringIO(text))
+        if not reader.fieldnames:
+            return None, None, 'CSV 没有表头'
+        rows = list(reader)
+        if len(rows) > 5000:
+            return None, None, '单次最多导入 5000 行'
+        return reader.fieldnames, rows, None
+
+    def _map_headers(fieldnames, aliases):
+        """把任意表头映射到标准字段名"""
+        normalized = {canon: {_norm_header(x) for x in names} for canon, names in aliases.items()}
+        mapping = {}
+        for raw in fieldnames or []:
+            h = _norm_header(raw)
+            for canon, names in normalized.items():
+                if h in names:
+                    mapping[raw] = canon
+                    break
+        return mapping
+
+    def _cell(record, key):
+        return str(record.get(key) or '').strip()
+
+    def _num(value, default=0.0):
+        text = str(value or '').replace('¥', '').replace('￥', '').replace(',', '').strip()
+        if not text:
+            return default
+        try:
+            return round(float(text), 2)
+        except ValueError:
+            return None
+
+    @app.route('/api/import/customers', methods=['POST'])
+    def import_customers_csv():
+        upload = request.files.get('file')
+        if not upload:
+            return jsonify({'error': '请上传 CSV 文件'}), 400
+
+        fieldnames, rows, err = _read_upload_csv(upload)
+        if err:
+            return jsonify({'error': err}), 400
+
+        aliases = {
+            'name': ['姓名', '客户姓名', '客户', 'name'],
+            'company': ['公司', '公司名称', 'company'],
+            'title': ['职位', 'title'],
+            'phone': ['电话', '手机', '手机号', '联系电话', 'phone'],
+            'email': ['邮箱', 'email'],
+            'address': ['地址', 'address'],
+            'website': ['网站', '网址', 'website'],
+            'status': ['状态', 'status'],
+            'sales_stage': ['销售阶段', '阶段', 'salesstage', 'stage'],
+            'estimated_value': ['预计金额', '预计成交金额', 'estimatedvalue', 'value'],
+            'department': ['部门', 'department'],
+            'tags': ['标签', 'tags'],
+            'notes': ['备注', 'notes'],
+        }
+        mapping = _map_headers(fieldnames, aliases)
+        if 'name' not in mapping.values():
+            return jsonify({'error': 'CSV 里找不到「姓名」列，请用模板表头'}), 400
+
+        status_map = {'活跃': 'active', '潜在': 'potential', '不活跃': 'inactive'}
+        stage_map = {s['label']: s['key'] for s in SALES_STAGES}
+        stage_keys = {s['key'] for s in SALES_STAGES}
+        tag_colors = ['#05ffa1', '#00f0ff', '#ff2a6d', '#fff200', '#b967ff', '#ff6b00']
+
+        created = skipped = 0
+        errors = []
+        for idx, row in enumerate(rows, start=2):
+            record = {canon: row.get(raw) for raw, canon in mapping.items()}
+            name = _cell(record, 'name')
+            if not name:
+                errors.append({'row': idx, 'message': '姓名为空'})
+                continue
+
+            phone = _cell(record, 'phone')
+            exists = Customer.query.filter(Customer.name == name)
+            if phone:
+                exists = exists.filter(Customer.phone == phone)
+            if exists.first():
+                skipped += 1
+                continue
+
+            value = _num(_cell(record, 'estimated_value'), 0)
+            if value is None:
+                errors.append({'row': idx, 'message': f'预计金额「{_cell(record, "estimated_value")}」不是数字'})
+                continue
+
+            status = _cell(record, 'status')
+            status = status_map.get(status, status if status in status_map.values() else 'active')
+
+            stage = _cell(record, 'sales_stage')
+            stage = stage_map.get(stage, stage if stage in stage_keys else 'lead')
+
+            customer = Customer(
+                name=name,
+                company=_cell(record, 'company') or None,
+                title=_cell(record, 'title') or None,
+                phone=phone or None,
+                email=_cell(record, 'email') or None,
+                address=_cell(record, 'address') or None,
+                website=_cell(record, 'website') or None,
+                notes=_cell(record, 'notes') or None,
+                status=status,
+                sales_stage=stage,
+                estimated_value=value,
+                department=_cell(record, 'department') or None,
+            )
+            db.session.add(customer)
+            db.session.flush()
+
+            tag_text = _cell(record, 'tags')
+            if tag_text:
+                for raw_tag in tag_text.replace('，', '、').replace(',', '、').replace(';', '、').split('、'):
+                    tag_name = raw_tag.strip()
+                    if not tag_name:
+                        continue
+                    tag = Tag.query.filter_by(name=tag_name).first()
+                    if not tag:
+                        tag = Tag(name=tag_name, color=tag_colors[len(tag_name) % len(tag_colors)])
+                        db.session.add(tag)
+                        db.session.flush()
+                    if tag not in customer.tags:
+                        customer.tags.append(tag)
+
+            created += 1
+
+        db.session.commit()
+        return jsonify({
+            'created': created,
+            'skipped': skipped,
+            'total': len(rows),
+            'errors': errors[:50],
+            'error_count': len(errors),
+            'message': f'导入完成：新增 {created} 条，跳过重复 {skipped} 条，失败 {len(errors)} 条',
+        })
+
+    @app.route('/api/import/products', methods=['POST'])
+    def import_products_csv():
+        upload = request.files.get('file')
+        if not upload:
+            return jsonify({'error': '请上传 CSV 文件'}), 400
+
+        fieldnames, rows, err = _read_upload_csv(upload)
+        if err:
+            return jsonify({'error': err}), 400
+
+        aliases = {
+            'sku': ['sku', '编码', '产品编码', '条码', '产品编号'],
+            'name': ['名称', '产品名称', 'name'],
+            'category': ['分类', 'category'],
+            'brand': ['品牌', 'brand'],
+            'spec': ['规格', '型号', 'spec'],
+            'unit': ['单位', 'unit'],
+            'cost_price': ['成本价', 'costprice', 'cost'],
+            'selling_price': ['售价', '销售价', 'sellingprice', 'price'],
+            'stock': ['库存', 'stock'],
+            'safety_stock': ['安全库存', 'safetystock'],
+            'status': ['状态', 'status'],
+            'description': ['描述', '说明', 'description'],
+        }
+        mapping = _map_headers(fieldnames, aliases)
+        if 'name' not in mapping.values():
+            return jsonify({'error': 'CSV 里找不到「名称」列，请用模板表头'}), 400
+
+        status_map = {'在售': 'active', '缺货': 'out_of_stock', '停产': 'discontinued'}
+        created = skipped = 0
+        errors = []
+        seq = Product.query.count()
+
+        for idx, row in enumerate(rows, start=2):
+            record = {canon: row.get(raw) for raw, canon in mapping.items()}
+            name = _cell(record, 'name')
+            if not name:
+                errors.append({'row': idx, 'message': '名称为空'})
+                continue
+
+            sku = _cell(record, 'sku')
+            if sku:
+                if Product.query.filter_by(sku=sku).first():
+                    skipped += 1
+                    continue
+            else:
+                if Product.query.filter_by(name=name).first():
+                    skipped += 1
+                    continue
+                seq += 1
+                sku = f'IMP{datetime.now().strftime("%Y%m%d")}{seq:04d}'
+                while Product.query.filter_by(sku=sku).first():
+                    seq += 1
+                    sku = f'IMP{datetime.now().strftime("%Y%m%d")}{seq:04d}'
+
+            cost = _num(_cell(record, 'cost_price'), 0)
+            price = _num(_cell(record, 'selling_price'), 0)
+            if cost is None or price is None:
+                errors.append({'row': idx, 'message': '成本价/售价包含非数字内容'})
+                continue
+            stock = _num(_cell(record, 'stock'), 0)
+            safety = _num(_cell(record, 'safety_stock'), 0)
+            if stock is None or safety is None:
+                errors.append({'row': idx, 'message': '库存/安全库存包含非数字内容'})
+                continue
+
+            status = _cell(record, 'status')
+            status = status_map.get(status, status if status in status_map.values() else 'active')
+
+            product = Product(
+                sku=sku,
+                name=name,
+                category=_cell(record, 'category') or None,
+                brand=_cell(record, 'brand') or None,
+                spec=_cell(record, 'spec') or None,
+                unit=_cell(record, 'unit') or '件',
+                cost_price=cost,
+                selling_price=price,
+                stock=int(stock),
+                safety_stock=int(safety),
+                status=status,
+                description=_cell(record, 'description') or None,
+            )
+            db.session.add(product)
+            created += 1
+
+        db.session.commit()
+        return jsonify({
+            'created': created,
+            'skipped': skipped,
+            'total': len(rows),
+            'errors': errors[:50],
+            'error_count': len(errors),
+            'message': f'导入完成：新增 {created} 个产品，跳过重复 {skipped} 个，失败 {len(errors)} 个',
         })
 
     return app

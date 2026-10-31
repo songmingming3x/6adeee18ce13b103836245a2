@@ -1,0 +1,178 @@
+{% extends "base.html" %}
+{% block title %}数据管理 - CRM{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">📥 数据管理</h1>
+        <p class="page-subtitle">BACKUP / EXPORT / IMPORT // 数据是你的资产，记得常备份</p>
+    </div>
+    <div class="flex gap-2">
+        <button class="btn btn-primary" onclick="downloadBackup()">💾 立即备份数据库</button>
+    </div>
+</div>
+
+<!-- 概览 -->
+<div class="kpi-grid" id="data-kpi">
+    <div class="kpi-card">
+        <div class="kpi-icon" style="color: var(--neon-cyan);">🗄️</div>
+        <div class="kpi-value" id="data-db-size" style="color: var(--neon-cyan);">-</div>
+        <div class="kpi-label">数据库大小</div>
+        <div class="kpi-sub" id="data-db-updated">-</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-icon" style="color: var(--neon-green);">👥</div>
+        <div class="kpi-value" id="data-customers">0</div>
+        <div class="kpi-label">客户</div>
+        <div class="kpi-sub" id="data-members">会员 0</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-icon" style="color: var(--neon-yellow);">🛒</div>
+        <div class="kpi-value" id="data-products" style="color: var(--neon-yellow);">0</div>
+        <div class="kpi-label">产品</div>
+        <div class="kpi-sub" id="data-orders">订单 0</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-icon" style="color: var(--neon-pink);">🧾</div>
+        <div class="kpi-value" id="data-contracts" style="color: var(--neon-pink);">0</div>
+        <div class="kpi-label">合同</div>
+        <div class="kpi-sub" id="data-shipments">运单 0</div>
+    </div>
+</div>
+
+<div class="data-grid">
+    <!-- 备份 -->
+    <div class="card data-card">
+        <div class="card-header">
+            <span class="card-title">💾 数据库备份</span>
+        </div>
+        <p class="data-desc">
+            下载一份完整的 <code>crm.db</code> 快照（客户、订单、合同、会员、流水全在里面）。
+            备份使用 SQLite 官方 backup API 生成，运行中也能保证一致性。
+        </p>
+        <div class="data-actions">
+            <button class="btn btn-primary" onclick="downloadBackup()">⬇️ 下载备份</button>
+            <span class="data-hint" id="last-backup">本机还没备份过</span>
+        </div>
+        <p class="data-tip">
+            恢复方法：先停掉服务 → 把备份文件改名为 <code>crm.db</code> 放回
+            <code>instance/</code> 目录 → 重新启动。
+        </p>
+    </div>
+
+    <!-- 导出 -->
+    <div class="card data-card">
+        <div class="card-header">
+            <span class="card-title">📤 导出 CSV</span>
+            <span class="card-sub">UTF-8 带 BOM，Excel 双击直接打开</span>
+        </div>
+        <div class="export-list" id="export-list">
+            <div class="export-row">
+                <div class="export-info">
+                    <span class="export-icon">👥</span>
+                    <div>
+                        <div class="export-name">客户</div>
+                        <div class="export-sub">含标签、销售阶段、会员等级与余额</div>
+                    </div>
+                </div>
+                <div class="export-right">
+                    <span class="export-count" id="count-customers">-</span>
+                    <button class="btn btn-sm" onclick="exportCsv('customers')">导出</button>
+                </div>
+            </div>
+            <div class="export-row">
+                <div class="export-info">
+                    <span class="export-icon">🧾</span>
+                    <div>
+                        <div class="export-name">订单</div>
+                        <div class="export-sub">含支付方式与会员余额抵扣</div>
+                    </div>
+                </div>
+                <div class="export-right">
+                    <span class="export-count" id="count-orders">-</span>
+                    <button class="btn btn-sm" onclick="exportCsv('orders')">导出</button>
+                </div>
+            </div>
+            <div class="export-row">
+                <div class="export-info">
+                    <span class="export-icon">🛒</span>
+                    <div>
+                        <div class="export-name">产品</div>
+                        <div class="export-sub">含成本价、售价、库存</div>
+                    </div>
+                </div>
+                <div class="export-right">
+                    <span class="export-count" id="count-products">-</span>
+                    <button class="btn btn-sm" onclick="exportCsv('products')">导出</button>
+                </div>
+            </div>
+            <div class="export-row">
+                <div class="export-info">
+                    <span class="export-icon">💳</span>
+                    <div>
+                        <div class="export-name">会员</div>
+                        <div class="export-sub">含余额、累计充值、积分</div>
+                    </div>
+                </div>
+                <div class="export-right">
+                    <span class="export-count" id="count-members">-</span>
+                    <button class="btn btn-sm" onclick="exportCsv('members')">导出</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="data-grid" style="margin-top: 16px;">
+    <!-- 导入客户 -->
+    <div class="card data-card">
+        <div class="card-header">
+            <span class="card-title">📥 导入客户</span>
+            <a class="card-sub" href="/api/export/template/customers.csv">下载模板 ⬇</a>
+        </div>
+        <p class="data-desc">必填「姓名」；同名同手机号视为重复自动跳过；标签可用「、」分隔，不存在会自动创建。</p>
+        <input type="file" id="file-customers" accept=".csv,text/csv" class="hidden" onchange="onPickFile('customers', this)">
+        <div class="import-zone" id="zone-customers" onclick="document.getElementById('file-customers').click()">
+            <div class="import-zone-icon">📄</div>
+            <div>点击选择 CSV 文件</div>
+            <div class="import-zone-sub">支持 UTF-8 / GBK 编码，单次最多 5000 行</div>
+        </div>
+        <div id="preview-customers"></div>
+        <div id="import-result-customers"></div>
+    </div>
+
+    <!-- 导入产品 -->
+    <div class="card data-card">
+        <div class="card-header">
+            <span class="card-title">📥 导入产品</span>
+            <a class="card-sub" href="/api/export/template/products.csv">下载模板 ⬇</a>
+        </div>
+        <p class="data-desc">必填「名称」；有 SKU 时按 SKU 判重，没有 SKU 时按名称判重，缺 SKU 会自动生成。</p>
+        <input type="file" id="file-products" accept=".csv,text/csv" class="hidden" onchange="onPickFile('products', this)">
+        <div class="import-zone" id="zone-products" onclick="document.getElementById('file-products').click()">
+            <div class="import-zone-icon">📦</div>
+            <div>点击选择 CSV 文件</div>
+            <div class="import-zone-sub">支持 UTF-8 / GBK 编码，单次最多 5000 行</div>
+        </div>
+        <div id="preview-products"></div>
+        <div id="import-result-products"></div>
+    </div>
+</div>
+
+<div class="card data-card" style="margin-top: 16px;">
+    <div class="card-header">
+        <span class="card-title">⚠️ 危险操作</span>
+    </div>
+    <p class="data-desc">
+        「重置所有数据」会清空全部业务数据并重新生成一套演示数据，<strong>不可撤销</strong>。
+        操作前请先下载备份。
+    </p>
+    <div class="data-actions">
+        <button class="btn btn-danger" onclick="openResetModal()">🔄 重置所有数据</button>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/data.js?v=data1"></script>
+{% endblock %}
