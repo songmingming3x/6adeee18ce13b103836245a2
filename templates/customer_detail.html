@@ -1,0 +1,183 @@
+{% extends "base.html" %}
+{% block title %}客户详情 - CRM{% endblock %}
+
+{% block content %}
+<div style="margin-bottom: 16px;">
+    <a href="/customers" style="color: #6b7280; text-decoration: none; font-size: 14px;">
+        ← 返回客户列表
+    </a>
+</div>
+
+<!-- 客户头部信息 -->
+<div class="detail-header" id="detail-header">
+    <!-- 动态生成 -->
+</div>
+
+<div class="detail-grid">
+    <!-- 左侧主内容 -->
+    <div>
+        <!-- 基本信息 -->
+        <div class="detail-section">
+            <div class="detail-section-header">
+                <span class="detail-section-title">📋 基本信息</span>
+                <button class="btn btn-sm" onclick="openCustomerModal(currentCustomerId)">编辑</button>
+            </div>
+            <div class="detail-section-body" id="basic-info">
+                <!-- 动态生成 -->
+            </div>
+        </div>
+
+        <!-- 销售阶段 -->
+        <div class="detail-section">
+            <div class="detail-section-header">
+                <span class="detail-section-title">📊 销售阶段</span>
+                <button class="btn btn-sm btn-primary" onclick="openStageChangeModal()">🔄 推进阶段</button>
+            </div>
+            <div class="detail-section-body" id="sales-stage-section">
+                <!-- 动态生成阶段进度条 -->
+            </div>
+        </div>
+
+        <!-- 客户画像 - 雷达图 -->
+        <div class="detail-section">
+            <div class="detail-section-header">
+                <span class="detail-section-title">📡 人物画像</span>
+                <button class="btn btn-sm btn-primary" onclick="openProfileModal()">✏️ 编辑画像</button>
+            </div>
+            <div class="detail-section-body">
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start;">
+                    <div style="position: relative;">
+                        <canvas id="radar-canvas" width="400" height="400" style="width: 100%; max-width: 400px; display: block; margin: 0 auto;"></canvas>
+                        <div style="text-align: center; margin-top: 8px; font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); letter-spacing: 1px;">
+                            PERSONALITY ANALYSIS v2.077
+                        </div>
+                    </div>
+                    <div id="profile-strategy-section">
+                        <!-- 应对策略动态生成 -->
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 关系网络 -->
+        <div class="detail-section">
+            <div class="detail-section-header">
+                <span class="detail-section-title">🔗 关系网络</span>
+                <button class="btn btn-sm btn-primary" onclick="openAddRelationshipModal()">+ 添加关系</button>
+            </div>
+            <div class="detail-section-body" id="relationships-section">
+                <!-- 动态生成 -->
+            </div>
+        </div>
+
+        <!-- 合同记录 -->
+        <div class="detail-section">
+            <div class="detail-section-header">
+                <span class="detail-section-title">📄 合同记录</span>
+                <a href="javascript:void(0)" class="btn btn-sm" onclick="viewAllCustomerContracts()">全部合同 →</a>
+            </div>
+            <div class="detail-section-body" id="contracts-section">
+                <!-- 动态生成 -->
+            </div>
+        </div>
+
+        <!-- 订单记录 -->
+        <div class="detail-section">
+            <div class="detail-section-header">
+                <span class="detail-section-title">🧾 订单记录</span>
+                <a href="javascript:void(0)" class="btn btn-sm" onclick="viewAllCustomerOrders()">全部订单 →</a>
+            </div>
+            <div class="detail-section-body" id="orders-section">
+                <!-- 动态生成 -->
+            </div>
+        </div>
+
+        <!-- 互动记录 -->
+        <div class="detail-section">
+            <div class="detail-section-header">
+                <span class="detail-section-title">📝 互动记录</span>
+                <button class="btn btn-sm btn-primary" onclick="openAddInteractionModal()">+ 添加记录</button>
+            </div>
+            <div class="detail-section-body" id="interactions-section">
+                <!-- 动态生成 -->
+            </div>
+        </div>
+    </div>
+
+    <!-- 右侧栏 -->
+    <div>
+        <!-- 物流快览 -->
+        <div class="detail-section">
+            <div class="detail-section-header">
+                <span class="detail-section-title" id="shipments-quick-title">📦 公司物流</span>
+                <a href="/shipments" class="btn btn-sm">全部</a>
+            </div>
+            <div class="detail-section-body" id="shipments-quick-list">
+                <!-- 动态生成 -->
+            </div>
+        </div>
+
+        <!-- 标签 -->
+        <div class="detail-section">
+            <div class="detail-section-header">
+                <span class="detail-section-title">🏷️ 标签</span>
+            </div>
+            <div class="detail-section-body" id="tags-section">
+                <!-- 动态生成 -->
+            </div>
+        </div>
+
+        <!-- 关系统计 -->
+        <div class="detail-section">
+            <div class="detail-section-header">
+                <span class="detail-section-title">📊 关系概览</span>
+            </div>
+            <div class="detail-section-body" id="rel-stats-section">
+                <!-- 动态生成 -->
+            </div>
+        </div>
+
+        <!-- 时间信息 -->
+        <div class="detail-section">
+            <div class="detail-section-header">
+                <span class="detail-section-title">🕐 时间信息</span>
+            </div>
+            <div class="detail-section-body" id="time-info">
+                <!-- 动态生成 -->
+            </div>
+        </div>
+
+        <!-- 组织架构 -->
+        <div class="detail-section">
+            <div class="detail-section-header">
+                <span class="detail-section-title org-chart-title">ORG CHART v2.077</span>
+                <div style="display: flex; gap: 4px;">
+                    <button class="btn btn-sm" id="org-view-tree-btn" onclick="switchOrgView('tree')" style="padding: 3px 8px; font-size: 10px;">🗺️ 地图</button>
+                    <button class="btn btn-sm" id="org-view-list-btn" onclick="switchOrgView('list')" style="padding: 3px 8px; font-size: 10px;">📋 列表</button>
+                </div>
+            </div>
+            <div class="detail-section-body" id="org-chart-section">
+                <!-- 动态生成 -->
+            </div>
+        </div>
+
+        <!-- 职业生涯时间线 -->
+        <div class="detail-section">
+            <div class="detail-section-header">
+                <span class="detail-section-title career-title">CAREER TIMELINE</span>
+                <button class="btn btn-sm btn-primary" onclick="openCareerModal()">+ 添加经历</button>
+            </div>
+            <div class="detail-section-body" id="career-timeline-section">
+                <!-- 动态生成 -->
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const currentCustomerId = {{ customer_id }};
+</script>
+<script src="/static/js/customer_detail.js?v=finalfix80"></script>
+{% endblock %}

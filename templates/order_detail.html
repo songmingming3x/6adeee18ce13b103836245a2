@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% block title %}订单详情 - CRM{% endblock %}
+
+{% block content %}
+<div style="margin-bottom: 16px;">
+    <a href="javascript:void(0);" onclick="goBack()" style="color: #6b7280; text-decoration: none; font-size: 14px;">
+        ← 返回订单列表
+    </a>
+</div>
+
+<!-- 订单头部信息 -->
+<div class="detail-header" id="order-detail-header">
+    <!-- 动态生成 -->
+</div>
+
+<div class="detail-grid">
+    <!-- 左侧主内容（约70%） -->
+    <div>
+        <!-- 订单状态进度条 -->
+        <div class="detail-section">
+            <div class="detail-section-header">
+                <span class="detail-section-title">📊 订单进度</span>
+                <button class="btn btn-sm btn-primary" id="advance-btn-top" onclick="advanceOrder()">⏭️ 推进状态</button>
+            </div>
+            <div class="detail-section-body" id="progress-section">
+                <!-- 动态生成进度条 -->
+            </div>
+        </div>
+
+        <!-- 收货信息 -->
+        <div class="detail-section">
+            <div class="detail-section-header">
+                <span class="detail-section-title">📍 收货信息</span>
+                <button class="btn btn-sm" id="edit-shipping-btn" onclick="openShippingEditModal()">编辑</button>
+            </div>
+            <div class="detail-section-body" id="shipping-info">
+                <!-- 动态生成 -->
+            </div>
+        </div>
+
+        <!-- 商品明细 -->
+        <div class="detail-section">
+            <div class="detail-section-header">
+                <span class="detail-section-title">🛒 商品明细</span>
+                <button class="btn btn-sm" id="edit-items-btn" onclick="openItemsEditModal()">编辑</button>
+            </div>
+            <div class="detail-section-body" id="items-section">
+                <!-- 动态生成商品表格 -->
+            </div>
+        </div>
+
+        <!-- 物流信息（如果有） -->
+        <div class="detail-section" id="shipment-section-container" style="display: none;">
+            <div class="detail-section-header">
+                <span class="detail-section-title">🚚 物流信息</span>
+                <button class="btn btn-sm" onclick="viewShipmentDetail()">查看物流详情</button>
+            </div>
+            <div class="detail-section-body" id="shipment-section">
+                <!-- 动态生成物流信息 -->
+            </div>
+        </div>
+
+        <!-- 备注 -->
+        <div class="detail-section">
+            <div class="detail-section-header">
+                <span class="detail-section-title">📝 订单备注</span>
+                <button class="btn btn-sm" onclick="openNotesEditModal()">编辑</button>
+            </div>
+            <div class="detail-section-body" id="notes-section">
+                <!-- 动态生成 -->
+            </div>
+        </div>
+    </div>
+
+    <!-- 右侧栏（约30%） -->
+    <div>
+        <!-- 客户信息 -->
+        <div class="detail-section">
+            <div class="detail-section-header">
+                <span class="detail-section-title">👤 客户信息</span>
+            </div>
+            <div class="detail-section-body" id="customer-info-section">
+                <!-- 动态生成 -->
+            </div>
+        </div>
+
+        <!-- 订单金额 -->
+        <div class="detail-section">
+            <div class="detail-section-header">
+                <span class="detail-section-title">💰 订单金额</span>
+            </div>
+            <div class="detail-section-body" id="amount-section">
+                <!-- 动态生成 -->
+            </div>
+        </div>
+
+        <!-- 订单信息 -->
+        <div class="detail-section">
+            <div class="detail-section-header">
+                <span class="detail-section-title">📋 订单信息</span>
+            </div>
+            <div class="detail-section-body" id="order-info-section">
+                <!-- 动态生成 -->
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 底部操作区 -->
+<div style="margin-top: 24px; display: flex; gap: 12px; justify-content: flex-end;" id="bottom-actions">
+    <!-- 动态生成操作按钮 -->
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const currentOrderId = {{ order_id }};
+</script>
+<script src="/static/js/order_detail.js?v=finalfix80"></script>
+{% endblock %}

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}标签管理 - CRM{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">标签管理</h1>
+        <p class="page-subtitle">管理客户分类标签，方便筛选和组织</p>
+    </div>
+    <button class="btn btn-primary" onclick="openTagModal()">
+        <span>+</span> 新建标签
+    </button>
+</div>
+
+<div class="card">
+    <div class="card-body">
+        <div class="tag-grid" id="tag-grid">
+            <!-- 动态生成 -->
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/tags.js?v=finalfix80"></script>
+{% endblock %}

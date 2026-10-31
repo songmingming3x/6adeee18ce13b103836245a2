@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}客户关系管理系统{% endblock %}</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <div class="app-container">
+        <!-- 侧边栏 -->
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <div class="logo">
+                    <span class="logo-icon">👥</span>
+                    <span class="logo-text">CRM 关系管理</span>
+                </div>
+            </div>
+            <nav class="sidebar-nav">
+                <a href="/customers" data-spa-link class="nav-item {% if active_page == 'customers' %}active{% endif %}">
+                    <span class="nav-icon">📋</span>
+                    <span>客户列表</span>
+                </a>
+                <a href="/funnel" data-spa-link class="nav-item {% if active_page == 'funnel' %}active{% endif %}">
+                    <span class="nav-icon">📊</span>
+                    <span>商机漏斗</span>
+                </a>
+                <a href="/graph" data-spa-link class="nav-item {% if active_page == 'graph' %}active{% endif %}">
+                    <span class="nav-icon">🕸️</span>
+                    <span>关系图谱</span>
+                </a>
+                <a href="/orders" data-spa-link class="nav-item {% if active_page == 'orders' %}active{% endif %}">
+                    <span class="nav-icon">🧾</span>
+                    <span>订单管理</span>
+                </a>
+                <a href="/contracts" data-spa-link class="nav-item {% if active_page == 'contracts' %}active{% endif %}">
+                    <span class="nav-icon">📄</span>
+                    <span>合同管理</span>
+                </a>
+                <a href="/cashier" data-spa-link class="nav-item {% if active_page == 'cashier' %}active{% endif %}">
+                    <span class="nav-icon">💰</span>
+                    <span>收银台</span>
+                </a>
+                <a href="/shipments" data-spa-link class="nav-item {% if active_page == 'shipments' %}active{% endif %}">
+                    <span class="nav-icon">📦</span>
+                    <span>物流跟踪</span>
+                </a>
+                <a href="/products" data-spa-link class="nav-item {% if active_page == 'products' %}active{% endif %}">
+                    <span class="nav-icon">🛒</span>
+                    <span>产品管理</span>
+                </a>
+                <a href="/tags" data-spa-link class="nav-item {% if active_page == 'tags' %}active{% endif %}">
+                    <span class="nav-icon">🏷️</span>
+                    <span>标签管理</span>
+                </a>
+            </nav>
+            <div class="sidebar-footer">
+                <div class="stats-mini" id="stats-mini">
+                    <div class="stat-mini">
+                        <span class="stat-mini-num" id="stat-customers">0</span>
+                        <span class="stat-mini-label">客户</span>
+                    </div>
+                    <div class="stat-mini">
+                        <span class="stat-mini-num" id="stat-relationships">0</span>
+                        <span class="stat-mini-label">关系</span>
+                    </div>
+                </div>
+                <button class="btn btn-danger btn-sm" onclick="openResetModal()" style="width: 100%; margin-top: 12px; font-size: 11px;">
+                    🔄 重置所有数据
+                </button>
+            </div>
+        </aside>
+
+        <!-- 主内容区 -->
+        <main class="main-content">
+            {% block content %}{% endblock %}
+        </main>
+    </div>
+
+    <!-- 通用弹窗容器 -->
+    <div id="modal-overlay" class="modal-overlay hidden" onclick="closeModal(event)">
+        <div class="modal" onclick="event.stopPropagation()">
+            <div class="modal-header">
+                <h3 id="modal-title">标题</h3>
+                <button class="btn-close" onclick="closeModal()">×</button>
+            </div>
+            <div class="modal-body" id="modal-body">
+                <!-- 动态内容 -->
+            </div>
+        </div>
+    </div>
+
+    <!-- 系统重置确认弹窗 -->
+    <div id="reset-modal" class="modal-overlay hidden" onclick="if(event.target === this) closeResetModal()">
+        <div class="modal" style="max-width: 480px;">
+            <div class="modal-header">
+                <h3 style="color: var(--neon-pink);">⚠️ 系统重置</h3>
+                <button class="btn-close" onclick="closeResetModal()">×</button>
+            </div>
+            <div class="modal-body">
+                <div style="padding: 8px 0 16px;">
+                    <div style="font-size: 14px; color: var(--text-primary); margin-bottom: 12px; line-height: 1.6;">
+                        此操作将 <strong style="color: var(--neon-pink);">永久删除</strong> 所有数据，包括：
+                    </div>
+                    <ul style="color: var(--text-secondary); font-size: 13px; line-height: 2; padding-left: 20px; margin-bottom: 16px;">
+                        <li>所有客户信息及关系网络</li>
+                        <li>所有物流运单及轨迹记录</li>
+                        <li>所有产品及库存记录</li>
+                        <li>所有标签、互动、职业履历</li>
+                    </ul>
+                    <div style="font-size: 13px; color: var(--neon-yellow); margin-bottom: 16px; padding: 10px 14px; background: rgba(255,242,0,0.08); border-left: 2px solid var(--neon-yellow);">
+                        重置后将只保留一条测试客户数据，此操作不可撤销！
+                    </div>
+                    <div style="margin-bottom: 8px; font-size: 12px; color: var(--text-secondary);">
+                        请输入 <strong style="color: var(--neon-pink);">"重置所有数据"</strong> 以确认：
+                    </div>
+                    <input type="text" id="reset-confirm-input" class="form-input"
+                           placeholder="请输入确认文字..."
+                           oninput="checkResetConfirm()"
+                           onkeydown="if(event.key==='Enter') confirmReset()">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn" onclick="closeResetModal()">取消</button>
+                <button class="btn btn-danger" id="reset-confirm-btn" onclick="confirmReset()" disabled>
+                    🔄 确认重置
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast 提示 -->
+    <div id="toast-container" class="toast-container"></div>
+
+    <script src="/static/js/app.js?v=finalfix80"></script>
+    <script src="/static/js/spa-router.js?v=finalfix80"></script>
+    {% block scripts %}{% endblock %}
+</body>
+</html>

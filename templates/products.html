@@ -1,0 +1,237 @@
+{% extends "base.html" %}
+
+{% block title %}产品管理 - CRM{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">产品管理</h1>
+        <div class="page-subtitle">PRODUCT INVENTORY SYSTEM // REAL-TIME MONITORING</div>
+    </div>
+    <button class="btn btn-primary" onclick="openCreateProduct()">+ 新建产品</button>
+    <button class="btn" onclick="openBatchIn()" style="margin-left: 8px; border-color: var(--neon-green); color: var(--neon-green);">📥 批量入库</button>
+</div>
+
+<!-- 统计概览卡片 -->
+<div id="stats-row" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 24px;">
+    <!-- 动态生成 -->
+</div>
+
+<!-- 第二行统计 -->
+<div id="stats-row-2" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 28px;">
+    <!-- 动态生成 -->
+</div>
+
+<!-- 销售排行榜 -->
+<div class="sales-ranking-section" style="margin-bottom: 28px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+        <div class="detail-section-title" style="font-family: var(--font-display); font-size: 14px; letter-spacing: 1.5px; color: var(--neon-magenta);">
+            <span style="color: var(--neon-yellow);">SALES</span> RANKING v2.077
+        </div>
+        <div class="ranking-period-tabs" style="display: flex; gap: 2px; background: rgba(0,0,0,0.3); padding: 3px; border: 1px solid rgba(0,240,255,0.2); clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);">
+            <button class="ranking-tab active" data-period="week" onclick="switchSalesPeriod('week')">周</button>
+            <button class="ranking-tab" data-period="month" onclick="switchSalesPeriod('month')">月</button>
+            <button class="ranking-tab" data-period="quarter" onclick="switchSalesPeriod('quarter')">季</button>
+            <button class="ranking-tab" data-period="year" onclick="switchSalesPeriod('year')">年</button>
+            <button class="ranking-tab" data-period="all" onclick="switchSalesPeriod('all')">全部</button>
+        </div>
+    </div>
+
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+        <!-- 畅销榜 -->
+        <div class="ranking-panel">
+            <div class="ranking-panel-header" style="color: var(--neon-green);">
+                <span>🏆 畅销 TOP</span>
+                <span class="ranking-panel-sub" id="top-sellers-sub">加载中...</span>
+            </div>
+            <div id="top-sellers-list" class="ranking-list">
+                <div style="text-align: center; padding: 30px; color: var(--text-muted);">加载中...</div>
+            </div>
+        </div>
+
+        <!-- 滞销榜 -->
+        <div class="ranking-panel">
+            <div class="ranking-panel-header" style="color: var(--neon-pink);">
+                <span>💤 滞销预警</span>
+                <span class="ranking-panel-sub" id="low-sellers-sub">加载中...</span>
+            </div>
+            <div id="low-sellers-list" class="ranking-list">
+                <div style="text-align: center; padding: 30px; color: var(--text-muted);">加载中...</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 搜索和筛选 -->
+<div class="search-bar">
+    <div class="search-input-wrap">
+        <span class="search-icon">🔍</span>
+        <input type="text" class="search-input" id="search-input" placeholder="搜索产品名称/SKU/品牌/分类..." oninput="loadProducts()">
+    </div>
+    <select class="filter-select" id="category-filter" onchange="loadProducts()">
+        <option value="">全部分类</option>
+    </select>
+    <select class="filter-select" id="status-filter" onchange="loadProducts()">
+        <option value="">全部状态</option>
+    </select>
+    <select class="filter-select" id="sort-select" onchange="loadProducts()">
+        <option value="stock_desc">库存 ↓</option>
+        <option value="stock_asc">库存 ↑</option>
+        <option value="price_desc">售价 ↓</option>
+        <option value="price_asc">售价 ↑</option>
+        <option value="name_asc">名称 A-Z</option>
+        <option value="name_desc">名称 Z-A</option>
+        <option value="margin_desc">毛利率 ↓</option>
+        <option value="shipped_desc">出货量 ↓</option>
+    </select>
+</div>
+
+<!-- 产品列表 -->
+<div id="products-list" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 16px;">
+    <!-- 动态生成 -->
+</div>
+
+<!-- 产品详情弹窗 -->
+<div id="product-detail-modal" class="modal-overlay hidden" onclick="if(event.target === this) closeProductDetail()">
+    <div class="modal" style="max-width: 720px;">
+        <div class="modal-header">
+            <h3>📡 产品详情</h3>
+            <button class="btn-close" onclick="closeProductDetail()">✕</button>
+        </div>
+        <div class="modal-body" id="product-detail-content">
+            <!-- 动态生成 -->
+        </div>
+        <div class="modal-footer">
+            <button class="btn" onclick="closeProductDetail()">关闭</button>
+            <button class="btn" onclick="openStockMovementFromDetail('in')">📥 入库</button>
+            <button class="btn btn-primary" onclick="openStockMovementFromDetail('out')">📤 出库</button>
+        </div>
+    </div>
+</div>
+
+<!-- 新建产品弹窗 -->
+<div id="create-product-modal" class="modal-overlay hidden" onclick="if(event.target === this) closeCreateProduct()">
+    <div class="modal" style="max-width: 640px;">
+        <div class="modal-header">
+            <h3 id="create-product-title">🛒 新建产品</h3>
+            <button class="btn-close" onclick="closeCreateProduct()">✕</button>
+        </div>
+        <div class="modal-body" id="create-product-content">
+            <!-- 动态生成 -->
+        </div>
+        <div class="modal-footer">
+            <button class="btn" onclick="closeCreateProduct()">取消</button>
+            <button class="btn btn-primary" id="create-product-submit" onclick="createProduct()">创建产品</button>
+        </div>
+    </div>
+</div>
+
+<!-- 库存变动弹窗 -->
+<div id="stock-movement-modal" class="modal-overlay hidden" onclick="if(event.target === this) closeStockMovement()">
+    <div class="modal" style="max-width: 480px;">
+        <div class="modal-header">
+            <h3 id="movement-modal-title">📦 库存变动</h3>
+            <button class="btn-close" onclick="closeStockMovement()">✕</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label class="form-label">产品</label>
+                <div id="movement-product-name" style="font-family: var(--font-mono); color: var(--neon-cyan); padding: 10px 14px; background: rgba(0,240,255,0.05); border: 1px solid rgba(0,240,255,0.2);">--</div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label">变动类型</label>
+                    <select class="form-select" id="movement-type">
+                        <option value="in">入库</option>
+                        <option value="out">出库</option>
+                        <option value="adjust">盘点调整</option>
+                        <option value="loss">损耗</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">数量</label>
+                    <input type="number" class="form-input" id="movement-quantity" placeholder="0" min="1">
+                </div>
+            </div>
+            <div class="form-group">
+                <label class="form-label">备注</label>
+                <textarea class="form-textarea" id="movement-notes" rows="2" placeholder="变动原因说明..."></textarea>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn" onclick="closeStockMovement()">取消</button>
+            <button class="btn btn-primary" id="movement-submit-btn" onclick="submitStockMovement()">确认提交</button>
+        </div>
+    </div>
+</div>
+
+<!-- 批量入库弹窗 -->
+<div id="batch-in-modal" class="modal-overlay hidden" onclick="if(event.target === this) closeBatchIn()">
+    <div class="modal-content modal-large">
+        <div class="modal-header">
+            <h3 style="font-family: var(--font-display); letter-spacing: 1px;">
+                <span style="color: var(--neon-green);">BATCH</span> STOCK IN v2.077
+            </h3>
+            <button class="modal-close" onclick="closeBatchIn()">✕</button>
+        </div>
+        <div class="modal-body" style="max-height: 70vh; overflow-y: auto;">
+            <!-- 输入区 -->
+            <div style="margin-bottom: 16px;">
+                <label class="form-label" style="display: flex; justify-content: space-between; align-items: center;">
+                    <span>📝 批量录入（支持多种格式）</span>
+                    <button class="btn btn-sm" onclick="fillBatchExample()" style="font-size: 10px; padding: 2px 8px;">填入示例</button>
+                </label>
+                <textarea id="batch-input" class="form-textarea" rows="6"
+                    placeholder="支持格式：&#10;SKU:数量 （分号分隔） 如：PRD-PH-001:10; PRD-PH-002:5&#10;SKU 数量 （空格/制表符分隔，一行一个）&#10;SKU,数量 （逗号分隔，CSV 格式）&#10;连续输入相同SKU自动累加数量"
+                    oninput="parseBatchInput()"></textarea>
+                <div style="margin-top: 6px; display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; color: var(--text-muted); font-family: var(--font-mono);">
+                    <span>识别：<span style="color: var(--neon-cyan);">空格</span> <span style="color: var(--neon-cyan);">逗号</span> <span style="color: var(--neon-cyan);">冒号</span> <span style="color: var(--neon-cyan);">等号</span> <span style="color: var(--neon-cyan);">分号/换行</span></span>
+                </div>
+            </div>
+
+            <!-- 入库选项 -->
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px;">
+                <div>
+                    <label class="form-label">入库原因</label>
+                    <input type="text" id="batch-reason" class="form-input" value="批量采购入库" placeholder="入库原因">
+                </div>
+                <div>
+                    <label class="form-label">操作人</label>
+                    <input type="text" id="batch-operator" class="form-input" value="管理员" placeholder="操作人">
+                </div>
+            </div>
+
+            <!-- 解析结果统计 -->
+            <div id="batch-parse-summary" style="display: none; margin-bottom: 12px; padding: 10px 12px; background: rgba(0,240,255,0.05); border: 1px solid rgba(0,240,255,0.2); clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));">
+                <div style="display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; font-family: var(--font-mono);">
+                    <span>解析行数: <span id="batch-total-lines" style="color: var(--neon-cyan);">0</span></span>
+                    <span>有效产品: <span id="batch-valid-count" style="color: var(--neon-green);">0</span></span>
+                    <span>总数量: <span id="batch-total-qty" style="color: var(--neon-magenta);">0</span></span>
+                    <span>总金额: <span id="batch-total-amount" style="color: var(--neon-yellow);">¥0</span></span>
+                    <span>错误: <span id="batch-error-count" style="color: var(--neon-pink);">0</span></span>
+                </div>
+            </div>
+
+            <!-- 预览表格 -->
+            <div id="batch-preview-container" style="display: none;">
+                <div style="font-family: var(--font-display); font-size: 11px; color: var(--neon-cyan); letter-spacing: 1px; margin-bottom: 8px;">
+                    ▸ 预览确认
+                </div>
+                <div id="batch-preview-table" style="max-height: 240px; overflow-y: auto; border: 1px solid rgba(0,240,255,0.15);">
+                    <!-- 动态生成 -->
+                </div>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn" onclick="closeBatchIn()">取消</button>
+            <button class="btn btn-primary" id="batch-submit-btn" onclick="submitBatchIn()" style="border-color: var(--neon-green); color: var(--neon-green); background: transparent;" disabled>
+                📥 确认批量入库
+            </button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/products.js?v=finalfix80"></script>
+{% endblock %}

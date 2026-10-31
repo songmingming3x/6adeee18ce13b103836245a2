@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}客户列表 - CRM{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">客户列表</h1>
+        <p class="page-subtitle">管理所有客户信息和关系网络</p>
+    </div>
+    <div class="flex gap-2">
+        <div class="view-toggle">
+            <button class="active" data-view="grid" onclick="switchView('grid')">
+                <span>▦</span> 卡片
+            </button>
+            <button data-view="list" onclick="switchView('list')">
+                <span>≡</span> 列表
+            </button>
+        </div>
+        <button class="btn btn-primary" onclick="openCustomerModal()">
+            <span>+</span> 新建客户
+        </button>
+    </div>
+</div>
+
+<!-- 搜索筛选栏 -->
+<div class="search-bar">
+    <div class="search-input-wrap">
+        <span class="search-icon">🔍</span>
+        <input type="text" class="search-input" id="search-input"
+               placeholder="搜索姓名、公司、邮箱、电话..." oninput="debounceSearch()">
+    </div>
+    <select class="filter-select" id="filter-tag" onchange="loadCustomers()">
+        <option value="">全部标签</option>
+    </select>
+    <select class="filter-select" id="filter-status" onchange="loadCustomers()">
+        <option value="">全部状态</option>
+        <option value="active">活跃</option>
+        <option value="potential">潜在</option>
+        <option value="inactive">不活跃</option>
+    </select>
+    <select class="filter-select" id="filter-stage" onchange="loadCustomers()">
+        <option value="">全部阶段</option>
+    </select>
+    <select class="filter-select" id="filter-sort" onchange="loadCustomers()">
+        <option value="updated_at_desc">最近更新</option>
+        <option value="created_at_desc">最近创建</option>
+        <option value="name_asc">按姓名 A-Z</option>
+        <option value="priority_desc">按优先级</option>
+    </select>
+</div>
+
+<!-- 客户卡片网格 -->
+<div id="customer-grid-view">
+    <div class="customer-grid" id="customer-grid">
+        <!-- 动态生成 -->
+    </div>
+</div>
+
+<!-- 客户列表视图 -->
+<div id="customer-list-view" class="hidden">
+    <div class="card">
+        <div class="table-container">
+            <table>
+                <thead>
+                    <tr>
+                        <th>姓名</th>
+                        <th>公司</th>
+                        <th>职位</th>
+                        <th>联系方式</th>
+                        <th>销售阶段</th>
+                        <th>标签</th>
+                        <th>优先级</th>
+                        <th>更新时间</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody id="customer-table-body">
+                    <!-- 动态生成 -->
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- 分页 -->
+<div class="pagination" id="pagination">
+    <!-- 动态生成 -->
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/customers.js?v=finalfix80"></script>
+{% endblock %}

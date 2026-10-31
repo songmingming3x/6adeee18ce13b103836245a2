@@ -1,0 +1,932 @@
+import json
+from datetime import datetime
+from flask_sqlalchemy import SQLAlchemy
+
+db = SQLAlchemy()
+
+# 客户-标签 多对多关联表
+customer_tags = db.Table('customer_tags',
+    db.Column('customer_id', db.Integer, db.ForeignKey('customer.id'), primary_key=True),
+    db.Column('tag_id', db.Integer, db.ForeignKey('tag.id'), primary_key=True)
+)
+
+
+class Customer(db.Model):
+    """客户模型"""
+    __tablename__ = 'customer'
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(100), nullable=False, index=True)
+    company = db.Column(db.String(200), index=True)
+    title = db.Column(db.String(100))  # 职位
+    phone = db.Column(db.String(50))
+    email = db.Column(db.String(200))
+    address = db.Column(db.String(500))
+    website = db.Column(db.String(200))
+    notes = db.Column(db.Text)  # 备注
+    avatar = db.Column(db.String(500))  # 头像URL
+    priority = db.Column(db.Integer, default=3)  # 优先级 1-5
+    status = db.Column(db.String(20), default='active')  # active, inactive, potential
+    sales_stage = db.Column(db.String(20), default='lead')  # 销售阶段：lead, interest, proposal, quotation, won, lost
+    stage_changed_at = db.Column(db.DateTime)  # 最近一次阶段变更时间
+    estimated_value = db.Column(db.Float, default=0)  # 预计成交金额
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    # 组织架构：上级
+    manager_id = db.Column(db.Integer, db.ForeignKey('customer.id'))
+    department = db.Column(db.String(100))  # 部门
+
+    # 关联
+    tags = db.relationship('Tag', secondary=customer_tags, backref='customers')
+    interactions = db.relationship('Interaction', backref='customer', lazy='dynamic',
+                                    cascade='all, delete-orphan')
+    careers = db.relationship('Career', backref='customer', lazy='dynamic',
+                              cascade='all, delete-orphan',
+                              order_by='Career.start_date.desc()')
+
+    # 自引用：上级和下属
+    manager = db.relationship('Customer', remote_side=[id], backref='subordinates')
+
+    # 关系：作为关系起点和终点
+    relationships_from = db.relationship(
+        'Relationship',
+        foreign_keys='Relationship.from_customer_id',
+        backref='from_customer',
+        lazy='dynamic',
+        cascade='all, delete-orphan'
+    )
+    relationships_to = db.relationship(
+        'Relationship',
+        foreign_keys='Relationship.to_customer_id',
+        backref='to_customer',
+        lazy='dynamic',
+        cascade='all, delete-orphan'
+    )
+
+    @property
+    def all_relationships(self):
+        """获取该客户的所有关系（双向）"""
+        from_rels = self.relationships_from.all()
+        to_rels = self.relationships_to.all()
+        return from_rels + to_rels
+
+    def to_dict(self, include_relationships=False, include_tags=True, include_org=False):
+        data = {
+            'id': self.id,
+            'name': self.name,
+            'company': self.company,
+            'title': self.title,
+            'phone': self.phone,
+            'email': self.email,
+            'address': self.address,
+            'website': self.website,
+            'notes': self.notes,
+            'avatar': self.avatar,
+            'priority': self.priority,
+            'status': self.status,
+            'sales_stage': self.sales_stage,
+            'stage_changed_at': self.stage_changed_at.isoformat() if self.stage_changed_at else None,
+            'estimated_value': self.estimated_value or 0,
+            'department': self.department,
+            'manager_id': self.manager_id,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+        }
+        if include_tags:
+            data['tags'] = [tag.to_dict() for tag in self.tags]
+        if include_relationships:
+            rels = []
+            for rel in self.all_relationships:
+                is_from = rel.from_customer_id == self.id
+                rels.append({
+                    'id': rel.id,
+                    'type': rel.rel_type,
+                    'direction': rel.direction,
+                    'strength': rel.strength,
+                    'notes': rel.notes,
+                    'related_customer': {
+                        'id': rel.to_customer_id if is_from else rel.from_customer_id,
+                        'name': rel.to_customer.name if is_from else rel.from_customer.name,
+                        'company': rel.to_customer.company if is_from else rel.from_customer.company,
+                        'title': rel.to_customer.title if is_from else rel.from_customer.title,
+                    },
+                    'is_outgoing': is_from,  # True=我发起的关系, False=对方指向我的关系
+                    'created_at': rel.created_at.isoformat() if rel.created_at else None,
+                })
+            data['relationships'] = rels
+        if include_org:
+            # 上级信息
+            if self.manager:
+                data['manager'] = {
+                    'id': self.manager.id,
+                    'name': self.manager.name,
+                    'title': self.manager.title,
+                    'department': self.manager.department,
+                }
+            else:
+                data['manager'] = None
+            # 直接下属
+            data['subordinates'] = [
+                {
+                    'id': sub.id,
+                    'name': sub.name,
+                    'title': sub.title,
+                    'department': sub.department,
+                }
+                for sub in self.subordinates
+            ]
+            # 下属数量
+            data['subordinate_count'] = len(self.subordinates)
+        return data
+
+
+class Relationship(db.Model):
+    """客户关系模型 - 精确建模客户之间的关联"""
+    __tablename__ = 'relationship'
+
+    id = db.Column(db.Integer, primary_key=True)
+    from_customer_id = db.Column(db.Integer, db.ForeignKey('customer.id'), nullable=False, index=True)
+    to_customer_id = db.Column(db.Integer, db.ForeignKey('customer.id'), nullable=False, index=True)
+
+    # 关系类型 - 预定义类型，也可自定义
+    rel_type = db.Column(db.String(50), nullable=False, index=True)
+    """
+    常用关系类型：
+    - colleague: 同事
+    - manager: 上级 (有向: from是下属, to是上级)
+    - subordinate: 下属 (有向: from是上级, to是下属)
+    - client: 客户 (有向: from是我方, to是客户)
+    - supplier: 供应商 (有向: from是我方, to是供应商)
+    - partner: 合作伙伴
+    - friend: 朋友
+    - family: 家人
+    - classmate: 同学
+    - referrer: 引荐人 (有向: from是被引荐人, to是引荐人)
+    - competitor: 竞争对手
+    """
+
+    # 方向性: directed(有向) / undirected(无向)
+    direction = db.Column(db.String(20), default='undirected')
+
+    # 关系强度: 1-5 (1=很弱, 5=很强)
+    strength = db.Column(db.Integer, default=3)
+
+    notes = db.Column(db.Text)  # 关系说明
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    __table_args__ = (
+        db.Index('idx_relationship_pair', 'from_customer_id', 'to_customer_id'),
+    )
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'from_customer_id': self.from_customer_id,
+            'to_customer_id': self.to_customer_id,
+            'from_customer_name': self.from_customer.name if self.from_customer else None,
+            'to_customer_name': self.to_customer.name if self.to_customer else None,
+            'rel_type': self.rel_type,
+            'direction': self.direction,
+            'strength': self.strength,
+            'notes': self.notes,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+
+class Tag(db.Model):
+    """标签模型 - 用于客户分类"""
+    __tablename__ = 'tag'
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(50), nullable=False, unique=True, index=True)
+    color = db.Column(db.String(20), default='#3b82f6')  # 标签颜色
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'name': self.name,
+            'color': self.color,
+            'customer_count': len(self.customers) if hasattr(self, 'customers') else 0,
+        }
+
+
+class CustomerProfile(db.Model):
+    """客户画像 - 雷达图指标和应对策略"""
+    __tablename__ = 'customer_profile'
+
+    id = db.Column(db.Integer, primary_key=True)
+    customer_id = db.Column(db.Integer, db.ForeignKey('customer.id'), nullable=False, unique=True, index=True)
+
+    # 雷达图八项指标 (1-10分)
+    decision_power = db.Column(db.Integer, default=5)     # 决策力
+    influence = db.Column(db.Integer, default=5)          # 影响力
+    professionalism = db.Column(db.Integer, default=5)    # 专业度
+    relationship_closeness = db.Column(db.Integer, default=3)  # 关系紧密度
+    willingness = db.Column(db.Integer, default=5)        # 合作意愿
+    budget = db.Column(db.Integer, default=5)             # 预算能力
+    tech_awareness = db.Column(db.Integer, default=5)     # 技术认知
+    urgency = db.Column(db.Integer, default=3)            # 紧迫程度
+
+    # 应对策略
+    strategy = db.Column(db.Text, default='')  # 应对策略/沟通技巧
+    strengths = db.Column(db.Text, default='')  # 这个人的优势/特点
+    weaknesses = db.Column(db.Text, default='') # 这个人的弱势/注意点
+
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    # 关联
+    customer = db.relationship('Customer', backref=db.backref('profile', uselist=False, lazy='joined'))
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'customer_id': self.customer_id,
+            'decision_power': self.decision_power,
+            'influence': self.influence,
+            'professionalism': self.professionalism,
+            'relationship_closeness': self.relationship_closeness,
+            'willingness': self.willingness,
+            'budget': self.budget,
+            'tech_awareness': self.tech_awareness,
+            'urgency': self.urgency,
+            'strategy': self.strategy,
+            'strengths': self.strengths,
+            'weaknesses': self.weaknesses,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+
+# 雷达图指标定义
+RADAR_METRICS = [
+    {'key': 'decision_power', 'label': '决策力', 'icon': '⚡', 'color': '#ff2a6d'},
+    {'key': 'influence', 'label': '影响力', 'icon': '👑', 'color': '#ff6b00'},
+    {'key': 'professionalism', 'label': '专业度', 'icon': '🎓', 'color': '#b967ff'},
+    {'key': 'tech_awareness', 'label': '技术认知', 'icon': '🔧', 'color': '#00f0ff'},
+    {'key': 'urgency', 'label': '紧迫程度', 'icon': '⏱️', 'color': '#fff200'},
+    {'key': 'budget', 'label': '预算能力', 'icon': '💰', 'color': '#05ffa1'},
+    {'key': 'willingness', 'label': '合作意愿', 'icon': '🤝', 'color': '#00f0ff'},
+    {'key': 'relationship_closeness', 'label': '关系紧密度', 'icon': '❤️', 'color': '#ff00ff'},
+]
+
+
+# 物流状态定义
+SHIPMENT_STATUS = [
+    {'key': 'pending', 'label': '待发货', 'icon': '📦', 'color': '#8892b0', 'step': 0},
+    {'key': 'shipped', 'label': '已发货', 'icon': '🚚', 'color': '#00f0ff', 'step': 1},
+    {'key': 'in_transit', 'label': '运输中', 'icon': '🛰️', 'color': '#b967ff', 'step': 2},
+    {'key': 'out_for_delivery', 'label': '派送中', 'icon': '📮', 'color': '#ff6b00', 'step': 3},
+    {'key': 'delivered', 'label': '已签收', 'icon': '✅', 'color': '#05ffa1', 'step': 4},
+    {'key': 'exception', 'label': '异常', 'icon': '⚠️', 'color': '#ff2a6d', 'step': -1},
+]
+
+
+class Shipment(db.Model):
+    """物流运单"""
+    __tablename__ = 'shipment'
+
+    id = db.Column(db.Integer, primary_key=True)
+    customer_id = db.Column(db.Integer, db.ForeignKey('customer.id'), nullable=False, index=True)
+    order_id = db.Column(db.Integer, db.ForeignKey('orders.id'), nullable=True, index=True)  # 关联订单
+
+    # 运单基本信息
+    tracking_number = db.Column(db.String(100), unique=True, index=True)  # 物流单号
+    carrier = db.Column(db.String(50))  # 快递公司/承运商
+    content = db.Column(db.Text)  # 物流内容/物品描述
+
+    # 时间节点
+    shipped_at = db.Column(db.DateTime)  # 发货时间
+    estimated_arrival = db.Column(db.DateTime)  # 预计到达时间
+    delivered_at = db.Column(db.DateTime)  # 实际签收时间
+
+    # 状态
+    status = db.Column(db.String(30), default='pending')  # pending, shipped, in_transit, out_for_delivery, delivered, exception
+
+    # 物流费用
+    cost = db.Column(db.Float, default=0)
+    currency = db.Column(db.String(10), default='CNY')
+
+    # 备注
+    notes = db.Column(db.Text)
+
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    # 关联
+    customer = db.relationship('Customer', backref=db.backref('shipments', lazy='dynamic', cascade='all, delete-orphan'))
+    tracking_events = db.relationship('TrackingEvent', backref='shipment', lazy='dynamic',
+                                       cascade='all, delete-orphan', order_by='TrackingEvent.event_time.asc()')
+
+    def get_status_info(self):
+        for s in SHIPMENT_STATUS:
+            if s['key'] == self.status:
+                return s
+        return SHIPMENT_STATUS[0]
+
+    def get_progress(self):
+        """返回进度百分比 0-100"""
+        status_info = self.get_status_info()
+        step = status_info.get('step', 0)
+        if step < 0:
+            return 50  # 异常显示中间
+        return int(step / 4 * 100)
+
+    def to_dict(self, include_events=True):
+        data = {
+            'id': self.id,
+            'customer_id': self.customer_id,
+            'tracking_number': self.tracking_number,
+            'carrier': self.carrier,
+            'content': self.content,
+            'shipped_at': self.shipped_at.isoformat() if self.shipped_at else None,
+            'estimated_arrival': self.estimated_arrival.isoformat() if self.estimated_arrival else None,
+            'delivered_at': self.delivered_at.isoformat() if self.delivered_at else None,
+            'status': self.status,
+            'status_info': self.get_status_info(),
+            'progress': self.get_progress(),
+            'cost': self.cost,
+            'currency': self.currency,
+            'notes': self.notes,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+            'customer_name': self.customer.name if self.customer else None,
+            'order_id': self.order_id,
+            'order_no': self.order.order_no if self.order else None,
+        }
+        if include_events:
+            data['tracking_events'] = [e.to_dict() for e in self.tracking_events]
+        else:
+            data['event_count'] = self.tracking_events.count()
+        return data
+
+
+class TrackingEvent(db.Model):
+    """物流轨迹节点"""
+    __tablename__ = 'tracking_event'
+
+    id = db.Column(db.Integer, primary_key=True)
+    shipment_id = db.Column(db.Integer, db.ForeignKey('shipment.id'), nullable=False, index=True)
+
+    location = db.Column(db.String(200))  # 地点
+    description = db.Column(db.String(500))  # 描述
+    event_time = db.Column(db.DateTime, default=datetime.utcnow)  # 时间
+    event_type = db.Column(db.String(50))  # 类型：pickup, transit, out_for_delivery, delivery, exception
+
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'shipment_id': self.shipment_id,
+            'location': self.location,
+            'description': self.description,
+            'event_time': self.event_time.isoformat() if self.event_time else None,
+            'event_type': self.event_type,
+        }
+
+
+class Interaction(db.Model):
+    """互动/跟进记录"""
+    __tablename__ = 'interaction'
+
+    id = db.Column(db.Integer, primary_key=True)
+    customer_id = db.Column(db.Integer, db.ForeignKey('customer.id'), nullable=False, index=True)
+
+    # 互动类型: call, email, meeting, note, task
+    type = db.Column(db.String(20), default='note')
+    title = db.Column(db.String(200))
+    content = db.Column(db.Text)
+    interaction_date = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'customer_id': self.customer_id,
+            'type': self.type,
+            'title': self.title,
+            'content': self.content,
+            'interaction_date': self.interaction_date.isoformat() if self.interaction_date else None,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+# ========== 职业生涯 ==========
+
+class Career(db.Model):
+    """客户职业生涯/工作经历"""
+    __tablename__ = 'career'
+
+    id = db.Column(db.Integer, primary_key=True)
+    customer_id = db.Column(db.Integer, db.ForeignKey('customer.id'), nullable=False, index=True)
+    company = db.Column(db.String(200), nullable=False)  # 公司名称
+    title = db.Column(db.String(100), nullable=False)  # 职位
+    department = db.Column(db.String(100))  # 部门
+    start_date = db.Column(db.Date, nullable=False)  # 开始时间
+    end_date = db.Column(db.Date)  # 结束时间（null 表示当前在职）
+    is_current = db.Column(db.Boolean, default=False)  # 是否当前在职
+    location = db.Column(db.String(100))  # 工作地点
+    salary = db.Column(db.Float)  # 薪资（可选）
+    description = db.Column(db.Text)  # 工作描述/职责
+    achievements = db.Column(db.Text)  # 主要成就
+    reason_for_leaving = db.Column(db.String(500))  # 离职原因
+    manager_name = db.Column(db.String(100))  # 当时的上级姓名
+    manager_contact = db.Column(db.String(200))  # 上级联系方式
+    colleague_names = db.Column(db.String(500))  # 重要同事（逗号分隔）
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    @property
+    def duration_years(self):
+        """工作年限（年）"""
+        end = self.end_date or datetime.utcnow().date()
+        if not self.start_date:
+            return 0
+        delta = end - self.start_date
+        return round(delta.days / 365.25, 1)
+
+    @property
+    def duration_months(self):
+        """工作年限（月）"""
+        end = self.end_date or datetime.utcnow().date()
+        if not self.start_date:
+            return 0
+        months = (end.year - self.start_date.year) * 12 + (end.month - self.start_date.month)
+        return max(1, months)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'customer_id': self.customer_id,
+            'company': self.company,
+            'title': self.title,
+            'department': self.department,
+            'start_date': self.start_date.isoformat() if self.start_date else None,
+            'end_date': self.end_date.isoformat() if self.end_date else None,
+            'is_current': self.is_current,
+            'location': self.location,
+            'salary': self.salary,
+            'description': self.description,
+            'achievements': self.achievements,
+            'reason_for_leaving': self.reason_for_leaving,
+            'manager_name': self.manager_name,
+            'manager_contact': self.manager_contact,
+            'colleague_names': self.colleague_names,
+            'duration_years': self.duration_years,
+            'duration_months': self.duration_months,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+
+# 预定义的关系类型常量
+RELATIONSHIP_TYPES = [
+    {'key': 'colleague', 'label': '同事', 'direction': 'undirected', 'icon': '👥'},
+    {'key': 'manager', 'label': '上级', 'direction': 'directed', 'icon': '👔'},
+    {'key': 'subordinate', 'label': '下属', 'direction': 'directed', 'icon': '💼'},
+    {'key': 'client', 'label': '客户', 'direction': 'directed', 'icon': '🤝'},
+    {'key': 'supplier', 'label': '供应商', 'direction': 'directed', 'icon': '📦'},
+    {'key': 'partner', 'label': '合作伙伴', 'direction': 'undirected', 'icon': '🤝'},
+    {'key': 'friend', 'label': '朋友', 'direction': 'undirected', 'icon': '😊'},
+    {'key': 'spouse', 'label': '夫妻', 'direction': 'undirected', 'icon': '💑'},
+    {'key': 'couple', 'label': '情侣', 'direction': 'undirected', 'icon': '💏'},
+    {'key': 'sibling', 'label': '兄弟姐妹', 'direction': 'undirected', 'icon': '👫'},
+    {'key': 'sister', 'label': '姐妹', 'direction': 'undirected', 'icon': '👭'},
+    {'key': 'family', 'label': '家人', 'direction': 'undirected', 'icon': '👨‍👩‍👧'},
+    {'key': 'classmate', 'label': '同学', 'direction': 'undirected', 'icon': '🎓'},
+    {'key': 'referrer', 'label': '引荐人', 'direction': 'directed', 'icon': '📨'},
+    {'key': 'competitor', 'label': '竞争对手', 'direction': 'undirected', 'icon': '⚔️'},
+]
+
+
+# ========== 产品管理 ==========
+
+class Product(db.Model):
+    """产品模型"""
+    __tablename__ = 'product'
+
+    id = db.Column(db.Integer, primary_key=True)
+    sku = db.Column(db.String(50), unique=True, nullable=False, index=True)  # 产品编号/SKU
+    name = db.Column(db.String(200), nullable=False, index=True)  # 产品名称
+    category = db.Column(db.String(100), index=True)  # 产品分类
+    brand = db.Column(db.String(100))  # 品牌
+    spec = db.Column(db.String(200))  # 规格/型号
+    color = db.Column(db.String(50))  # 颜色
+    unit = db.Column(db.String(20), default='件')  # 单位：件/箱/个/套/台
+    barcode = db.Column(db.String(50))  # 条形码
+    weight = db.Column(db.Float, default=0)  # 重量(kg)
+    dimensions = db.Column(db.String(100))  # 尺寸
+    origin = db.Column(db.String(100))  # 产地
+    supplier = db.Column(db.String(200))  # 供应商
+
+    # 价格体系
+    cost_price = db.Column(db.Float, default=0)  # 成本价
+    list_price = db.Column(db.Float, default=0)  # 定价（吊牌价/建议零售价）
+    selling_price = db.Column(db.Float, default=0)  # 售价（实际售价）
+    discount = db.Column(db.Float, default=0)  # 折扣率（0-1，如0.8表示8折）
+
+    # 库存
+    stock = db.Column(db.Integer, default=0)  # 当前库存
+    safety_stock = db.Column(db.Integer, default=0)  # 安全库存阈值
+    shipped_quantity = db.Column(db.Integer, default=0)  # 累计出货量
+    shipped_amount = db.Column(db.Float, default=0)  # 累计出货金额
+
+    status = db.Column(db.String(20), default='active')  # active/discontinued/out_of_stock
+    description = db.Column(db.Text)  # 产品描述
+    notes = db.Column(db.Text)  # 备注
+    image_url = db.Column(db.String(500))  # 产品图片
+
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    # 关联的库存变动记录
+    stock_movements = db.relationship('StockMovement', backref='product', lazy='dynamic',
+                                       cascade='all, delete-orphan')
+
+    @property
+    def gross_profit(self):
+        """单件毛利"""
+        return self.selling_price - self.cost_price
+
+    @property
+    def gross_margin(self):
+        """毛利率（%）"""
+        if self.selling_price == 0:
+            return 0
+        return round((self.selling_price - self.cost_price) / self.selling_price * 100, 2)
+
+    @property
+    def stock_value(self):
+        """库存总价值（按成本）"""
+        return self.stock * self.cost_price
+
+    @property
+    def stock_sales_value(self):
+        """库存销售价值（按售价）"""
+        return self.stock * self.selling_price
+
+    @property
+    def actual_selling_price(self):
+        """实际折后售价"""
+        if self.discount > 0:
+            return round(self.selling_price * self.discount, 2)
+        return self.selling_price
+
+    def to_dict(self, include_stats=False):
+        data = {
+            'id': self.id,
+            'sku': self.sku,
+            'name': self.name,
+            'category': self.category,
+            'brand': self.brand,
+            'spec': self.spec,
+            'color': self.color,
+            'unit': self.unit,
+            'barcode': self.barcode,
+            'weight': self.weight,
+            'dimensions': self.dimensions,
+            'origin': self.origin,
+            'supplier': self.supplier,
+            'cost_price': self.cost_price,
+            'list_price': self.list_price,
+            'selling_price': self.selling_price,
+            'discount': self.discount,
+            'stock': self.stock,
+            'safety_stock': self.safety_stock,
+            'shipped_quantity': self.shipped_quantity,
+            'shipped_amount': self.shipped_amount,
+            'status': self.status,
+            'description': self.description,
+            'notes': self.notes,
+            'image_url': self.image_url,
+            'gross_profit': self.gross_profit,
+            'gross_margin': self.gross_margin,
+            'stock_value': self.stock_value,
+            'stock_sales_value': self.stock_sales_value,
+            'actual_selling_price': self.actual_selling_price,
+            'is_low_stock': self.stock <= self.safety_stock and self.safety_stock > 0,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+        }
+        if include_stats:
+            data['movement_count'] = self.stock_movements.count()
+        return data
+
+
+class StockMovement(db.Model):
+    """库存变动记录"""
+    __tablename__ = 'stock_movement'
+
+    id = db.Column(db.Integer, primary_key=True)
+    product_id = db.Column(db.Integer, db.ForeignKey('product.id'), nullable=False, index=True)
+    movement_type = db.Column(db.String(20), nullable=False)  # in/out/adjust/loss
+    quantity = db.Column(db.Integer, nullable=False)  # 变动数量（正数）
+    before_stock = db.Column(db.Integer, default=0)  # 变动前库存
+    after_stock = db.Column(db.Integer, default=0)  # 变动后库存
+    unit_price = db.Column(db.Float, default=0)  # 单价（入库成本或出库售价）
+    total_amount = db.Column(db.Float, default=0)  # 总金额
+    reason = db.Column(db.String(200))  # 原因/备注
+    operator = db.Column(db.String(50))  # 操作人
+    reference_no = db.Column(db.String(100))  # 关联单号（运单号/采购单号等）
+    batch_no = db.Column(db.String(50), index=True)  # 批量操作单号
+
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    def to_dict(self):
+        type_labels = {
+            'in': '入库',
+            'out': '出库',
+            'adjust': '盘点调整',
+            'loss': '损耗',
+        }
+        return {
+            'id': self.id,
+            'product_id': self.product_id,
+            'movement_type': self.movement_type,
+            'movement_type_label': type_labels.get(self.movement_type, self.movement_type),
+            'quantity': self.quantity,
+            'before_stock': self.before_stock,
+            'after_stock': self.after_stock,
+            'unit_price': self.unit_price,
+            'total_amount': self.total_amount,
+            'reason': self.reason,
+            'operator': self.operator,
+            'reference_no': self.reference_no,
+            'batch_no': self.batch_no,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+# 订单状态定义
+ORDER_STATUS = [
+    {'key': 'pending', 'label': '待确认', 'icon': '⏳', 'color': '#f59e0b', 'step': 0},
+    {'key': 'confirmed', 'label': '已确认', 'icon': '✅', 'color': '#3b82f6', 'step': 1},
+    {'key': 'shipped', 'label': '已发货', 'icon': '🚚', 'color': '#8b5cf6', 'step': 2},
+    {'key': 'completed', 'label': '已完成', 'icon': '🎉', 'color': '#10b981', 'step': 3},
+    {'key': 'cancelled', 'label': '已取消', 'icon': '❌', 'color': '#ef4444', 'step': -1},
+]
+
+
+CONTRACT_STATUS = [
+    {'key': 'draft', 'label': '草拟中', 'icon': '📝', 'color': '#6b7280'},
+    {'key': 'signed', 'label': '已签署', 'icon': '✍️', 'color': '#3b82f6'},
+    {'key': 'executing', 'label': '执行中', 'icon': '⚙️', 'color': '#8b5cf6'},
+    {'key': 'completed', 'label': '已完成', 'icon': '🎉', 'color': '#10b981'},
+    {'key': 'terminated', 'label': '已终止', 'icon': '⏹️', 'color': '#ef4444'},
+]
+
+
+class Contract(db.Model):
+    """合同模型"""
+    __tablename__ = 'contract'
+
+    id = db.Column(db.Integer, primary_key=True)
+    contract_no = db.Column(db.String(50), unique=True, nullable=False, index=True)  # 合同编号
+    title = db.Column(db.String(200), nullable=False)  # 合同标题
+    customer_id = db.Column(db.Integer, db.ForeignKey('customer.id'), nullable=False, index=True)  # 关联客户
+
+    # 合同金额
+    total_amount = db.Column(db.Float, default=0)  # 合同总金额
+
+    # 期限
+    start_date = db.Column(db.Date)  # 开始日期
+    end_date = db.Column(db.Date)  # 结束日期
+
+    # 状态
+    status = db.Column(db.String(30), default='draft')  # draft, signed, executing, completed, terminated
+
+    # 乙方信息（本公司）
+    party_b_name = db.Column(db.String(200), default='')  # 公司名称
+    party_b_contact = db.Column(db.String(100), default='')  # 负责人
+    party_b_phone = db.Column(db.String(50), default='')  # 联系电话
+    party_b_address = db.Column(db.String(500), default='')  # 地址
+
+    # 签署信息
+    signed_date = db.Column(db.Date)  # 签署日期
+    party_a_signatory = db.Column(db.String(100), default='')  # 甲方签约人
+    party_b_signatory = db.Column(db.String(100), default='')  # 乙方签约人
+
+    # 商品明细（JSON存储，灵活）
+    items_json = db.Column(db.Text, default='[]')  # [{name, spec, unit, price, quantity, subtotal}]
+
+    notes = db.Column(db.Text)  # 备注/合同条款
+
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    # 关联
+    customer = db.relationship('Customer', backref=db.backref('contracts', lazy='dynamic', cascade='all, delete-orphan'))
+    orders = db.relationship('Order', backref='contract', lazy='dynamic')  # 合同下的订单
+
+    def get_status_info(self):
+        for s in CONTRACT_STATUS:
+            if s['key'] == self.status:
+                return s
+        return CONTRACT_STATUS[0]
+
+    @property
+    def items(self):
+        """解析商品明细"""
+        try:
+            return json.loads(self.items_json or '[]')
+        except (json.JSONDecodeError, TypeError):
+            return []
+
+    @items.setter
+    def items(self, value):
+        self.items_json = json.dumps(value, ensure_ascii=False)
+
+    @property
+    def item_count(self):
+        """商品总件数"""
+        return sum(i.get('quantity', 0) for i in self.items)
+
+    def to_dict(self, include_items=True, include_customer=False, include_orders=False):
+        data = {
+            'id': self.id,
+            'contract_no': self.contract_no,
+            'title': self.title,
+            'customer_id': self.customer_id,
+            'total_amount': self.total_amount,
+            'start_date': self.start_date.isoformat() if self.start_date else None,
+            'end_date': self.end_date.isoformat() if self.end_date else None,
+            'status': self.status,
+            'status_info': self.get_status_info(),
+            'party_b_name': self.party_b_name,
+            'party_b_contact': self.party_b_contact,
+            'party_b_phone': self.party_b_phone,
+            'party_b_address': self.party_b_address,
+            'signed_date': self.signed_date.isoformat() if self.signed_date else None,
+            'party_a_signatory': self.party_a_signatory,
+            'party_b_signatory': self.party_b_signatory,
+            'notes': self.notes,
+            'item_count': self.item_count,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+        }
+        if include_items:
+            data['items'] = self.items
+        if include_customer and self.customer:
+            data['customer'] = {
+                'id': self.customer.id,
+                'name': self.customer.name,
+                'phone': self.customer.phone,
+                'company': self.customer.company,
+            }
+        if include_orders:
+            data['orders'] = [o.to_dict(include_items=False) for o in self.orders]
+        return data
+
+
+class Order(db.Model):
+    """订单模型"""
+    __tablename__ = 'orders'  # 用 orders 避免和 SQL 关键字冲突
+
+    id = db.Column(db.Integer, primary_key=True)
+    order_no = db.Column(db.String(50), unique=True, nullable=False, index=True)  # 订单号
+    customer_id = db.Column(db.Integer, db.ForeignKey('customer.id'), nullable=False, index=True)
+    contract_id = db.Column(db.Integer, db.ForeignKey('contract.id'), nullable=True)  # 关联合同
+    
+    # 收货信息（冗余存储，防止客户信息变动影响历史订单）
+    contact_name = db.Column(db.String(100))
+    contact_phone = db.Column(db.String(50))
+    shipping_address = db.Column(db.String(500))
+    
+    # 金额
+    subtotal = db.Column(db.Float, default=0)  # 商品小计
+    discount = db.Column(db.Float, default=0)  # 折扣金额
+    shipping_fee = db.Column(db.Float, default=0)  # 运费
+    total_amount = db.Column(db.Float, default=0)  # 订单总金额
+    
+    # 状态
+    status = db.Column(db.String(30), default='pending')  # pending, confirmed, shipped, completed, cancelled
+    
+    # 时间节点
+    order_date = db.Column(db.DateTime, default=datetime.utcnow)  # 下单时间
+    confirmed_at = db.Column(db.DateTime)  # 确认时间
+    shipped_at = db.Column(db.DateTime)  # 发货时间
+    completed_at = db.Column(db.DateTime)  # 完成时间
+    cancelled_at = db.Column(db.DateTime)  # 取消时间
+    
+    notes = db.Column(db.Text)  # 备注
+    
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    # 关联
+    customer = db.relationship('Customer', backref=db.backref('orders', lazy='dynamic', cascade='all, delete-orphan'))
+    items = db.relationship('OrderItem', backref='order', lazy='joined',
+                            cascade='all, delete-orphan', order_by='OrderItem.id.asc()')
+    shipment = db.relationship('Shipment', backref=db.backref('order', uselist=False), uselist=False)
+    
+    def get_status_info(self):
+        for s in ORDER_STATUS:
+            if s['key'] == self.status:
+                return s
+        return ORDER_STATUS[0]
+    
+    def get_progress(self):
+        """返回进度百分比 0-100"""
+        status_info = self.get_status_info()
+        step = status_info.get('step', 0)
+        if step < 0:
+            return 0
+        return int(step / 3 * 100)
+    
+    @property
+    def item_count(self):
+        """商品总件数"""
+        return sum(item.quantity for item in self.items)
+    
+    def to_dict(self, include_items=True, include_customer=False, include_shipment=False):
+        data = {
+            'id': self.id,
+            'order_no': self.order_no,
+            'customer_id': self.customer_id,
+            'contact_name': self.contact_name,
+            'contact_phone': self.contact_phone,
+            'shipping_address': self.shipping_address,
+            'subtotal': self.subtotal or 0,
+            'discount': self.discount or 0,
+            'shipping_fee': self.shipping_fee or 0,
+            'total_amount': self.total_amount or 0,
+            'status': self.status,
+            'status_info': self.get_status_info(),
+            'progress': self.get_progress(),
+            'item_count': self.item_count,
+            'order_date': self.order_date.isoformat() if self.order_date else None,
+            'confirmed_at': self.confirmed_at.isoformat() if self.confirmed_at else None,
+            'shipped_at': self.shipped_at.isoformat() if self.shipped_at else None,
+            'completed_at': self.completed_at.isoformat() if self.completed_at else None,
+            'cancelled_at': self.cancelled_at.isoformat() if self.cancelled_at else None,
+            'notes': self.notes,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+            'customer_name': self.customer.name if self.customer else None,
+            'customer_company': self.customer.company if self.customer else None,
+        }
+        if include_items:
+            data['items'] = [item.to_dict() for item in self.items]
+        if include_customer and self.customer:
+            data['customer'] = self.customer.to_dict()
+        if include_shipment and self.shipment:
+            data['shipment'] = self.shipment.to_dict(include_events=False)
+        return data
+
+
+class OrderItem(db.Model):
+    """订单项"""
+    __tablename__ = 'order_item'
+
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey('orders.id'), nullable=False, index=True)
+    product_id = db.Column(db.Integer, db.ForeignKey('product.id'), nullable=False, index=True)
+    
+    # 产品快照（冗余存储，防止产品信息变动影响历史订单）
+    product_name = db.Column(db.String(200), nullable=False)
+    product_sku = db.Column(db.String(50))
+    product_spec = db.Column(db.String(200))
+    
+    quantity = db.Column(db.Integer, default=1)  # 数量
+    unit_price = db.Column(db.Float, default=0)  # 单价
+    subtotal = db.Column(db.Float, default=0)  # 小计
+    
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    
+    # 关联
+    product = db.relationship('Product', backref='order_items')
+    
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'order_id': self.order_id,
+            'product_id': self.product_id,
+            'product_name': self.product_name,
+            'product_sku': self.product_sku,
+            'product_spec': self.product_spec,
+            'quantity': self.quantity,
+            'unit_price': self.unit_price,
+            'subtotal': self.subtotal,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+# 产品状态常量
+PRODUCT_STATUS = [
+    {'key': 'active', 'label': '在售', 'color': '#05ffa1', 'icon': '✅'},
+    {'key': 'out_of_stock', 'label': '缺货', 'color': '#ff2a6d', 'icon': '⚠️'},
+    {'key': 'discontinued', 'label': '停产', 'color': '#95a3b3', 'icon': '🚫'},
+]
+
+# 库存变动类型
+STOCK_MOVEMENT_TYPES = [
+    {'key': 'in', 'label': '入库', 'color': '#05ffa1', 'icon': '📥', 'positive': True},
+    {'key': 'out', 'label': '出库', 'color': '#ff2a6d', 'icon': '📤', 'positive': False},
+    {'key': 'adjust', 'label': '盘点调整', 'color': '#b967ff', 'icon': '🔄', 'positive': None},
+    {'key': 'loss', 'label': '损耗', 'color': '#fff200', 'icon': '💔', 'positive': False},
+]

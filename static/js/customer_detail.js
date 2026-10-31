@@ -1,0 +1,2061 @@
+(function() {
+// ========== 客户详情页逻辑 ==========
+
+let customerData = null;
+let allRelationshipTypes = [];
+let allCustomers = [];
+let allTags = [];
+let allSalesStages = [];
+let customerProfile = null;
+let radarMetrics = [];
+
+// 销售阶段样式映射
+const stageStyleMap = {
+    lead:      { bg: 'rgba(148, 163, 184, 0.15)', color: '#94a3b8', border: 'rgba(148, 163, 184, 0.3)' },
+    interest:  { bg: 'rgba(59, 130, 246, 0.15)',  color: '#3b82f6', border: 'rgba(59, 130, 246, 0.3)' },
+    proposal:  { bg: 'rgba(139, 92, 246, 0.15)',  color: '#8b5cf6', border: 'rgba(139, 92, 246, 0.3)' },
+    quotation: { bg: 'rgba(245, 158, 11, 0.15)',  color: '#f59e0b', border: 'rgba(245, 158, 11, 0.3)' },
+    won:       { bg: 'rgba(16, 185, 129, 0.15)',  color: '#10b981', border: 'rgba(16, 185, 129, 0.3)' },
+    lost:      { bg: 'rgba(239, 68, 68, 0.15)',   color: '#ef4444', border: 'rgba(239, 68, 68, 0.3)' },
+};
+
+// 初始化
+function initCustomerDetailPage() {
+    loadAllData();
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    initCustomerDetailPage();
+});
+
+let orgChartData = null;
+let careersData = [];
+
+async function loadAllData() {
+    try {
+        const [customer, relTypes, tags, stages, profileData] = await Promise.all([
+            api(`/api/customers/${currentCustomerId}`),
+            api('/api/relationship-types'),
+            api('/api/tags'),
+            api('/api/sales-stages'),
+            api(`/api/customers/${currentCustomerId}/profile`),
+        ]);
+        customerData = customer;
+        allRelationshipTypes = relTypes;
+        allTags = tags;
+        allSalesStages = stages;
+        customerProfile = profileData.profile;
+        radarMetrics = profileData.metrics;
+
+        // 加载所有客户（用于添加关系时选择）
+        const customersRes = await api('/api/customers?per_page=1000');
+        allCustomers = customersRes.customers.filter(c => c.id !== currentCustomerId);
+
+        // 加载组织架构和职业生涯
+        try {
+            orgChartData = await api(`/api/customers/${currentCustomerId}/org-tree`);
+        } catch (e) { orgChartData = null; }
+        try {
+            careersData = await api(`/api/customers/${currentCustomerId}/careers`);
+        } catch (e) { careersData = []; }
+
+        renderAll();
+    } catch (e) {
+        console.error('加载数据失败', e);
+    }
+}
+
+function renderAll() {
+    renderHeader();
+    renderBasicInfo();
+    renderSalesStage();
+    renderRelationships();
+    renderContracts();
+    renderOrders();
+    renderInteractions();
+    renderTags();
+    renderRelStats();
+    renderTimeInfo();
+    renderRadarChart();
+    renderProfileStrategy();
+    loadShipmentsQuick();
+    renderOrgChart();
+    renderCareerTimeline();
+}
+
+// ========== 物流快览（同公司所有运单） ==========
+
+async function loadShipmentsQuick() {
+    try {
+        const shipments = await api(`/api/customers/${currentCustomerId}/company-shipments`);
+        renderShipmentsQuick(shipments);
+    } catch (err) {
+        document.getElementById('shipments-quick-list').innerHTML =
+            '<div style="color: var(--text-muted); font-size: 12px; text-align: center;">加载失败</div>';
+    }
+}
+
+function renderShipmentsQuick(shipments) {
+    const container = document.getElementById('shipments-quick-list');
+    if (!container) return;
+
+    // 更新标题数量
+    const titleEl = document.getElementById('shipments-quick-title');
+    if (titleEl && customerData && customerData.company) {
+        titleEl.innerHTML = `公司物流 <span style="color: var(--neon-cyan); font-size: 11px;">[${customerData.company}]</span>`;
+    }
+
+    if (!shipments || shipments.length === 0) {
+        container.innerHTML = `
+            <div style="text-align: center; padding: 15px 0;">
+                <div style="font-size: 28px; margin-bottom: 6px; opacity: 0.4;">📦</div>
+                <div style="font-size: 12px; color: var(--text-muted);">暂无运单</div>
+            </div>
+        `;
+        return;
+    }
+
+    // 只显示最近 5 个（同公司的可以多显示几个）
+    const recent = shipments.slice(0, 5);
+
+    container.innerHTML = recent.map(s => {
+        const color = s.status_info ? s.status_info.color : '#8892b0';
+        const label = s.status_info ? s.status_info.label : '未知';
+        const icon = s.status_info ? s.status_info.icon : '📦';
+        const progress = s.progress || 0;
+
+        return `
+            <div style="padding: 10px 0; border-bottom: 1px dashed rgba(0,240,255,0.1); cursor: pointer;"
+                 onclick="window.location.href='/shipments'">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                    <span style="font-family: var(--font-mono); font-size: 11px; color: var(--neon-cyan);">
+                        ${escapeHtml(s.tracking_number).slice(0, 14)}
+                    </span>
+                    <span style="font-size: 9px; padding: 2px 6px; border: 1px solid ${color}; color: ${color}; font-family: var(--font-display); letter-spacing: 0.5px; text-shadow: 0 0 4px ${color};">
+                        ${icon} ${label}
+                    </span>
+                </div>
+                <!-- 收件人 + 物品 -->
+                <div style="font-size: 10px; color: var(--text-secondary); margin-bottom: 6px;">
+                    <span style="color: var(--neon-magenta);">◈</span> ${escapeHtml(s.customer_name || '未知')}
+                    <span style="color: var(--text-muted);"> · ${escapeHtml(s.content || '').slice(0, 18) || '无物品信息'}</span>
+                </div>
+                <!-- 迷你进度条 -->
+                <div style="height: 3px; background: rgba(0,240,255,0.1); position: relative;">
+                    <div style="position: absolute; left: 0; top: 0; height: 100%; width: ${progress}%;
+                         background: linear-gradient(90deg, ${color}, var(--neon-cyan));
+                         box-shadow: 0 0 4px ${color};"></div>
+                </div>
+            </div>
+        `;
+    }).join('') + (shipments.length > 5 ? `
+        <div style="text-align: center; padding-top: 8px; font-size: 11px; color: var(--neon-cyan); cursor: pointer;"
+             onclick="window.location.href='/shipments'">
+            查看全部 ${shipments.length} 个运单 →
+        </div>
+    ` : '');
+}
+
+// 渲染头部
+function renderHeader() {
+    const c = customerData;
+    const tagsHTML = (c.tags || []).map(t =>
+        `<span class="tag" style="background: ${t.color}20; color: ${t.color};">${t.name}</span>`
+    ).join('');
+
+    const statusMap = {
+        'active': { text: '活跃', color: '#10b981' },
+        'potential': { text: '潜在', color: '#f59e0b' },
+        'inactive': { text: '不活跃', color: '#9ca3af' },
+    };
+    const status = statusMap[c.status] || statusMap.active;
+
+    document.getElementById('detail-header').innerHTML = `
+        <div class="avatar detail-avatar" style="background: ${getAvatarColor(c.name)}">
+            ${getInitials(c.name)}
+        </div>
+        <div class="detail-info">
+            <h2 data-text="${escapeHtml(c.name)}">${escapeHtml(c.name)}</h2>
+            <div class="company-title">
+                ${escapeHtml(c.company || '')} ${c.company && c.title ? ' · ' : ''} ${escapeHtml(c.title || '')}
+            </div>
+            <div class="mb-2">${tagsHTML}</div>
+            <div style="display: flex; gap: 16px; font-size: 13px; color: #6b7280;">
+                <span>状态: <span style="color: ${status.color};">● ${status.text}</span></span>
+                <span>优先级: ${'⭐'.repeat(c.priority)}</span>
+                <span>关系数: ${(c.relationships || []).length}</span>
+            </div>
+        </div>
+        <div class="detail-actions">
+            <button class="btn" onclick="openCustomerModal(${c.id})">✏️ 编辑</button>
+            <button class="btn btn-danger" onclick="deleteCustomerAction()">🗑️ 删除</button>
+        </div>
+    `;
+}
+
+// 渲染基本信息
+function renderBasicInfo() {
+    const c = customerData;
+    const items = [
+        { label: '电话', value: c.phone, icon: '📱' },
+        { label: '邮箱', value: c.email, icon: '📧' },
+        { label: '公司', value: c.company, icon: '🏢' },
+        { label: '职位', value: c.title, icon: '💼' },
+        { label: '地址', value: c.address, icon: '📍' },
+        { label: '网站', value: c.website, icon: '🌐', isLink: true },
+    ];
+
+    const html = `
+        <ul class="info-list">
+            ${items.filter(i => i.value).map(i => `
+                <li>
+                    <span class="info-label">${i.icon} ${i.label}</span>
+                    <span class="info-value">
+                        ${i.isLink ? `<a href="${escapeHtml(i.value)}" target="_blank" style="color: #3b82f6;">${escapeHtml(i.value)}</a>` : escapeHtml(i.value)}
+                    </span>
+                </li>
+            `).join('')}
+            ${c.notes ? `
+                <li style="flex-direction: column; gap: 4px;">
+                    <span class="info-label">📝 备注</span>
+                    <span class="info-value" style="white-space: pre-wrap;">${escapeHtml(c.notes)}</span>
+                </li>
+            ` : ''}
+        </ul>
+        ${items.filter(i => i.value).length === 0 && !c.notes ?
+            '<div class="empty-state" style="padding: 20px 0;"><div class="empty-state-icon">📋</div><div style="font-size: 13px;">暂无详细信息</div></div>' : ''}
+    `;
+    document.getElementById('basic-info').innerHTML = html;
+}
+
+// 渲染销售阶段进度条
+function renderSalesStage() {
+    const section = document.getElementById('sales-stage-section');
+    if (!section || !customerData) return;
+
+    const currentStage = customerData.sales_stage || 'lead';
+    const stageInfo = allSalesStages.find(s => s.key === currentStage);
+    if (!stageInfo) return;
+
+    const activeStages = allSalesStages.filter(s => s.step >= 0);
+    const currentStep = stageInfo.step;
+    const style = stageStyleMap[currentStage] || stageStyleMap.lead;
+    const totalSteps = activeStages.length;
+
+    // 生成阶段进度条
+    const stagesHTML = activeStages.map((s, idx) => {
+        const isCompleted = s.step < currentStep;
+        const isCurrent = s.step === currentStep;
+        const sStyle = stageStyleMap[s.key] || stageStyleMap.lead;
+
+        let nodeClass = '';
+        let nodeStyle = '';
+        if (isCompleted) {
+            nodeStyle = `background: ${sStyle.color}; border-color: ${sStyle.color}; color: white;`;
+        } else if (isCurrent) {
+            nodeStyle = `background: ${sStyle.bg}; border-color: ${sStyle.color}; color: ${sStyle.color};
+                        box-shadow: 0 0 12px ${sStyle.color}80;`;
+        } else {
+            nodeStyle = `background: var(--surface-muted); border-color: var(--border); color: var(--text-muted);`;
+        }
+
+        const lineColor = idx < currentStep ? sStyle.color : 'var(--border)';
+
+        return `
+            <div style="display: flex; flex-direction: column; align-items: center; flex: 1; position: relative;">
+                <div style="width: 36px; height: 36px; border-radius: 50%; border: 2px solid;
+                            display: flex; align-items: center; justify-content: center;
+                            font-size: 14px; font-weight: 600; transition: all 0.3s ease;
+                            ${nodeStyle}">
+                    ${isCompleted ? '✓' : s.icon}
+                </div>
+                <div style="margin-top: 8px; font-size: 11px; font-weight: ${isCurrent ? '600' : '400'};
+                            color: ${isCurrent ? sStyle.color : isCompleted ? 'var(--text-secondary)' : 'var(--text-muted)'};
+                            text-align: center;">
+                    ${s.label}
+                </div>
+                ${idx < activeStages.length - 1 ? `
+                    <div style="position: absolute; top: 18px; left: calc(50% + 18px); right: calc(-50% + 18px);
+                                height: 2px; background: ${lineColor}; transition: background 0.3s ease;"></div>
+                ` : ''}
+            </div>
+        `;
+    }).join('');
+
+    // 当前阶段信息
+    const stageChangedText = customerData.stage_changed_at
+        ? formatDate(customerData.stage_changed_at)
+        : '未记录';
+
+    section.innerHTML = `
+        <div style="margin-bottom: 20px; display: flex; align-items: center; gap: 16px;">
+            <span class="stage-badge" style="background:${style.bg};color:${style.color};
+                        border:1px solid ${style.border}; font-size: 14px; padding: 6px 16px;
+                        border-radius: 20px; font-weight: 600;">
+                ${stageInfo.icon} 当前阶段：${stageInfo.label}
+            </span>
+            <span style="font-size: 12px; color: var(--text-muted);">
+                最近变更：${stageChangedText}
+            </span>
+        </div>
+        <div style="display: flex; align-items: flex-start; padding: 0 10px;">
+            ${stagesHTML}
+        </div>
+        ${currentStage === 'lost' ? `
+            <div style="margin-top: 16px; padding: 12px; background: rgba(239, 68, 68, 0.1);
+                        border-left: 3px solid #ef4444; border-radius: 4px; font-size: 13px;
+                        color: var(--text-secondary);">
+                ⚠️ 该客户已标记为流失，可在推进阶段中重新激活
+            </div>
+        ` : ''}
+    `;
+}
+
+// 打开阶段变更弹窗
+function openStageChangeModal() {
+    const currentStage = customerData.sales_stage || 'lead';
+    const activeStages = allSalesStages.filter(s => s.step >= 0);
+    const currentStep = allSalesStages.find(s => s.key === currentStage)?.step ?? 0;
+
+    const stageOptions = allSalesStages.map(s => {
+        const sStyle = stageStyleMap[s.key] || stageStyleMap.lead;
+        const isCurrent = s.key === currentStage;
+        return `
+            <div class="stage-option" data-stage="${s.key}"
+                 style="padding: 12px 16px; border: 2px solid ${isCurrent ? sStyle.color : 'var(--border)'};
+                        border-radius: 8px; cursor: pointer; display: flex; align-items: center;
+                        justify-content: space-between; margin-bottom: 8px; transition: all 0.2s ease;
+                        background: ${isCurrent ? sStyle.bg : 'transparent'};"
+                 onclick="selectStageOption('${s.key}')"
+                 onmouseover="this.style.borderColor='${sStyle.color}';"
+                 onmouseout="this.style.borderColor='${isCurrent ? sStyle.color : 'var(--border)'}';">
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <span style="font-size: 20px;">${s.icon}</span>
+                    <div>
+                        <div style="font-weight: 600; color: var(--text-primary);">${s.label}</div>
+                        <div style="font-size: 11px; color: var(--text-muted);">
+                            ${s.step >= 0 ? `第 ${s.step + 1} 阶段` : '流失状态'}
+                        </div>
+                    </div>
+                </div>
+                ${isCurrent ? `<span style="font-size: 11px; color: ${sStyle.color}; font-weight: 600;">当前</span>` : ''}
+            </div>
+        `;
+    }).join('');
+
+    const html = `
+        <div style="margin-bottom: 16px;">
+            <div style="font-size: 13px; color: var(--text-secondary); margin-bottom: 8px;">
+                选择新的销售阶段：
+            </div>
+            ${stageOptions}
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 8px;">
+            <button class="btn" onclick="closeModal()">取消</button>
+            <button class="btn btn-primary" id="stage-confirm-btn" onclick="confirmStageChange()" disabled>
+                确认变更
+            </button>
+        </div>
+    `;
+
+    document.getElementById('modal-title').textContent = '🔄 变更销售阶段';
+    document.getElementById('modal-body').innerHTML = html;
+    document.getElementById('modal-overlay').classList.remove('hidden');
+
+    window._selectedStage = currentStage;
+}
+
+// 选择阶段选项
+function selectStageOption(stageKey) {
+    window._selectedStage = stageKey;
+
+    // 更新选中样式
+    document.querySelectorAll('.stage-option').forEach(el => {
+        const key = el.dataset.stage;
+        const style = stageStyleMap[key] || stageStyleMap.lead;
+        const isSelected = key === stageKey;
+        el.style.borderColor = isSelected ? style.color : 'var(--border)';
+        el.style.background = isSelected ? style.bg : 'transparent';
+    });
+
+    // 启用确认按钮
+    const currentStage = customerData.sales_stage || 'lead';
+    document.getElementById('stage-confirm-btn').disabled = stageKey === currentStage;
+}
+
+// 确认阶段变更
+async function confirmStageChange() {
+    const newStage = window._selectedStage;
+    const currentStage = customerData.sales_stage || 'lead';
+    if (newStage === currentStage) return;
+
+    const btn = document.getElementById('stage-confirm-btn');
+    btn.disabled = true;
+    btn.textContent = '变更中...';
+
+    try {
+        const result = await api(`/api/customers/${currentCustomerId}/stage`, {
+            method: 'PUT',
+            body: { sales_stage: newStage }
+        });
+
+        if (result.success) {
+            customerData = result.customer;
+            renderSalesStage();
+            renderHeader();
+            closeModal();
+            showToast(`阶段已变更为 ${allSalesStages.find(s => s.key === newStage)?.label || newStage}`, 'success');
+        }
+    } catch (e) {
+        btn.disabled = false;
+        btn.textContent = '确认变更';
+    }
+}
+
+// 渲染关系列表
+function renderRelationships() {
+    const rels = customerData.relationships || [];
+    const section = document.getElementById('relationships-section');
+
+    if (rels.length === 0) {
+        section.innerHTML = `
+            <div class="empty-state" style="padding: 20px 0;">
+                <div class="empty-state-icon">🔗</div>
+                <div style="font-size: 13px;">暂无关系记录，点击"添加关系"开始构建关系网络</div>
+            </div>
+        `;
+        return;
+    }
+
+    // 按关系类型分组
+    const grouped = {};
+    rels.forEach(r => {
+        const type = r.type;
+        if (!grouped[type]) grouped[type] = [];
+        grouped[type].push(r);
+    });
+
+    const typeLabelMap = {};
+    allRelationshipTypes.forEach(t => {
+        typeLabelMap[t.key] = t.label;
+    });
+
+    const html = Object.entries(grouped).map(([type, items]) => `
+        <div style="margin-bottom: 16px;">
+            <div style="font-size: 13px; color: #6b7280; margin-bottom: 8px; font-weight: 500;">
+                ${typeLabelMap[type] || type} (${items.length})
+            </div>
+            ${items.map(r => renderRelationshipItem(r)).join('')}
+        </div>
+    `).join('');
+
+    section.innerHTML = html;
+}
+
+function renderRelationshipItem(rel) {
+    const other = rel.related_customer;
+    const strengthStars = Array(5).fill(0).map((_, i) =>
+        `<span class="${i < rel.strength ? 'active' : ''}">★</span>`
+    ).join('');
+
+    const typeInfo = allRelationshipTypes.find(t => t.key === rel.type);
+    const typeLabel = typeInfo ? typeInfo.label : rel.type;
+    const icon = typeInfo ? typeInfo.icon : '🔗';
+
+    // 关系方向描述
+    let directionText = '';
+    if (rel.direction === 'directed') {
+        directionText = rel.is_outgoing ? '→' : '←';
+    }
+
+    return `
+        <div class="relationship-item">
+            <div class="avatar avatar-sm" style="background: ${getAvatarColor(other.name)}">
+                ${getInitials(other.name)}
+            </div>
+            <div style="flex: 1; min-width: 0;">
+                <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 2px;">
+                    <a href="/customers/${other.id}" style="font-weight: 500; color: #1f2937; text-decoration: none;">
+                        ${escapeHtml(other.name)}
+                    </a>
+                    <span class="rel-type-badge">${icon} ${typeLabel} ${directionText}</span>
+                </div>
+                <div style="font-size: 12px; color: #9ca3af;">
+                    ${escapeHtml(other.company || other.title || '—')}
+                </div>
+                ${rel.notes ? `<div style="font-size: 12px; color: #6b7280; margin-top: 4px;">${escapeHtml(rel.notes)}</div>` : ''}
+            </div>
+            <div class="rel-strength" title="关系强度: ${rel.strength}/5">
+                ${strengthStars}
+            </div>
+            <button class="btn btn-icon btn-sm" onclick="deleteRelationship(${rel.id})" title="删除关系" style="color: #ef4444;">
+                ×
+            </button>
+        </div>
+    `;
+}
+
+// 渲染合同记录
+function renderContracts() {
+    const section = document.getElementById('contracts-section');
+    if (!section || !customerData) return;
+
+    // 异步加载合同列表
+    api(`/api/contracts?customer_id=${currentCustomerId}&per_page=5`).then(res => {
+        const contracts = Array.isArray(res) ? res : (res.contracts || []);
+        const total = res.total || contracts.length;
+
+        // 更新标题数量
+        const header = section.previousElementSibling;
+        if (header) {
+            const titleEl = header.querySelector('.detail-section-title');
+            if (titleEl) {
+                titleEl.innerHTML = `📄 合同记录 <span style="color: var(--neon-cyan); font-size: 11px;">[${total}]</span>`;
+            }
+        }
+
+        if (contracts.length === 0) {
+            section.innerHTML = `
+                <div style="text-align: center; padding: 20px 0;">
+                    <div style="font-size: 32px; margin-bottom: 8px; opacity: 0.4;">📄</div>
+                    <div style="font-size: 12px; color: var(--text-muted);">暂无合同记录</div>
+                </div>
+            `;
+            return;
+        }
+
+        section.innerHTML = contracts.map(c => {
+            const status = c.status_info || {label: c.status, icon: '📝', color: '#666'};
+            const start = c.start_date ? c.start_date.substring(0, 10) : '-';
+            const end = c.end_date ? c.end_date.substring(0, 10) : '-';
+            return `
+            <div class="order-card" onclick="goToContractDetail(${c.id})" style="padding: 12px; border: 1px solid var(--border-color); border-radius: 8px; margin-bottom: 8px; cursor: pointer;">
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <div>
+                        <div style="font-family: var(--font-mono); color: var(--neon-cyan); font-size: 12px;">${escapeHtml(c.contract_no)}</div>
+                        <div style="font-size: 14px; font-weight: 600; margin-top: 2px;">${escapeHtml(c.title)}</div>
+                    </div>
+                    <span style="font-size: 12px; color: ${status.color};">${status.icon} ${status.label}</span>
+                </div>
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 6px;">
+                    <span style="color: var(--neon-pink); font-weight: 600; font-size: 14px;">¥${parseFloat(c.total_amount).toFixed(2)}</span>
+                    <span style="font-size: 11px; color: var(--text-tertiary);">${start} ~ ${end}</span>
+                </div>
+            </div>
+            `;
+        }).join('');
+    }).catch(err => {
+        section.innerHTML = `<div style="padding: 16px; text-align: center; color: var(--text-tertiary); font-size: 13px;">加载失败</div>`;
+    });
+}
+
+function viewAllCustomerContracts() {
+    const url = `/contracts?customer_id=${currentCustomerId}`;
+    if (typeof spaNavigate === 'function') {
+        spaNavigate(url);
+    } else {
+        window.location.href = url;
+    }
+}
+
+function goToContractDetail(id) {
+    const url = `/contracts/${id}`;
+    if (typeof spaNavigate === 'function') {
+        spaNavigate(url);
+    } else {
+        window.location.href = url;
+    }
+}
+
+// 渲染订单记录
+function renderOrders() {
+    const section = document.getElementById('orders-section');
+    if (!section || !customerData) return;
+
+    const orders = customerData.recent_orders || [];
+    const orderCount = customerData.order_count || 0;
+
+    // 更新标题（带数量）
+    const header = section.previousElementSibling;
+    if (header) {
+        const titleEl = header.querySelector('.detail-section-title');
+        if (titleEl) {
+            titleEl.innerHTML = `🧾 订单记录 <span style="color: var(--neon-cyan); font-size: 11px;">[${orderCount}]</span>`;
+        }
+    }
+
+    if (orders.length === 0) {
+        section.innerHTML = `
+            <div style="text-align: center; padding: 20px 0;">
+                <div style="font-size: 32px; margin-bottom: 8px; opacity: 0.4;">🧾</div>
+                <div style="font-size: 12px; color: var(--text-muted);">暂无订单记录</div>
+            </div>
+        `;
+        return;
+    }
+
+    section.innerHTML = orders.map(o => {
+        const color = o.status_info ? o.status_info.color : '#8892b0';
+        const label = o.status_info ? o.status_info.label : '未知';
+        const icon = o.status_info ? o.status_info.icon : '🧾';
+        const date = o.order_date ? o.order_date.slice(0, 10) : '';
+
+        return `
+            <div style="padding: 12px 0; border-bottom: 1px dashed rgba(0,240,255,0.1); cursor: pointer;"
+                 onclick="goToOrderFromCustomer(${o.id})"
+                 onmouseover="this.style.background='rgba(0,240,255,0.05)'; this.style.margin='0 -12px'; this.style.paddingLeft='12px'; this.style.paddingRight='12px';"
+                 onmouseout="this.style.background=''; this.style.margin=''; this.style.paddingLeft='0'; this.style.paddingRight='0';">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                    <span style="font-family: var(--font-mono); font-size: 12px; color: var(--neon-cyan); font-weight: 600;">
+                        ${escapeHtml(o.order_no)}
+                    </span>
+                    <span style="font-size: 10px; padding: 2px 8px; border: 1px solid ${color}; color: ${color}; font-family: var(--font-display); letter-spacing: 0.5px; text-shadow: 0 0 4px ${color};">
+                        ${icon} ${label}
+                    </span>
+                </div>
+                <div style="display: flex; justify-content: space-between; align-items: flex-end;">
+                    <div>
+                        <div style="font-size: 11px; color: var(--text-secondary); margin-bottom: 2px;">
+                            ${o.item_count || 0} 件商品
+                        </div>
+                        <div style="font-size: 10px; color: var(--text-muted);">
+                            ${date}
+                        </div>
+                    </div>
+                    <div style="text-align: right;">
+                        <div style="font-size: 16px; font-weight: 700; color: var(--neon-green); text-shadow: 0 0 8px rgba(5,255,161,0.5); margin-bottom: 4px;">
+                            ¥${(o.total_amount || 0).toLocaleString()}
+                        </div>
+                        <span style="font-size: 10px; color: var(--neon-cyan); font-family: var(--font-mono);">查看 →</span>
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    // 查看更多按钮（如果还有更多订单）
+    if (orderCount > orders.length) {
+        section.innerHTML += `
+            <div style="text-align: center; padding-top: 12px;">
+                <button class="btn btn-sm" onclick="viewAllCustomerOrders()">
+                    查看全部 ${orderCount} 个订单 →
+                </button>
+            </div>
+        `;
+    }
+}
+
+// 跳转到订单详情
+function goToOrderFromCustomer(orderId) {
+    if (typeof spaNavigate === 'function') {
+        spaNavigate(`/orders/${orderId}`);
+    } else {
+        window.location.href = `/orders/${orderId}`;
+    }
+}
+
+// 跳转到该客户的全部订单列表
+function viewAllCustomerOrders() {
+    const url = `/orders?customer_id=${currentCustomerId}`;
+    if (typeof spaNavigate === 'function') {
+        spaNavigate(url);
+    } else {
+        window.location.href = url;
+    }
+}
+
+// 渲染互动记录
+function renderInteractions() {
+    api(`/api/customers/${currentCustomerId}/interactions`).then(data => {
+        const section = document.getElementById('interactions-section');
+
+        if (data.length === 0) {
+            section.innerHTML = `
+                <div class="empty-state" style="padding: 20px 0;">
+                    <div class="empty-state-icon">📝</div>
+                    <div style="font-size: 13px;">暂无互动记录</div>
+                </div>
+            `;
+            return;
+        }
+
+        const typeMap = {
+            'call': { label: '电话', color: '#3b82f6' },
+            'email': { label: '邮件', color: '#8b5cf6' },
+            'meeting': { label: '会议', color: '#10b981' },
+            'note': { label: '备注', color: '#f59e0b' },
+            'task': { label: '任务', color: '#ef4444' },
+        };
+
+        section.innerHTML = data.map(i => {
+            const type = typeMap[i.type] || typeMap.note;
+            return `
+                <div class="interaction-item">
+                    <div class="interaction-header">
+                        <span class="interaction-type" style="background: ${type.color}20; color: ${type.color};">
+                            ${type.label}
+                        </span>
+                        <span class="interaction-date">${formatDate(i.interaction_date)}</span>
+                    </div>
+                    ${i.title ? `<div class="interaction-title">${escapeHtml(i.title)}</div>` : ''}
+                    ${i.content ? `<div class="interaction-content">${escapeHtml(i.content)}</div>` : ''}
+                    <div style="text-align: right; margin-top: 6px;">
+                        <button class="btn btn-icon btn-sm" onclick="deleteInteraction(${i.id})"
+                                style="font-size: 11px; color: #ef4444;">删除</button>
+                    </div>
+                </div>
+            `;
+        }).join('');
+    }).catch(() => {});
+}
+
+// 渲染标签
+function renderTags() {
+    const tags = customerData.tags || [];
+    const section = document.getElementById('tags-section');
+
+    if (tags.length === 0) {
+        section.innerHTML = '<div style="color: #9ca3af; font-size: 13px;">暂无标签</div>';
+        return;
+    }
+
+    section.innerHTML = tags.map(t =>
+        `<span class="tag" style="background: ${t.color}20; color: ${t.color}; margin-bottom: 6px;">${t.name}</span>`
+    ).join('');
+}
+
+// 渲染关系统计
+function renderRelStats() {
+    const rels = customerData.relationships || [];
+    const section = document.getElementById('rel-stats-section');
+
+    const typeCount = {};
+    rels.forEach(r => {
+        typeCount[r.type] = (typeCount[r.type] || 0) + 1;
+    });
+
+    const typeLabelMap = {};
+    allRelationshipTypes.forEach(t => {
+        typeLabelMap[t.key] = t.label;
+    });
+
+    const total = rels.length;
+    const avgStrength = total > 0
+        ? (rels.reduce((sum, r) => sum + r.strength, 0) / total).toFixed(1)
+        : 0;
+
+    const html = `
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px;">
+            <div style="text-align: center; padding: 12px; background: #f9fafb; border-radius: 8px;">
+                <div style="font-size: 24px; font-weight: 600; color: #3b82f6;">${total}</div>
+                <div style="font-size: 12px; color: #6b7280;">总关系数</div>
+            </div>
+            <div style="text-align: center; padding: 12px; background: #f9fafb; border-radius: 8px;">
+                <div style="font-size: 24px; font-weight: 600; color: #f59e0b;">${avgStrength}</div>
+                <div style="font-size: 12px; color: #6b7280;">平均强度</div>
+            </div>
+        </div>
+        ${Object.keys(typeCount).length > 0 ? `
+            <div style="font-size: 13px; font-weight: 500; margin-bottom: 8px; color: #374151;">关系类型分布</div>
+            ${Object.entries(typeCount).map(([type, count]) => `
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 13px;">
+                    <span style="color: #6b7280;">${typeLabelMap[type] || type}</span>
+                    <span style="font-weight: 500;">${count}</span>
+                </div>
+            `).join('')}
+        ` : ''}
+    `;
+
+    section.innerHTML = html;
+}
+
+// 渲染时间信息
+function renderTimeInfo() {
+    const c = customerData;
+    document.getElementById('time-info').innerHTML = `
+        <ul class="info-list">
+            <li>
+                <span class="info-label">创建时间</span>
+                <span class="info-value">${formatDate(c.created_at)}</span>
+            </li>
+            <li>
+                <span class="info-label">更新时间</span>
+                <span class="info-value">${formatDate(c.updated_at)}</span>
+            </li>
+        </ul>
+    `;
+}
+
+// ========== 添加关系 ==========
+
+function openAddRelationshipModal() {
+    const customerOptions = allCustomers.map(c =>
+        `<option value="${c.id}">${escapeHtml(c.name)} ${c.company ? '(' + escapeHtml(c.company) + ')' : ''}</option>`
+    ).join('');
+
+    const typeOptions = allRelationshipTypes.map(t =>
+        `<option value="${t.key}" data-direction="${t.direction}">${t.icon} ${t.label}</option>`
+    ).join('');
+
+    const content = `
+        <div class="form-group">
+            <label class="form-label">关联客户 *</label>
+            <select class="form-select" id="rel-customer">
+                ${customerOptions}
+            </select>
+        </div>
+        <div class="form-group">
+            <label class="form-label">关系类型 *</label>
+            <select class="form-select" id="rel-type" onchange="updateDirectionHint()">
+                ${typeOptions}
+            </select>
+            <div class="form-hint" id="rel-direction-hint">无向关系：双方互为该关系</div>
+        </div>
+        <div class="form-group">
+            <label class="form-label">关系方向</label>
+            <select class="form-select" id="rel-direction">
+                <option value="undirected">无向（互为关系）</option>
+                <option value="outgoing">我 → 对方（主动关系）</option>
+                <option value="incoming">对方 → 我（被动关系）</option>
+            </select>
+        </div>
+        <div class="form-group">
+            <label class="form-label">关系强度</label>
+            <select class="form-select" id="rel-strength">
+                <option value="5">⭐⭐⭐⭐⭐ 非常强</option>
+                <option value="4">⭐⭐⭐⭐ 强</option>
+                <option value="3" selected>⭐⭐⭐ 一般</option>
+                <option value="2">⭐⭐ 弱</option>
+                <option value="1">⭐ 很弱</option>
+            </select>
+        </div>
+        <div class="form-group">
+            <label class="form-label">关系说明</label>
+            <textarea class="form-textarea" id="rel-notes" rows="2" placeholder="例如：通过XX展会认识，对产品A感兴趣"></textarea>
+        </div>
+    `;
+
+    const footer = `
+        <button class="btn" onclick="closeModal()">取消</button>
+        <button class="btn btn-primary" onclick="saveRelationship()">添加</button>
+    `;
+
+    openModal('添加关系', content, footer);
+    updateDirectionHint();
+}
+
+function updateDirectionHint() {
+    const select = document.getElementById('rel-type');
+    const option = select.options[select.selectedIndex];
+    const direction = option.dataset.direction;
+    const hint = document.getElementById('rel-direction-hint');
+
+    if (direction === 'directed') {
+        hint.textContent = '有向关系：请在下方设置关系方向';
+    } else {
+        hint.textContent = '无向关系：双方互为该关系';
+    }
+}
+
+function saveRelationship() {
+    const otherId = parseInt(document.getElementById('rel-customer').value);
+    const relType = document.getElementById('rel-type').value;
+    const directionVal = document.getElementById('rel-direction').value;
+    const strength = parseInt(document.getElementById('rel-strength').value);
+    const notes = document.getElementById('rel-notes').value.trim();
+
+    const typeOption = document.querySelector(`#rel-type option[value="${relType}"]`);
+    const defaultDirection = typeOption ? typeOption.dataset.direction : 'undirected';
+
+    // 确定 from 和 to
+    let fromId, toId, direction;
+    if (directionVal === 'outgoing' || defaultDirection === 'directed') {
+        fromId = currentCustomerId;
+        toId = otherId;
+        direction = 'directed';
+    } else if (directionVal === 'incoming') {
+        fromId = otherId;
+        toId = currentCustomerId;
+        direction = 'directed';
+    } else {
+        fromId = currentCustomerId;
+        toId = otherId;
+        direction = 'undirected';
+    }
+
+    api('/api/relationships', {
+        method: 'POST',
+        body: {
+            from_customer_id: fromId,
+            to_customer_id: toId,
+            rel_type: relType,
+            direction: direction,
+            strength: strength,
+            notes: notes,
+        }
+    }).then(() => {
+        showToast('关系添加成功', 'success');
+        closeModal();
+        loadAllData();
+        loadStats();
+    }).catch(() => {});
+}
+
+function deleteRelationship(relId) {
+    if (!confirm('确定要删除这条关系吗？')) return;
+    api(`/api/relationships/${relId}`, { method: 'DELETE' }).then(() => {
+        showToast('删除成功', 'success');
+        loadAllData();
+        loadStats();
+    }).catch(() => {});
+}
+
+// ========== 互动记录 ==========
+
+function openAddInteractionModal() {
+    const content = `
+        <div class="form-group">
+            <label class="form-label">类型</label>
+            <select class="form-select" id="int-type">
+                <option value="note">📝 备注</option>
+                <option value="call">📞 电话</option>
+                <option value="email">📧 邮件</option>
+                <option value="meeting">🤝 会议</option>
+                <option value="task">✅ 任务</option>
+            </select>
+        </div>
+        <div class="form-group">
+            <label class="form-label">标题</label>
+            <input type="text" class="form-input" id="int-title" placeholder="简短描述">
+        </div>
+        <div class="form-group">
+            <label class="form-label">内容</label>
+            <textarea class="form-textarea" id="int-content" rows="4" placeholder="详细内容..."></textarea>
+        </div>
+        <div class="form-group">
+            <label class="form-label">日期</label>
+            <input type="datetime-local" class="form-input" id="int-date">
+        </div>
+    `;
+
+    const footer = `
+        <button class="btn" onclick="closeModal()">取消</button>
+        <button class="btn btn-primary" onclick="saveInteraction()">保存</button>
+    `;
+
+    openModal('添加互动记录', content, footer);
+
+    // 默认当前时间
+    const now = new Date();
+    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+    document.getElementById('int-date').value = now.toISOString().slice(0, 16);
+}
+
+function saveInteraction() {
+    const type = document.getElementById('int-type').value;
+    const title = document.getElementById('int-title').value.trim();
+    const content = document.getElementById('int-content').value.trim();
+    const date = document.getElementById('int-date').value;
+
+    if (!title && !content) {
+        showToast('请填写标题或内容', 'error');
+        return;
+    }
+
+    api(`/api/customers/${currentCustomerId}/interactions`, {
+        method: 'POST',
+        body: {
+            type,
+            title,
+            content,
+            interaction_date: date ? new Date(date).toISOString() : null,
+        }
+    }).then(() => {
+        showToast('记录添加成功', 'success');
+        closeModal();
+        renderInteractions();
+    }).catch(() => {});
+}
+
+function deleteInteraction(id) {
+    if (!confirm('确定删除这条记录吗？')) return;
+    api(`/api/interactions/${id}`, { method: 'DELETE' }).then(() => {
+        showToast('删除成功', 'success');
+        renderInteractions();
+    }).catch(() => {});
+}
+
+// ========== 删除客户 ==========
+
+function deleteCustomerAction() {
+    if (!confirm(`确定要删除客户"${customerData.name}"吗？\n所有关系和互动记录都将被删除，此操作不可撤销！`)) {
+        return;
+    }
+    api(`/api/customers/${currentCustomerId}`, { method: 'DELETE' }).then(() => {
+        showToast('客户已删除', 'success');
+        setTimeout(() => {
+            if (window.SpaRouter) { window.SpaRouter.navigateTo('/customers'); } else { window.location.href = '/customers'; }
+        }, 1000);
+    }).catch(() => {});
+}
+
+// ========== 编辑客户（复用 customers.js 中的逻辑，这里重写一下）==========
+
+function openCustomerModal(customerId) {
+    const isEdit = !!customerId;
+    const title = isEdit ? '编辑客户' : '新建客户';
+
+    const tagsOptions = allTags.map(t =>
+        `<label style="display: inline-flex; align-items: center; gap: 4px; margin-right: 12px; margin-bottom: 6px;">
+            <input type="checkbox" value="${t.id}" name="tag_ids" class="tag-checkbox">
+            <span class="tag tag-sm" style="background: ${t.color}20; color: ${t.color};">${t.name}</span>
+        </label>`
+    ).join('');
+
+    const content = `
+        <form id="customer-form">
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label">姓名 *</label>
+                    <input type="text" class="form-input" id="f-name" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">公司</label>
+                    <input type="text" class="form-input" id="f-company">
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label">职位</label>
+                    <input type="text" class="form-input" id="f-title">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">优先级</label>
+                    <select class="form-select" id="f-priority">
+                        <option value="5">⭐⭐⭐⭐⭐ 最高</option>
+                        <option value="4">⭐⭐⭐⭐ 高</option>
+                        <option value="3" selected>⭐⭐⭐ 普通</option>
+                        <option value="2">⭐⭐ 低</option>
+                        <option value="1">⭐ 最低</option>
+                    </select>
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label">电话</label>
+                    <input type="text" class="form-input" id="f-phone">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">邮箱</label>
+                    <input type="email" class="form-input" id="f-email">
+                </div>
+            </div>
+            <div class="form-group">
+                <label class="form-label">地址</label>
+                <input type="text" class="form-input" id="f-address">
+            </div>
+            <div class="form-group">
+                <label class="form-label">网站</label>
+                <input type="text" class="form-input" id="f-website">
+            </div>
+            <div class="form-group">
+                <label class="form-label">状态</label>
+                <select class="form-select" id="f-status">
+                    <option value="active">活跃</option>
+                    <option value="potential">潜在</option>
+                    <option value="inactive">不活跃</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label class="form-label">标签</label>
+                <div>${tagsOptions}</div>
+            </div>
+            <div class="form-group">
+                <label class="form-label">备注</label>
+                <textarea class="form-textarea" id="f-notes" rows="3"></textarea>
+            </div>
+        </form>
+    `;
+
+    const footer = `
+        <button class="btn" onclick="closeModal()">取消</button>
+        <button class="btn btn-primary" onclick="saveCustomerEdit(${customerId})">保存</button>
+    `;
+
+    openModal(title, content, footer);
+
+    if (isEdit) {
+        const c = customerData;
+        document.getElementById('f-name').value = c.name || '';
+        document.getElementById('f-company').value = c.company || '';
+        document.getElementById('f-title').value = c.title || '';
+        document.getElementById('f-phone').value = c.phone || '';
+        document.getElementById('f-email').value = c.email || '';
+        document.getElementById('f-address').value = c.address || '';
+        document.getElementById('f-website').value = c.website || '';
+        document.getElementById('f-priority').value = c.priority;
+        document.getElementById('f-status').value = c.status;
+        document.getElementById('f-notes').value = c.notes || '';
+
+        const tagIds = (c.tags || []).map(t => t.id);
+        document.querySelectorAll('.tag-checkbox').forEach(cb => {
+            cb.checked = tagIds.includes(parseInt(cb.value));
+        });
+    }
+}
+
+function saveCustomerEdit(customerId) {
+    const name = document.getElementById('f-name').value.trim();
+    if (!name) {
+        showToast('请输入客户姓名', 'error');
+        return;
+    }
+
+    const tagIds = Array.from(document.querySelectorAll('.tag-checkbox:checked'))
+        .map(cb => parseInt(cb.value));
+
+    const data = {
+        name,
+        company: document.getElementById('f-company').value.trim(),
+        title: document.getElementById('f-title').value.trim(),
+        phone: document.getElementById('f-phone').value.trim(),
+        email: document.getElementById('f-email').value.trim(),
+        address: document.getElementById('f-address').value.trim(),
+        website: document.getElementById('f-website').value.trim(),
+        priority: parseInt(document.getElementById('f-priority').value),
+        status: document.getElementById('f-status').value,
+        notes: document.getElementById('f-notes').value.trim(),
+        tag_ids: tagIds,
+    };
+
+    api(`/api/customers/${customerId}`, { method: 'PUT', body: data }).then(() => {
+        showToast('更新成功', 'success');
+        closeModal();
+        loadAllData();
+    }).catch(() => {});
+}
+
+// ========== 雷达图渲染 ==========
+
+function renderRadarChart() {
+    const canvas = document.getElementById('radar-canvas');
+    if (!canvas || !customerProfile || radarMetrics.length === 0) return;
+
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+    const cx = w / 2;
+    const cy = h / 2;
+    const maxRadius = Math.min(w, h) * 0.38;
+    const numAxes = radarMetrics.length;
+
+    ctx.clearRect(0, 0, w, h);
+
+    // 绘制网格背景层（4层）
+    for (let level = 4; level >= 1; level--) {
+        const r = maxRadius * (level / 4);
+        ctx.beginPath();
+        for (let i = 0; i < numAxes; i++) {
+            const angle = (Math.PI * 2 * i / numAxes) - Math.PI / 2;
+            const x = cx + Math.cos(angle) * r;
+            const y = cy + Math.sin(angle) * r;
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+        const alpha = 0.03 + (4 - level) * 0.02;
+        ctx.fillStyle = `rgba(0, 240, 255, ${alpha})`;
+        ctx.fill();
+        ctx.strokeStyle = level === 4 ? 'rgba(0, 240, 255, 0.25)' : 'rgba(0, 240, 255, 0.1)';
+        ctx.lineWidth = level === 4 ? 2 : 1;
+        ctx.stroke();
+    }
+
+    // 绘制轴线
+    for (let i = 0; i < numAxes; i++) {
+        const angle = (Math.PI * 2 * i / numAxes) - Math.PI / 2;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + Math.cos(angle) * maxRadius, cy + Math.sin(angle) * maxRadius);
+        ctx.strokeStyle = 'rgba(0, 240, 255, 0.15)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+    }
+
+    // 绘制数据多边形
+    ctx.beginPath();
+    for (let i = 0; i < numAxes; i++) {
+        const metric = radarMetrics[i];
+        const value = customerProfile[metric.key] || 5;
+        const ratio = value / 10;
+        const angle = (Math.PI * 2 * i / numAxes) - Math.PI / 2;
+        const r = maxRadius * ratio;
+        const x = cx + Math.cos(angle) * r;
+        const y = cy + Math.sin(angle) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+
+    // 渐变填充
+    const gradient = ctx.createRadialGradient(cx, cy, 0, cx, cy, maxRadius);
+    gradient.addColorStop(0, 'rgba(255, 0, 255, 0.3)');
+    gradient.addColorStop(1, 'rgba(0, 240, 255, 0.15)');
+    ctx.fillStyle = gradient;
+    ctx.fill();
+
+    // 发光描边
+    ctx.strokeStyle = '#00f0ff';
+    ctx.lineWidth = 2;
+    ctx.shadowColor = '#00f0ff';
+    ctx.shadowBlur = 10;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    // 绘制数据点
+    for (let i = 0; i < numAxes; i++) {
+        const metric = radarMetrics[i];
+        const value = customerProfile[metric.key] || 5;
+        const ratio = value / 10;
+        const angle = (Math.PI * 2 * i / numAxes) - Math.PI / 2;
+        const r = maxRadius * ratio;
+        const x = cx + Math.cos(angle) * r;
+        const y = cy + Math.sin(angle) * r;
+
+        // 外圈光晕
+        ctx.beginPath();
+        ctx.arc(x, y, 6, 0, Math.PI * 2);
+        ctx.fillStyle = metric.color + '40';
+        ctx.fill();
+
+        // 内点
+        ctx.beginPath();
+        ctx.arc(x, y, 4, 0, Math.PI * 2);
+        ctx.fillStyle = metric.color;
+        ctx.shadowColor = metric.color;
+        ctx.shadowBlur = 8;
+        ctx.fill();
+        ctx.shadowBlur = 0;
+    }
+
+    // 绘制轴标签
+    for (let i = 0; i < numAxes; i++) {
+        const metric = radarMetrics[i];
+        const value = customerProfile[metric.key] || 5;
+        const angle = (Math.PI * 2 * i / numAxes) - Math.PI / 2;
+        const labelRadius = maxRadius + 28;
+        const x = cx + Math.cos(angle) * labelRadius;
+        const y = cy + Math.sin(angle) * labelRadius;
+
+        ctx.save();
+        ctx.translate(x, y);
+
+        // 根据角度调整文字对齐
+        const cos = Math.cos(angle);
+        let textAlign = 'center';
+        if (cos > 0.5) textAlign = 'left';
+        else if (cos < -0.5) textAlign = 'right';
+
+        ctx.textAlign = textAlign;
+        ctx.textBaseline = 'middle';
+
+        // 图标
+        ctx.font = '16px sans-serif';
+        ctx.fillText(metric.icon, cos > 0.5 ? -12 : (cos < -0.5 ? 12 : 0), -10);
+
+        // 标签文字
+        ctx.font = 'bold 11px Orbitron, sans-serif';
+        ctx.fillStyle = metric.color;
+        ctx.shadowColor = metric.color;
+        ctx.shadowBlur = 4;
+        ctx.fillText(metric.label, cos > 0.5 ? 12 : (cos < -0.5 ? -12 : 0), 8);
+        ctx.shadowBlur = 0;
+
+        // 数值
+        ctx.font = '10px monospace';
+        ctx.fillStyle = '#e0e0e0';
+        ctx.fillText(`${value}/10`, cos > 0.5 ? 12 : (cos < -0.5 ? -12 : 0), 22);
+
+        ctx.restore();
+    }
+
+    // 中心装饰
+    ctx.beginPath();
+    ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255, 0, 255, 0.5)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, cy, 3, 0, Math.PI * 2);
+    ctx.fillStyle = '#ff00ff';
+    ctx.shadowColor = '#ff00ff';
+    ctx.shadowBlur = 6;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+}
+
+// ========== 应对策略渲染 ==========
+
+function renderProfileStrategy() {
+    const section = document.getElementById('profile-strategy-section');
+    if (!customerProfile) return;
+
+    const strategy = customerProfile.strategy || '暂无应对策略，点击"编辑画像"添加';
+    const strengths = customerProfile.strengths || '';
+    const weaknesses = customerProfile.weaknesses || '';
+
+    section.innerHTML = `
+        <div style="margin-bottom: 16px;">
+            <div style="font-family: var(--font-display); font-size: 11px; color: var(--neon-green); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 8px; display: flex; align-items: center; gap: 6px;">
+                <span style="color: var(--neon-green); text-shadow: 0 0 6px var(--neon-green);">▸</span>
+                应对策略
+            </div>
+            <div style="font-size: 13px; color: var(--text-primary); line-height: 1.7; background: rgba(5, 255, 161, 0.05); border: 1px solid rgba(5, 255, 161, 0.2); padding: 12px; border-left: 2px solid var(--neon-green);">
+                ${customerProfile.strategy ? escapeHtml(strategy).replace(/\\n/g, '<br>') : '<span style="color: var(--text-muted); font-style: italic;">暂无</span>'}
+            </div>
+        </div>
+
+        ${strengths ? `
+        <div style="margin-bottom: 16px;">
+            <div style="font-family: var(--font-display); font-size: 11px; color: var(--neon-cyan); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 8px; display: flex; align-items: center; gap: 6px;">
+                <span style="color: var(--neon-cyan); text-shadow: 0 0 6px var(--neon-cyan);">▸</span>
+                特点优势
+            </div>
+            <div style="font-size: 12px; color: var(--text-secondary); line-height: 1.6;">
+                ${escapeHtml(strengths).replace(/\\n/g, '<br>')}
+            </div>
+        </div>
+        ` : ''}
+
+        ${weaknesses ? `
+        <div>
+            <div style="font-family: var(--font-display); font-size: 11px; color: var(--neon-pink); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 8px; display: flex; align-items: center; gap: 6px;">
+                <span style="color: var(--neon-pink); text-shadow: 0 0 6px var(--neon-pink);">▸</span>
+                注意事项
+            </div>
+            <div style="font-size: 12px; color: var(--text-secondary); line-height: 1.6;">
+                ${escapeHtml(weaknesses).replace(/\\n/g, '<br>')}
+            </div>
+        </div>
+        ` : ''}
+
+        <div style="margin-top: 16px; padding-top: 12px; border-top: 1px dashed rgba(0, 240, 255, 0.15);">
+            <div style="font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); letter-spacing: 1px;">
+                LAST UPDATE: ${formatDate(customerProfile.updated_at)}
+            </div>
+        </div>
+    `;
+}
+
+// ========== 编辑画像弹窗 ==========
+
+function openProfileModal() {
+    if (!customerProfile) return;
+
+    const slidersHTML = radarMetrics.map((m, i) => `
+        <div class="form-group" style="margin-bottom: 14px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                <label class="form-label" style="margin-bottom: 0; color: ${m.color}; text-shadow: 0 0 4px ${m.color};">
+                    ${m.icon} ${m.label}
+                </label>
+                <span id="slider-val-${i}" style="font-family: var(--font-mono); font-size: 13px; color: ${m.color}; text-shadow: 0 0 4px ${m.color};">
+                    ${customerProfile[m.key]}/10
+                </span>
+            </div>
+            <input type="range" min="1" max="10" value="${customerProfile[m.key]}"
+                   class="form-input"
+                   data-key="${m.key}" data-index="${i}"
+                   oninput="updateSliderVal(${i}, this.value, '${m.color}')"
+                   style="width: 100%;">
+        </div>
+    `).join('');
+
+    const content = `
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+            <div>
+                <div style="font-family: var(--font-display); font-size: 12px; color: var(--neon-cyan); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid rgba(0, 240, 255, 0.2);">
+                    📡 雷达图指标
+                </div>
+                ${slidersHTML}
+            </div>
+            <div>
+                <div style="font-family: var(--font-display); font-size: 12px; color: var(--neon-green); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid rgba(5, 255, 161, 0.2);">
+                    🎯 应对策略
+                </div>
+                <div class="form-group">
+                    <label class="form-label">沟通策略</label>
+                    <textarea class="form-textarea" id="profile-strategy" rows="4" placeholder="例如：对方是技术型，要用数据说话，避免虚话...">${escapeHtml(customerProfile.strategy || '')}</textarea>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">特点优势</label>
+                    <textarea class="form-textarea" id="profile-strengths" rows="3" placeholder="这个人的优势、强项、感兴趣的点...">${escapeHtml(customerProfile.strengths || '')}</textarea>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">注意事项</label>
+                    <textarea class="form-textarea" id="profile-weaknesses" rows="3" placeholder="需要注意的雷区、不喜欢的方式...">${escapeHtml(customerProfile.weaknesses || '')}</textarea>
+                </div>
+            </div>
+        </div>
+    `;
+
+    const footer = `
+        <button class="btn" onclick="closeModal()">取消</button>
+        <button class="btn btn-primary" onclick="saveProfile()">保存画像</button>
+    `;
+
+    openModal('编辑人物画像', content, footer);
+}
+
+function updateSliderVal(index, val, color) {
+    const el = document.getElementById(`slider-val-${index}`);
+    if (el) {
+        el.textContent = `${val}/10`;
+    }
+}
+
+function saveProfile() {
+    const data = {};
+
+    // 收集指标
+    document.querySelectorAll('input[type="range"][data-key]').forEach(input => {
+        const key = input.dataset.key;
+        data[key] = parseInt(input.value);
+    });
+
+    // 收集文本
+    data.strategy = document.getElementById('profile-strategy').value;
+    data.strengths = document.getElementById('profile-strengths').value;
+    data.weaknesses = document.getElementById('profile-weaknesses').value;
+
+    api(`/api/customers/${currentCustomerId}/profile`, {
+        method: 'PUT',
+        body: data,
+    }).then(profile => {
+        customerProfile = profile;
+        showToast('画像更新成功', 'success');
+        closeModal();
+        renderRadarChart();
+        renderProfileStrategy();
+    }).catch(() => {});
+}
+
+function escapeHtml(str) {
+    if (!str) return '';
+    const div = document.createElement('div');
+    div.textContent = str;
+    return div.innerHTML;
+}
+
+// ========== 组织架构模块 ==========
+
+function renderOrgChart() {
+    const section = document.getElementById('org-chart-section');
+    const setManagerBtn = document.getElementById('set-manager-btn');
+
+    if (!orgChartData || !orgChartData.employees || orgChartData.employees.length === 0) {
+        section.innerHTML = `
+            <div class="org-empty">
+                <div class="org-empty-icon">🏢</div>
+                <div style="font-family: var(--font-mono); font-size: 11px; letter-spacing: 1px;">NO ORG DATA</div>
+                <div style="font-size: 12px; margin-top: 4px;">暂无组织架构数据</div>
+            </div>
+        `;
+        if (setManagerBtn) setManagerBtn.style.display = 'none';
+        return;
+    }
+
+    // 树状图视图
+    if (currentOrgView === 'tree') {
+        renderOrgTree();
+        return;
+    }
+
+    // 列表视图
+    if (setManagerBtn) setManagerBtn.style.display = 'inline-flex';
+
+    const { company, total_employees, departments } = orgChartData;
+
+    let departmentsHtml = '';
+    const deptEntries = Object.entries(departments || {});
+
+    // 按部门名称排序
+    deptEntries.sort((a, b) => a[0].localeCompare(b[0]));
+
+    for (const [deptName, employees] of deptEntries) {
+        const employeesHtml = employees.map(emp => renderOrgEmployeeCard(emp)).join('');
+        departmentsHtml += `
+            <div class="org-department">
+                <div class="org-dept-name">
+                    <span>${escapeHtml(deptName || '未分配部门')}</span>
+                    <span class="org-dept-count">${employees.length}人</span>
+                </div>
+                ${employeesHtml}
+            </div>
+        `;
+    }
+
+    section.innerHTML = `
+        <div class="org-company-header">
+            <div class="org-company-name">${escapeHtml(company || '未知公司')}</div>
+            <div class="org-company-stats">
+                TOTAL: <span>${total_employees || 0}</span> EMPLOYEES
+            </div>
+        </div>
+        ${departmentsHtml}
+    `;
+}
+
+function renderOrgEmployeeCard(emp) {
+    const isCurrent = emp.id === currentCustomerId;
+    const isManager = emp.id === customerData.manager_id;
+    const isSubordinate = emp.manager_id === currentCustomerId;
+
+    let roleTag = '';
+    if (isCurrent) {
+        // 当前用户不显示标签，用发光边框代替
+    } else if (isManager) {
+        roleTag = '<span class="org-role-tag manager">👑 上级</span>';
+    } else if (isSubordinate) {
+        roleTag = '<span class="org-role-tag subordinate">⬇️ 下属</span>';
+    }
+
+    return `
+        <div class="org-employee-card ${isCurrent ? 'current-user' : ''}"
+             onclick="spaNavigate('/customers/${emp.id}')">
+            <div class="org-avatar" style="background: ${getAvatarColor(emp.name)}">
+                ${getInitials(emp.name)}
+            </div>
+            <div class="org-employee-info">
+                <div class="org-employee-name">${escapeHtml(emp.name)}</div>
+                <div class="org-employee-title">${escapeHtml(emp.title || '—')}</div>
+            </div>
+            ${roleTag}
+        </div>
+    `;
+}
+
+// ========== 组织架构树状地图 ==========
+
+let currentOrgView = 'tree'; // tree | list
+
+function switchOrgView(view) {
+    currentOrgView = view;
+    const treeBtn = document.getElementById('org-view-tree-btn');
+    const listBtn = document.getElementById('org-view-list-btn');
+    if (treeBtn && listBtn) {
+        if (view === 'tree') {
+            treeBtn.classList.add('btn-primary');
+            listBtn.classList.remove('btn-primary');
+        } else {
+            listBtn.classList.add('btn-primary');
+            treeBtn.classList.remove('btn-primary');
+        }
+    }
+    renderOrgChart();
+}
+
+function renderOrgTree() {
+    const section = document.getElementById('org-chart-section');
+    if (!orgChartData || !orgChartData.employees || orgChartData.employees.length === 0) return '';
+
+    const employees = orgChartData.employees;
+    const empMap = {};
+    employees.forEach(e => empMap[e.id] = e);
+
+    // 找顶层（没有上级或上级不在列表中的）
+    const topLevels = employees.filter(e => !e.manager_id || !empMap[e.manager_id]);
+
+    // 构建层级树的HTML
+    function buildTree(person, level = 0) {
+        const isCurrent = person.id === currentCustomerId;
+        const subs = person.subordinates || [];
+        const hasSubs = subs && subs.length > 0;
+
+        const cardClass = isCurrent ? 'org-tree-node current-user' : 'org-tree-node';
+
+        let html = `
+            <div class="org-tree-level" style="--level: ${level};">
+                <div class="${cardClass}" onclick="spaNavigate('/customers/${person.id}')">
+                    <div class="org-tree-avatar" style="background: ${getAvatarColor(person.name)};">
+                        ${person.name ? person.name.charAt(0) : '?'}
+                    </div>
+                    <div class="org-tree-info">
+                        <div class="org-tree-name">${escapeHtml(person.name)}</div>
+                        <div class="org-tree-title">${escapeHtml(person.title || '—')}</div>
+                    </div>
+                    ${isCurrent ? '<div class="org-tree-current-badge">●</div>' : ''}
+                </div>
+            </div>
+        `;
+
+        if (hasSubs) {
+            html += '<div class="org-tree-children">';
+            // 从 person 对象里拿到的 subordinates 可能不全，需要从 empMap 里查
+            const directSubs = employees.filter(e => e.manager_id === person.id);
+            directSubs.forEach(sub => {
+                html += buildTree(sub, level + 1);
+            });
+            html += '</div>';
+        }
+
+        return html;
+    }
+
+    let treeHtml = '<div class="org-tree-container">';
+    topLevels.forEach(top => {
+        treeHtml += buildTree(top);
+    });
+    treeHtml += '</div>';
+
+    // 底部统计
+    treeHtml += `
+        <div class="org-tree-footer">
+            <span>🏢 ${orgChartData.company}</span>
+            <span class="org-tree-stat">👥 ${orgChartData.total_employees} 人</span>
+        </div>
+    `;
+
+    section.innerHTML = treeHtml;
+}
+
+function openSetManagerModal() {
+    if (!orgChartData || !orgChartData.employees) return;
+
+    // 过滤掉当前用户和当前用户的下属（避免循环）
+    const candidates = orgChartData.employees.filter(e => e.id !== currentCustomerId);
+
+    // 收集所有下属ID（递归）
+    const subordinateIds = new Set();
+    function collectSubordinates(empId) {
+        const emp = orgChartData.employees.find(e => e.id === empId);
+        if (emp && emp.subordinates) {
+            for (const sub of emp.subordinates) {
+                subordinateIds.add(sub.id);
+                collectSubordinates(sub.id);
+            }
+        }
+    }
+    collectSubordinates(currentCustomerId);
+
+    const validCandidates = candidates.filter(c => !subordinateIds.has(c.id));
+
+    const options = validCandidates.map(c =>
+        `<option value="${c.id}" ${customerData.manager_id === c.id ? 'selected' : ''}>
+            ${escapeHtml(c.name)} - ${escapeHtml(c.title || '无职位')} ${c.department ? '(' + escapeHtml(c.department) + ')' : ''}
+        </option>`
+    ).join('');
+
+    const content = `
+        <div class="form-group">
+            <label class="form-label">选择上级</label>
+            <select class="form-select" id="manager-select">
+                <option value="">无上级</option>
+                ${options}
+            </select>
+            <div class="form-hint">选择同公司的员工作为该客户的直属上级</div>
+        </div>
+    `;
+
+    const footer = `
+        <button class="btn" onclick="closeModal()">取消</button>
+        <button class="btn btn-primary" onclick="saveManager()">保存</button>
+    `;
+
+    openModal('设置上级', content, footer);
+}
+
+function saveManager() {
+    const managerId = document.getElementById('manager-select').value;
+    const data = managerId ? { manager_id: parseInt(managerId) } : { manager_id: null };
+
+    api(`/api/customers/${currentCustomerId}/manager`, {
+        method: 'PUT',
+        body: data
+    }).then(() => {
+        showToast('上级设置成功', 'success');
+        closeModal();
+        loadAllData();
+    }).catch(() => {});
+}
+
+// ========== 职业生涯时间线 ==========
+
+let editingCareerId = null;
+
+function renderCareerTimeline() {
+    const section = document.getElementById('career-timeline-section');
+
+    if (!careersData || careersData.length === 0) {
+        section.innerHTML = `
+            <div class="career-empty">
+                <div class="career-empty-icon">💼</div>
+                <div class="career-empty-text">NO CAREER DATA</div>
+                <div style="font-size: 12px; margin-top: 6px;">暂无职业经历</div>
+            </div>
+        `;
+        return;
+    }
+
+    // 按start_date倒序排列
+    const sorted = [...careersData].sort((a, b) => {
+        const dateA = a.start_date ? new Date(a.start_date) : new Date(0);
+        const dateB = b.start_date ? new Date(b.start_date) : new Date(0);
+        return dateB - dateA;
+    });
+
+    // 计算总工作年限
+    let totalYears = 0;
+    sorted.forEach(c => {
+        if (c.duration_years) totalYears += c.duration_years;
+        if (c.duration_months) totalYears += c.duration_months / 12;
+    });
+    totalYears = Math.round(totalYears * 10) / 10;
+
+    const timelineHtml = sorted.map((career, index) => renderCareerItem(career, index)).join('');
+
+    section.innerHTML = `
+        <div class="career-total-years">
+            <div class="years-num">${totalYears}</div>
+            <div class="years-label">TOTAL YEARS</div>
+        </div>
+        <div class="career-timeline">
+            ${timelineHtml}
+        </div>
+    `;
+}
+
+function renderCareerItem(career, index) {
+    const isCurrent = career.is_current;
+    const startDate = formatCareerDate(career.start_date);
+    const endDate = isCurrent ? '至今' : formatCareerDate(career.end_date);
+    const duration = career.duration_years ? `${career.duration_years}年` : '';
+    const durationMonths = career.duration_months ? `${career.duration_months}个月` : '';
+    const durationText = career.duration_years ?
+        (career.duration_months ? `${career.duration_years}年${career.duration_months}个月` : `${career.duration_years}年`)
+        : (career.duration_months ? `${career.duration_months}个月` : '');
+
+    return `
+        <div class="career-timeline-item ${isCurrent ? 'current' : ''}">
+            <div class="career-timeline-dot"></div>
+            <div class="career-timeline-card">
+                <div class="career-date-row">
+                    <span class="career-date">${startDate} - ${endDate}</span>
+                    <span class="career-duration">${durationText}</span>
+                </div>
+                <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
+                    <div style="flex: 1; min-width: 0;">
+                        <div class="career-company">${escapeHtml(career.company || '未知公司')}</div>
+                        <div class="career-position">${escapeHtml(career.title || '—')}</div>
+                        ${career.department ? `<div class="career-dept">${escapeHtml(career.department)}</div>` : ''}
+                    </div>
+                    ${isCurrent ? '<span class="career-tag-current">💼 当前</span>' : ''}
+                </div>
+
+                <div class="career-expand-btn" onclick="toggleCareerDetails(${career.id})">
+                    <span id="expand-icon-${career.id}">▸</span>
+                    <span id="expand-text-${career.id}">查看详情</span>
+                </div>
+
+                <div class="career-details" id="career-details-${career.id}">
+                    ${career.description ? `
+                        <div class="career-detail-section">
+                            <div class="career-detail-label">📋 工作描述</div>
+                            <div class="career-detail-content">${escapeHtml(career.description)}</div>
+                        </div>
+                    ` : ''}
+
+                    ${career.achievements ? `
+                        <div class="career-detail-section">
+                            <div class="career-detail-label">🏆 主要成就</div>
+                            <div class="career-detail-content">
+                                <ul>
+                                    ${career.achievements.split('\n').filter(a => a.trim()).map(a => `<li>${escapeHtml(a.trim())}</li>`).join('')}
+                                </ul>
+                            </div>
+                        </div>
+                    ` : ''}
+
+                    ${career.manager_name ? `
+                        <div class="career-detail-section">
+                            <div class="career-detail-label">👔 上级</div>
+                            <div class="career-detail-content">${escapeHtml(career.manager_name)}${career.manager_contact ? ' · ' + escapeHtml(career.manager_contact) : ''}</div>
+                        </div>
+                    ` : ''}
+
+                    ${career.colleague_names ? `
+                        <div class="career-detail-section">
+                            <div class="career-detail-label">🤝 同事</div>
+                            <div class="career-detail-content">${escapeHtml(career.colleague_names)}</div>
+                        </div>
+                    ` : ''}
+
+                    ${career.location ? `
+                        <div class="career-detail-section">
+                            <div class="career-detail-label">📍 地点</div>
+                            <div class="career-detail-content">${escapeHtml(career.location)}</div>
+                        </div>
+                    ` : ''}
+
+                    ${career.salary ? `
+                        <div class="career-detail-section">
+                            <div class="career-detail-label">💰 薪资</div>
+                            <div class="career-detail-content">${escapeHtml(career.salary)}</div>
+                        </div>
+                    ` : ''}
+
+                    ${career.reason_for_leaving && !isCurrent ? `
+                        <div class="career-detail-section">
+                            <div class="career-detail-label">🚪 离职原因</div>
+                            <div class="career-detail-content">${escapeHtml(career.reason_for_leaving)}</div>
+                        </div>
+                    ` : ''}
+
+                    <div class="career-actions">
+                        <button class="career-action-btn edit" onclick="openCareerModal(${career.id})">✏️ 编辑</button>
+                        <button class="career-action-btn delete" onclick="deleteCareer(${career.id})">🗑️ 删除</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function toggleCareerDetails(careerId) {
+    const details = document.getElementById(`career-details-${careerId}`);
+    const icon = document.getElementById(`expand-icon-${careerId}`);
+    const text = document.getElementById(`expand-text-${careerId}`);
+
+    if (details.classList.contains('expanded')) {
+        details.classList.remove('expanded');
+        if (icon) icon.textContent = '▸';
+        if (text) text.textContent = '查看详情';
+    } else {
+        details.classList.add('expanded');
+        if (icon) icon.textContent = '▾';
+        if (text) text.textContent = '收起详情';
+    }
+}
+
+function formatCareerDate(dateStr) {
+    if (!dateStr) return '—';
+    const d = new Date(dateStr);
+    if (isNaN(d.getTime())) return '—';
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    return `${year}.${month}`;
+}
+
+function openCareerModal(careerId) {
+    editingCareerId = careerId || null;
+    const isEdit = !!careerId;
+    const title = isEdit ? '编辑经历' : '添加经历';
+
+    let career = null;
+    if (isEdit) {
+        career = careersData.find(c => c.id === careerId);
+        if (!career) return;
+    }
+
+    const content = `
+        <div class="modal-body career-modal" style="padding: 0;">
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label">公司 *</label>
+                    <input type="text" class="form-input" id="career-company" placeholder="例如：夜之城科技">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">职位 *</label>
+                    <input type="text" class="form-input" id="career-title" placeholder="例如：高级工程师">
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label">部门</label>
+                    <input type="text" class="form-input" id="career-department" placeholder="例如：研发部">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">地点</label>
+                    <input type="text" class="form-input" id="career-location" placeholder="例如：上海">
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label">开始时间 *</label>
+                    <input type="month" class="form-input" id="career-start-date">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">结束时间</label>
+                    <input type="month" class="form-input" id="career-end-date">
+                </div>
+            </div>
+            <div class="form-group">
+                <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; font-family: var(--font-display); font-size: 11px; color: var(--neon-green); letter-spacing: 1px; text-transform: uppercase;">
+                    <input type="checkbox" id="career-is-current" onchange="toggleEndDate()">
+                    <span>💼 当前在职</span>
+                </label>
+            </div>
+            <div class="form-group">
+                <label class="form-label">薪资</label>
+                <input type="text" class="form-input" id="career-salary" placeholder="例如：25K-35K">
+            </div>
+            <div class="form-group">
+                <label class="form-label">工作描述</label>
+                <textarea class="form-textarea" id="career-description" rows="3" placeholder="描述主要工作职责..."></textarea>
+            </div>
+            <div class="form-group">
+                <label class="form-label">主要成就</label>
+                <textarea class="form-textarea" id="career-achievements" rows="3" placeholder="每行一条成就..."></textarea>
+            </div>
+            <div class="form-group">
+                <label class="form-label">离职原因</label>
+                <textarea class="form-textarea" id="career-reason" rows="2" placeholder="如适用..."></textarea>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label">上级姓名</label>
+                    <input type="text" class="form-input" id="career-manager-name" placeholder="例如：张三">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">上级联系方式</label>
+                    <input type="text" class="form-input" id="career-manager-contact" placeholder="电话/微信/邮箱">
+                </div>
+            </div>
+            <div class="form-group">
+                <label class="form-label">同事</label>
+                <input type="text" class="form-input" id="career-colleagues" placeholder="多个同事用逗号分隔">
+            </div>
+        </div>
+    `;
+
+    const footer = `
+        <button class="btn" onclick="closeModal()">取消</button>
+        <button class="btn btn-primary" onclick="saveCareer()">${isEdit ? '保存' : '添加'}</button>
+    `;
+
+    openModal(title, content, footer);
+
+    // 填充数据
+    if (career) {
+        document.getElementById('career-company').value = career.company || '';
+        document.getElementById('career-title').value = career.title || '';
+        document.getElementById('career-department').value = career.department || '';
+        document.getElementById('career-location').value = career.location || '';
+        document.getElementById('career-salary').value = career.salary || '';
+        document.getElementById('career-description').value = career.description || '';
+        document.getElementById('career-achievements').value = career.achievements || '';
+        document.getElementById('career-reason').value = career.reason_for_leaving || '';
+        document.getElementById('career-manager-name').value = career.manager_name || '';
+        document.getElementById('career-manager-contact').value = career.manager_contact || '';
+        document.getElementById('career-colleagues').value = career.colleague_names || '';
+
+        if (career.start_date) {
+            const d = new Date(career.start_date);
+            document.getElementById('career-start-date').value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        }
+        if (career.end_date) {
+            const d = new Date(career.end_date);
+            document.getElementById('career-end-date').value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        }
+        document.getElementById('career-is-current').checked = !!career.is_current;
+        toggleEndDate();
+    }
+}
+
+function toggleEndDate() {
+    const isCurrent = document.getElementById('career-is-current').checked;
+    const endDateInput = document.getElementById('career-end-date');
+    if (isCurrent) {
+        endDateInput.disabled = true;
+        endDateInput.style.opacity = '0.4';
+    } else {
+        endDateInput.disabled = false;
+        endDateInput.style.opacity = '1';
+    }
+}
+
+function saveCareer() {
+    const company = document.getElementById('career-company').value.trim();
+    const title = document.getElementById('career-title').value.trim();
+    const startDate = document.getElementById('career-start-date').value;
+    const isCurrent = document.getElementById('career-is-current').checked;
+    const endDate = isCurrent ? null : document.getElementById('career-end-date').value;
+
+    if (!company || !title || !startDate) {
+        showToast('请填写公司、职位和开始时间', 'error');
+        return;
+    }
+
+    const data = {
+        company,
+        title,
+        department: document.getElementById('career-department').value.trim(),
+        location: document.getElementById('career-location').value.trim(),
+        start_date: startDate ? `${startDate}-01` : null,
+        end_date: endDate ? `${endDate}-01` : null,
+        is_current: isCurrent,
+        salary: document.getElementById('career-salary').value.trim(),
+        description: document.getElementById('career-description').value.trim(),
+        achievements: document.getElementById('career-achievements').value.trim(),
+        reason_for_leaving: document.getElementById('career-reason').value.trim(),
+        manager_name: document.getElementById('career-manager-name').value.trim(),
+        manager_contact: document.getElementById('career-manager-contact').value.trim(),
+        colleague_names: document.getElementById('career-colleagues').value.trim(),
+    };
+
+    const url = editingCareerId
+        ? `/api/careers/${editingCareerId}`
+        : `/api/customers/${currentCustomerId}/careers`;
+    const method = editingCareerId ? 'PUT' : 'POST';
+
+    api(url, { method, body: data }).then(() => {
+        showToast(editingCareerId ? '更新成功' : '添加成功', 'success');
+        closeModal();
+        // 重新加载career数据
+        api(`/api/customers/${currentCustomerId}/careers`).then(data => {
+            careersData = data;
+            renderCareerTimeline();
+        }).catch(() => {});
+    }).catch(() => {});
+}
+
+function deleteCareer(careerId) {
+    if (!confirm('确定要删除这条职业经历吗？')) return;
+    api(`/api/careers/${careerId}`, { method: 'DELETE' }).then(() => {
+        showToast('删除成功', 'success');
+        // 重新加载career数据
+        api(`/api/customers/${currentCustomerId}/careers`).then(data => {
+            careersData = data;
+            renderCareerTimeline();
+        }).catch(() => {});
+    }).catch(() => {});
+}
+
+// SPA 路由切换时重新初始化 / 内联 onclick/onchange 调用
+window.initCustomerDetailPage = initCustomerDetailPage;
+window.openCustomerModal = openCustomerModal;
+window.saveCustomerEdit = saveCustomerEdit;
+window.deleteCustomerAction = deleteCustomerAction;
+window.openStageChangeModal = openStageChangeModal;
+window.selectStageOption = selectStageOption;
+window.confirmStageChange = confirmStageChange;
+window.openAddRelationshipModal = openAddRelationshipModal;
+window.saveRelationship = saveRelationship;
+window.deleteRelationship = deleteRelationship;
+window.updateDirectionHint = updateDirectionHint;
+window.openAddInteractionModal = openAddInteractionModal;
+window.saveInteraction = saveInteraction;
+window.deleteInteraction = deleteInteraction;
+window.openProfileModal = openProfileModal;
+window.saveProfile = saveProfile;
+window.switchOrgView = switchOrgView;
+window.saveManager = saveManager;
+window.openCareerModal = openCareerModal;
+window.saveCareer = saveCareer;
+window.deleteCareer = deleteCareer;
+window.toggleCareerDetails = toggleCareerDetails;
+window.toggleEndDate = toggleEndDate;
+window.goToOrderFromCustomer = goToOrderFromCustomer;
+window.viewAllCustomerOrders = viewAllCustomerOrders;
+window.viewAllCustomerContracts = viewAllCustomerContracts;
+window.goToContractDetail = goToContractDetail;
+})();

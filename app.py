@@ -1,0 +1,3576 @@
+import os
+from datetime import datetime, timedelta
+from flask import Flask, render_template, request, jsonify, redirect, url_for
+from config import Config
+from models import db, Customer, Relationship, Tag, Interaction, RELATIONSHIP_TYPES, CustomerProfile, RADAR_METRICS, Shipment, TrackingEvent, SHIPMENT_STATUS, Product, StockMovement, PRODUCT_STATUS, STOCK_MOVEMENT_TYPES, Career, Order, OrderItem, ORDER_STATUS, Contract, CONTRACT_STATUS
+
+try:
+    from pypinyin import pinyin, Style
+    HAS_PINYIN = True
+except ImportError:
+    HAS_PINYIN = False
+
+
+def _name_pinyin_key(customer):
+    """生成客户姓名拼音排序键"""
+    if not HAS_PINYIN or not customer.name:
+        return customer.name or ''
+    return ''.join([p[0] for p in pinyin(customer.name, style=Style.NORMAL)])
+
+
+def num_to_chinese(amount):
+    """金额转中文大写"""
+    if amount is None:
+        return ''
+    digits = ['零', '壹', '贰', '叁', '肆', '伍', '陆', '柒', '捌', '玖']
+    units = ['', '拾', '佰', '仟', '万', '拾', '佰', '仟', '亿']
+    
+    num = round(float(amount), 2)
+    if num == 0:
+        return '零元整'
+    
+    # 整数部分
+    int_part = int(num)
+    int_str = ''
+    if int_part == 0:
+        int_str = '零'
+    else:
+        i = 0
+        n = int_part
+        zero_flag = False
+        while n > 0:
+            d = n % 10
+            if d == 0:
+                if zero_flag and i % 4 != 0:
+                    pass  # 连续零只保留一个
+                else:
+                    int_str = digits[d] + int_str
+                    zero_flag = True
+            else:
+                int_str = digits[d] + units[i] + int_str
+                zero_flag = False
+            n //= 10
+            i += 1
+        # 清理多余的零
+        import re
+        int_str = re.sub(r'零+', '零', int_str)
+        int_str = re.sub(r'零万', '万', int_str)
+        int_str = re.sub(r'零亿', '亿', int_str)
+        int_str = int_str.rstrip('零')
+    
+    # 小数部分
+    dec_part = round((num - int_part) * 100)
+    if dec_part == 0:
+        return int_str + '元整'
+    else:
+        jiao = dec_part // 10
+        fen = dec_part % 10
+        dec_str = ''
+        if jiao > 0:
+            dec_str += digits[jiao] + '角'
+        if fen > 0:
+            dec_str += digits[fen] + '分'
+        return int_str + '元' + dec_str
+
+
+def create_app():
+    app = Flask(__name__)
+    app.config.from_object(Config)
+
+    # 确保 instance 目录存在
+    os.makedirs(os.path.join(app.root_path, 'instance'), exist_ok=True)
+
+    db.init_app(app)
+
+    with app.app_context():
+        db.create_all()
+
+        # ===== 数据库自动迁移（给老表加新字段）=====
+        from sqlalchemy import inspect
+        inspector = inspect(db.engine)
+
+        # customer 表添加 sales_stage 字段
+        columns = [c['name'] for c in inspector.get_columns('customer')]
+        if 'sales_stage' not in columns:
+            db.session.execute(db.text("ALTER TABLE customer ADD COLUMN sales_stage VARCHAR(20) DEFAULT 'lead'"))
+        if 'stage_changed_at' not in columns:
+            db.session.execute(db.text("ALTER TABLE customer ADD COLUMN stage_changed_at DATETIME"))
+        if 'estimated_value' not in columns:
+            db.session.execute(db.text("ALTER TABLE customer ADD COLUMN estimated_value FLOAT DEFAULT 0"))
+        db.session.commit()
+
+        # shipment 表添加 order_id 字段
+        shipment_columns = [c['name'] for c in inspector.get_columns('shipment')]
+        if 'order_id' not in shipment_columns:
+            db.session.execute(db.text("ALTER TABLE shipment ADD COLUMN order_id INTEGER"))
+            db.session.execute(db.text("CREATE INDEX IF NOT EXISTS ix_shipment_order_id ON shipment(order_id)"))
+        db.session.commit()
+
+        # 如果没有标签，创建一些默认标签
+        if Tag.query.count() == 0:
+            default_tags = [
+                {'name': '重要客户', 'color': '#ef4444'},
+                {'name': '潜在客户', 'color': '#f59e0b'},
+                {'name': '合作伙伴', 'color': '#10b981'},
+                {'name': '待跟进', 'color': '#3b82f6'},
+                {'name': 'VIP', 'color': '#8b5cf6'},
+            ]
+            for t in default_tags:
+                tag = Tag(name=t['name'], color=t['color'])
+                db.session.add(tag)
+            db.session.commit()
+
+    # ========== 页面路由 ==========
+
+    @app.route('/')
+    def index():
+        return redirect(url_for('customers_page'))
+
+    @app.route('/customers')
+    def customers_page():
+        return render_template('customers.html')
+
+    @app.route('/customers/<int:customer_id>')
+    def customer_detail_page(customer_id):
+        return render_template('customer_detail.html', customer_id=customer_id)
+
+    @app.route('/graph')
+    def graph_page():
+        return render_template('graph.html')
+
+    @app.route('/tags')
+    def tags_page():
+        return render_template('tags.html')
+
+    @app.route('/funnel')
+    def funnel_page():
+        return render_template('funnel.html', active_page='funnel')
+
+    @app.route('/shipments')
+    def shipments_page():
+        return render_template('shipments.html', active_page='shipments')
+
+    @app.route('/products')
+    def products_page():
+        return render_template('products.html', active_page='products')
+
+    @app.route('/orders')
+    def orders_page():
+        return render_template('orders.html', active_page='orders')
+
+    @app.route('/orders/<int:order_id>')
+    def order_detail_page(order_id):
+        return render_template('order_detail.html', active_page='orders', order_id=order_id)
+
+    @app.route('/cashier')
+    def cashier_page():
+        return render_template('cashier.html', active_page='cashier')
+
+    @app.route('/contracts')
+    def contracts_page():
+        return render_template('contracts.html', active_page='contracts')
+
+    @app.route('/contracts/<int:contract_id>')
+    def contract_detail_page(contract_id):
+        return render_template('contract_detail.html', active_page='contracts', contract_id=contract_id)
+
+    # ========== API 错误统一返回 JSON ==========
+
+    def _is_api_request():
+        return request.path.startswith('/api/')
+
+    def _template_exists(name):
+        import os
+        return os.path.exists(os.path.join(app.template_folder, name))
+
+    @app.errorhandler(404)
+    def not_found(e):
+        if _is_api_request():
+            return jsonify({'error': '资源不存在'}), 404
+        return render_template('404.html') if _template_exists('404.html') else ('<h1>404 Not Found</h1>', 404)
+
+    @app.errorhandler(405)
+    def method_not_allowed(e):
+        if _is_api_request():
+            return jsonify({'error': '请求方法不允许'}), 405
+        return ('<h1>405 Method Not Allowed</h1>', 405)
+
+    @app.errorhandler(500)
+    def server_error(e):
+        if _is_api_request():
+            return jsonify({'error': '服务器内部错误: ' + str(e)}), 500
+        return ('<h1>500 Internal Server Error</h1>', 500)
+
+    @app.errorhandler(400)
+    def bad_request(e):
+        if _is_api_request():
+            return jsonify({'error': '请求参数错误'}), 400
+        return ('<h1>400 Bad Request</h1>', 400)
+
+    # ========== API: 客户 ==========
+
+    @app.route('/api/customers', methods=['GET'])
+    def get_customers():
+        """获取客户列表，支持搜索、筛选、分页"""
+        page = request.args.get('page', 1, type=int)
+        per_page = request.args.get('per_page', 20, type=int)
+        search = request.args.get('search', '').strip()
+        tag_id = request.args.get('tag_id', type=int)
+        status = request.args.get('status', '').strip()
+        sales_stage = request.args.get('sales_stage', '').strip()
+        sort_by = request.args.get('sort_by', 'updated_at')
+        sort_order = request.args.get('sort_order', 'desc')
+
+        query = Customer.query
+
+        if search:
+            search_pattern = f'%{search}%'
+            query = query.filter(
+                db.or_(
+                    Customer.name.like(search_pattern),
+                    Customer.company.like(search_pattern),
+                    Customer.email.like(search_pattern),
+                    Customer.phone.like(search_pattern),
+                )
+            )
+
+        if tag_id:
+            query = query.filter(Customer.tags.any(Tag.id == tag_id))
+
+        if status:
+            query = query.filter(Customer.status == status)
+
+        if sales_stage:
+            query = query.filter(Customer.sales_stage == sales_stage)
+
+        # 排序
+        if hasattr(Customer, sort_by):
+            col = getattr(Customer, sort_by)
+            if sort_order == 'asc':
+                query = query.order_by(col.asc())
+            else:
+                query = query.order_by(col.desc())
+
+        # 姓名排序特殊处理：用拼音排序（SQLite 中文排序不准）
+        if sort_by == 'name':
+            all_filtered = query.all()
+            all_filtered.sort(key=_name_pinyin_key, reverse=(sort_order == 'desc'))
+            total = len(all_filtered)
+            start = (page - 1) * per_page
+            end = start + per_page
+            customers = all_filtered[start:end]
+            pages = (total + per_page - 1) // per_page if per_page > 0 else 0
+
+            return jsonify({
+                'customers': [c.to_dict() for c in customers],
+                'total': total,
+                'page': page,
+                'per_page': per_page,
+                'pages': pages,
+            })
+
+        pagination = query.paginate(page=page, per_page=per_page, error_out=False)
+        customers = pagination.items
+
+        return jsonify({
+            'customers': [c.to_dict() for c in customers],
+            'total': pagination.total,
+            'page': pagination.page,
+            'per_page': pagination.per_page,
+            'pages': pagination.pages,
+        })
+
+    @app.route('/api/customers/<int:customer_id>', methods=['GET'])
+    def get_customer(customer_id):
+        """获取单个客户详情"""
+        customer = Customer.query.get_or_404(customer_id)
+        data = customer.to_dict(include_relationships=True, include_tags=True)
+
+        # 最近10个订单简要信息
+        recent_orders = Order.query.filter_by(customer_id=customer_id).order_by(
+            Order.created_at.desc()
+        ).limit(10).all()
+        data['recent_orders'] = [o.to_dict(include_items=False) for o in recent_orders]
+        data['order_count'] = customer.orders.count()
+
+        return jsonify(data)
+
+    @app.route('/api/customers', methods=['POST'])
+    def create_customer():
+        """创建客户"""
+        data = request.get_json()
+        if not data or not data.get('name'):
+            return jsonify({'error': '客户姓名不能为空'}), 400
+
+        customer = Customer(
+            name=data['name'],
+            company=data.get('company', ''),
+            title=data.get('title', ''),
+            phone=data.get('phone', ''),
+            email=data.get('email', ''),
+            address=data.get('address', ''),
+            website=data.get('website', ''),
+            notes=data.get('notes', ''),
+            avatar=data.get('avatar', ''),
+            priority=data.get('priority', 3),
+            status=data.get('status', 'active'),
+            sales_stage=data.get('sales_stage', 'lead'),
+            estimated_value=data.get('estimated_value', 0),
+        )
+
+        # 处理标签
+        tag_ids = data.get('tag_ids', [])
+        if tag_ids:
+            tags = Tag.query.filter(Tag.id.in_(tag_ids)).all()
+            customer.tags = tags
+
+        db.session.add(customer)
+        db.session.commit()
+        return jsonify(customer.to_dict()), 201
+
+    @app.route('/api/customers/<int:customer_id>', methods=['PUT'])
+    def update_customer(customer_id):
+        """更新客户"""
+        customer = Customer.query.get_or_404(customer_id)
+        data = request.get_json()
+
+        customer.name = data.get('name', customer.name)
+        customer.company = data.get('company', customer.company)
+        customer.title = data.get('title', customer.title)
+        customer.phone = data.get('phone', customer.phone)
+        customer.email = data.get('email', customer.email)
+        customer.address = data.get('address', customer.address)
+        customer.website = data.get('website', customer.website)
+        customer.notes = data.get('notes', customer.notes)
+        customer.avatar = data.get('avatar', customer.avatar)
+        customer.priority = data.get('priority', customer.priority)
+        customer.status = data.get('status', customer.status)
+        customer.estimated_value = data.get('estimated_value', customer.estimated_value)
+
+        # 销售阶段变更
+        if 'sales_stage' in data and data['sales_stage'] != customer.sales_stage:
+            customer.sales_stage = data['sales_stage']
+            customer.stage_changed_at = datetime.utcnow()
+
+        # 处理标签
+        if 'tag_ids' in data:
+            tag_ids = data['tag_ids']
+            tags = Tag.query.filter(Tag.id.in_(tag_ids)).all() if tag_ids else []
+            customer.tags = tags
+
+        customer.updated_at = datetime.utcnow()
+        db.session.commit()
+        return jsonify(customer.to_dict())
+
+    @app.route('/api/customers/<int:customer_id>', methods=['DELETE'])
+    def delete_customer(customer_id):
+        """删除客户（先清理所有关联数据，避免外键约束错误）"""
+        customer = Customer.query.get_or_404(customer_id)
+
+        # 1. 清理物流轨迹事件（先于出货单）
+        from models import TrackingEvent
+        shipments = Shipment.query.filter_by(customer_id=customer_id).all()
+        shipment_ids = [s.id for s in shipments]
+        if shipment_ids:
+            TrackingEvent.query.filter(TrackingEvent.shipment_id.in_(shipment_ids)).delete(synchronize_session=False)
+
+        # 2. 清理出货单
+        Shipment.query.filter_by(customer_id=customer_id).delete()
+
+        # 3. 清理订单项（先于订单）
+        from models import OrderItem
+        orders = Order.query.filter_by(customer_id=customer_id).all()
+        order_ids = [o.id for o in orders]
+        if order_ids:
+            OrderItem.query.filter(OrderItem.order_id.in_(order_ids)).delete(synchronize_session=False)
+
+        # 4. 清理订单
+        Order.query.filter_by(customer_id=customer_id).delete()
+
+        # 5. 清理互动记录
+        from models import Interaction
+        Interaction.query.filter_by(customer_id=customer_id).delete()
+
+        # 6. 清理职业履历
+        from models import Career
+        Career.query.filter_by(customer_id=customer_id).delete()
+
+        # 7. 清理客户资料
+        from models import CustomerProfile
+        CustomerProfile.query.filter_by(customer_id=customer_id).delete()
+
+        # 8. 清理关系（作为主动方和被动方都要清）
+        from models import Relationship
+        Relationship.query.filter(
+            (Relationship.from_customer_id == customer_id) |
+            (Relationship.to_customer_id == customer_id)
+        ).delete(synchronize_session=False)
+
+        # 9. 清理客户-标签关联（多对多）
+        from models import customer_tags
+        db.session.execute(customer_tags.delete().where(customer_tags.c.customer_id == customer_id))
+
+        # 10. 解除下属客户的 manager 引用
+        Customer.query.filter_by(manager_id=customer_id).update({Customer.manager_id: None})
+
+        # 11. 最后删除客户
+        db.session.delete(customer)
+        db.session.commit()
+        return jsonify({'message': '删除成功'})
+
+    # ========== API: 关系 ==========
+
+    @app.route('/api/relationships', methods=['GET'])
+    def get_relationships():
+        """获取所有关系（用于关系图谱）"""
+        rels = Relationship.query.all()
+        return jsonify([r.to_dict() for r in rels])
+
+    @app.route('/api/customers/<int:customer_id>/relationships', methods=['GET'])
+    def get_customer_relationships(customer_id):
+        """获取指定客户的所有关系"""
+        customer = Customer.query.get_or_404(customer_id)
+        rels = customer.all_relationships
+        result = []
+        for rel in rels:
+            is_from = rel.from_customer_id == customer_id
+            other_id = rel.to_customer_id if is_from else rel.from_customer_id
+            other = Customer.query.get(other_id)
+            result.append({
+                'id': rel.id,
+                'rel_type': rel.rel_type,
+                'direction': rel.direction,
+                'strength': rel.strength,
+                'notes': rel.notes,
+                'other_customer': {
+                    'id': other_id,
+                    'name': other.name if other else '未知',
+                    'company': other.company if other else '',
+                    'title': other.title if other else '',
+                },
+                'is_from': is_from,
+            })
+        return jsonify(result)
+
+    @app.route('/api/relationships', methods=['POST'])
+    def create_relationship():
+        """创建关系"""
+        data = request.get_json()
+        from_id = data.get('from_customer_id')
+        to_id = data.get('to_customer_id')
+        rel_type = data.get('rel_type')
+
+        if not from_id or not to_id or not rel_type:
+            return jsonify({'error': '缺少必要参数'}), 400
+
+        if from_id == to_id:
+            return jsonify({'error': '不能和自己建立关系'}), 400
+
+        # 检查是否已存在相同关系
+        existing = Relationship.query.filter_by(
+            from_customer_id=from_id,
+            to_customer_id=to_id,
+            rel_type=rel_type
+        ).first()
+        if existing:
+            return jsonify({'error': '该关系已存在'}), 400
+
+        rel = Relationship(
+            from_customer_id=from_id,
+            to_customer_id=to_id,
+            rel_type=rel_type,
+            direction=data.get('direction', 'undirected'),
+            strength=data.get('strength', 3),
+            notes=data.get('notes', ''),
+        )
+        db.session.add(rel)
+        db.session.commit()
+        return jsonify(rel.to_dict()), 201
+
+    @app.route('/api/relationships/<int:rel_id>', methods=['PUT'])
+    def update_relationship(rel_id):
+        """更新关系"""
+        rel = Relationship.query.get_or_404(rel_id)
+        data = request.get_json()
+
+        rel.rel_type = data.get('rel_type', rel.rel_type)
+        rel.direction = data.get('direction', rel.direction)
+        rel.strength = data.get('strength', rel.strength)
+        rel.notes = data.get('notes', rel.notes)
+        rel.updated_at = datetime.utcnow()
+
+        db.session.commit()
+        return jsonify(rel.to_dict())
+
+    @app.route('/api/relationships/<int:rel_id>', methods=['DELETE'])
+    def delete_relationship(rel_id):
+        """删除关系"""
+        rel = Relationship.query.get_or_404(rel_id)
+        db.session.delete(rel)
+        db.session.commit()
+        return jsonify({'message': '删除成功'})
+
+    @app.route('/api/relationship-types', methods=['GET'])
+    def get_relationship_types():
+        """获取所有关系类型定义"""
+        return jsonify(RELATIONSHIP_TYPES)
+
+    # ========== API: 客户画像 ==========
+
+    @app.route('/api/customers/<int:customer_id>/profile', methods=['GET'])
+    def get_customer_profile(customer_id):
+        """获取客户画像（雷达图+应对策略）"""
+        customer = Customer.query.get_or_404(customer_id)
+        profile = customer.profile
+        if not profile:
+            # 创建默认画像
+            profile = CustomerProfile(customer_id=customer_id)
+            db.session.add(profile)
+            db.session.commit()
+        return jsonify({
+            'profile': profile.to_dict(),
+            'metrics': RADAR_METRICS,
+        })
+
+    @app.route('/api/customers/<int:customer_id>/profile', methods=['PUT'])
+    def update_customer_profile(customer_id):
+        """更新客户画像"""
+        customer = Customer.query.get_or_404(customer_id)
+        profile = customer.profile
+        if not profile:
+            profile = CustomerProfile(customer_id=customer_id)
+            db.session.add(profile)
+
+        data = request.get_json()
+
+        # 更新八项指标
+        for metric in RADAR_METRICS:
+            key = metric['key']
+            if key in data:
+                val = max(1, min(10, int(data[key])))
+                setattr(profile, key, val)
+
+        # 更新策略文本
+        if 'strategy' in data:
+            profile.strategy = data.get('strategy', '')
+        if 'strengths' in data:
+            profile.strengths = data.get('strengths', '')
+        if 'weaknesses' in data:
+            profile.weaknesses = data.get('weaknesses', '')
+
+        profile.updated_at = datetime.utcnow()
+        db.session.commit()
+        return jsonify(profile.to_dict())
+
+    # ========== API: 销售阶段 ==========
+
+    SALES_STAGES = [
+        {'key': 'lead',      'label': '线索',   'step': 0, 'color': '#94a3b8', 'icon': '🎯'},
+        {'key': 'interest',  'label': '意向',   'step': 1, 'color': '#3b82f6', 'icon': '💡'},
+        {'key': 'proposal',  'label': '方案',   'step': 2, 'color': '#8b5cf6', 'icon': '📋'},
+        {'key': 'quotation', 'label': '报价',   'step': 3, 'color': '#f59e0b', 'icon': '💰'},
+        {'key': 'won',       'label': '成交',   'step': 4, 'color': '#10b981', 'icon': '🎉'},
+        {'key': 'lost',      'label': '流失',   'step': -1, 'color': '#ef4444', 'icon': '💔'},
+    ]
+
+    @app.route('/api/sales-stages', methods=['GET'])
+    def get_sales_stages():
+        """获取销售阶段列表（元数据）"""
+        return jsonify(SALES_STAGES)
+
+    @app.route('/api/sales-funnel', methods=['GET'])
+    def get_sales_funnel():
+        """获取销售漏斗统计数据"""
+        stages = [s for s in SALES_STAGES if s['step'] >= 0]  # 排除流失
+        counts = {}
+        values = {}
+        for s in SALES_STAGES:
+            counts[s['key']] = 0
+            values[s['key']] = 0
+
+        # 统计每个阶段的客户数和预计成交金额
+        from sqlalchemy import func
+        results = db.session.query(
+            Customer.sales_stage,
+            func.count(Customer.id),
+            func.sum(Customer.estimated_value)
+        ).group_by(Customer.sales_stage).all()
+
+        for stage, count, val in results:
+            counts[stage] = count
+            values[stage] = float(val or 0)
+
+        funnel = []
+        total = sum(counts[s['key']] for s in stages)  # 只算正常阶段的总数
+        total_value = sum(values[s['key']] for s in stages)
+
+        for s in stages:
+            count = counts[s['key']]
+            val = values[s['key']]
+            conversion = 0
+            value_conversion = 0
+            prev_key = stages[s['step'] - 1]['key'] if s['step'] > 0 else None
+            if prev_key and counts[prev_key] > 0:
+                conversion = round(count / counts[prev_key] * 100, 1)
+            if prev_key and values[prev_key] > 0:
+                value_conversion = round(val / values[prev_key] * 100, 1)
+            funnel.append({
+                'key': s['key'],
+                'label': s['label'],
+                'step': s['step'],
+                'color': s['color'],
+                'icon': s['icon'],
+                'count': count,
+                'value': val,
+                'conversion_from_prev': conversion,  # 从上一阶段的转化率（按数量）
+                'value_conversion_from_prev': value_conversion,  # 从上一阶段的转化率（按金额）
+                'ratio_of_total': round(count / total * 100, 1) if total > 0 else 0,  # 占总数比例
+                'value_ratio_of_total': round(val / total_value * 100, 1) if total_value > 0 else 0,
+            })
+
+        # 流失单独放
+        lost_count = counts.get('lost', 0)
+        lost_value = values.get('lost', 0)
+
+        return jsonify({
+            'funnel': funnel,
+            'lost': lost_count,
+            'lost_value': lost_value,
+            'total_active': total,
+            'total_value': total_value,
+            'won_value': values.get('won', 0),
+        })
+
+    @app.route('/api/customers/<int:customer_id>/stage', methods=['PUT'])
+    def update_customer_stage(customer_id):
+        """更新客户销售阶段"""
+        customer = Customer.query.get_or_404(customer_id)
+        data = request.get_json(silent=True) or {}
+        new_stage = data.get('sales_stage', '').strip()
+
+        valid_stages = [s['key'] for s in SALES_STAGES]
+        if new_stage not in valid_stages:
+            return jsonify({'error': f'无效的销售阶段，有效值：{", ".join(valid_stages)}'}), 400
+
+        old_stage = customer.sales_stage
+        customer.sales_stage = new_stage
+        customer.stage_changed_at = datetime.utcnow()
+        customer.updated_at = datetime.utcnow()
+        db.session.commit()
+
+        return jsonify({
+            'success': True,
+            'old_stage': old_stage,
+            'new_stage': new_stage,
+            'customer': customer.to_dict(),
+        })
+
+    # ========== API: 标签 ==========
+
+    @app.route('/api/tags', methods=['GET'])
+    def get_tags():
+        """获取所有标签"""
+        tags = Tag.query.order_by(Tag.name).all()
+        return jsonify([t.to_dict() for t in tags])
+
+    @app.route('/api/tags', methods=['POST'])
+    def create_tag():
+        """创建标签"""
+        data = request.get_json()
+        name = data.get('name', '').strip()
+        if not name:
+            return jsonify({'error': '标签名称不能为空'}), 400
+
+        existing = Tag.query.filter_by(name=name).first()
+        if existing:
+            return jsonify({'error': '标签已存在'}), 400
+
+        tag = Tag(name=name, color=data.get('color', '#3b82f6'))
+        db.session.add(tag)
+        db.session.commit()
+        return jsonify(tag.to_dict()), 201
+
+    @app.route('/api/tags/<int:tag_id>', methods=['PUT'])
+    def update_tag(tag_id):
+        """更新标签"""
+        tag = Tag.query.get_or_404(tag_id)
+        data = request.get_json()
+        tag.name = data.get('name', tag.name)
+        tag.color = data.get('color', tag.color)
+        db.session.commit()
+        return jsonify(tag.to_dict())
+
+    @app.route('/api/tags/<int:tag_id>', methods=['DELETE'])
+    def delete_tag(tag_id):
+        """删除标签"""
+        tag = Tag.query.get_or_404(tag_id)
+        db.session.delete(tag)
+        db.session.commit()
+        return jsonify({'message': '删除成功'})
+
+    # ========== API: 物流 ==========
+
+    @app.route('/api/shipments', methods=['GET'])
+    def get_shipments():
+        """获取运单列表"""
+        customer_id = request.args.get('customer_id', type=int)
+        status = request.args.get('status', '').strip()
+
+        query = Shipment.query
+        if customer_id:
+            query = query.filter_by(customer_id=customer_id)
+        if status:
+            query = query.filter_by(status=status)
+
+        shipments = query.order_by(Shipment.created_at.desc()).all()
+        return jsonify([s.to_dict(include_events=False) for s in shipments])
+
+    @app.route('/api/shipments/<int:shipment_id>', methods=['GET'])
+    def get_shipment(shipment_id):
+        """获取运单详情（含轨迹）"""
+        shipment = Shipment.query.get_or_404(shipment_id)
+        return jsonify(shipment.to_dict(include_events=True))
+
+    @app.route('/api/customers/<int:customer_id>/shipments', methods=['GET'])
+    def get_customer_shipments(customer_id):
+        """获取客户的所有运单"""
+        customer = Customer.query.get_or_404(customer_id)
+        shipments = customer.shipments.order_by(Shipment.created_at.desc()).all()
+        return jsonify([s.to_dict(include_events=False) for s in shipments])
+
+    @app.route('/api/customers/<int:customer_id>/company-shipments', methods=['GET'])
+    def get_company_shipments(customer_id):
+        """获取同公司所有客户的运单"""
+        customer = Customer.query.get_or_404(customer_id)
+        if not customer.company:
+            return jsonify([])
+
+        # 找同公司所有客户ID
+        company_customer_ids = [
+            c.id for c in Customer.query.filter_by(company=customer.company).all()
+        ]
+
+        shipments = Shipment.query.filter(
+            Shipment.customer_id.in_(company_customer_ids)
+        ).order_by(Shipment.created_at.desc()).all()
+
+        return jsonify([s.to_dict(include_events=False) for s in shipments])
+
+    @app.route('/api/customers/<int:customer_id>/shipments', methods=['POST'])
+    def create_shipment(customer_id):
+        """创建运单"""
+        customer = Customer.query.get_or_404(customer_id)
+        data = request.get_json()
+
+        # 生成物流单号（如果没提供）
+        tracking_number = data.get('tracking_number', '').strip()
+        if not tracking_number:
+            from datetime import datetime as dt
+            tracking_number = f"CRM{dt.utcnow().strftime('%Y%m%d%H%M%S')}{customer_id}"
+
+        shipment = Shipment(
+            customer_id=customer_id,
+            tracking_number=tracking_number,
+            carrier=data.get('carrier', ''),
+            content=data.get('content', ''),
+            status=data.get('status', 'pending'),
+            cost=float(data.get('cost', 0) or 0),
+            currency=data.get('currency', 'CNY'),
+            notes=data.get('notes', ''),
+        )
+
+        # 时间
+        shipped_at = data.get('shipped_at')
+        if shipped_at:
+            shipment.shipped_at = datetime.fromisoformat(shipped_at.replace('Z', '+00:00'))
+        estimated_arrival = data.get('estimated_arrival')
+        if estimated_arrival:
+            shipment.estimated_arrival = datetime.fromisoformat(estimated_arrival.replace('Z', '+00:00'))
+        delivered_at = data.get('delivered_at')
+        if delivered_at:
+            shipment.delivered_at = datetime.fromisoformat(delivered_at.replace('Z', '+00:00'))
+
+        db.session.add(shipment)
+
+        # 如果有初始轨迹
+        events = data.get('tracking_events', [])
+        for ev in events:
+            event = TrackingEvent(
+                location=ev.get('location', ''),
+                description=ev.get('description', ''),
+                event_type=ev.get('event_type', 'transit'),
+            )
+            event_time = ev.get('event_time')
+            if event_time:
+                event.event_time = datetime.fromisoformat(event_time.replace('Z', '+00:00'))
+            shipment.tracking_events.append(event)
+
+        db.session.commit()
+        return jsonify(shipment.to_dict()), 201
+
+    @app.route('/api/shipments/<int:shipment_id>', methods=['PUT'])
+    def update_shipment(shipment_id):
+        """更新运单"""
+        shipment = Shipment.query.get_or_404(shipment_id)
+        data = request.get_json()
+
+        for field in ['tracking_number', 'carrier', 'content', 'status', 'notes', 'currency']:
+            if field in data:
+                setattr(shipment, field, data[field])
+
+        if 'cost' in data:
+            shipment.cost = float(data['cost'] or 0)
+
+        # 时间字段
+        for field in ['shipped_at', 'estimated_arrival', 'delivered_at']:
+            if field in data:
+                val = data[field]
+                if val:
+                    setattr(shipment, field, datetime.fromisoformat(val.replace('Z', '+00:00')))
+                else:
+                    setattr(shipment, field, None)
+
+        shipment.updated_at = datetime.utcnow()
+        db.session.commit()
+        return jsonify(shipment.to_dict())
+
+    @app.route('/api/shipments/<int:shipment_id>', methods=['DELETE'])
+    def delete_shipment(shipment_id):
+        """删除运单"""
+        shipment = Shipment.query.get_or_404(shipment_id)
+        db.session.delete(shipment)
+        db.session.commit()
+        return jsonify({'message': '删除成功'})
+
+    @app.route('/api/shipments/<int:shipment_id>/events', methods=['POST'])
+    def add_tracking_event(shipment_id):
+        """添加物流轨迹节点"""
+        shipment = Shipment.query.get_or_404(shipment_id)
+        data = request.get_json()
+
+        event = TrackingEvent(
+            shipment_id=shipment_id,
+            location=data.get('location', ''),
+            description=data.get('description', ''),
+            event_type=data.get('event_type', 'transit'),
+        )
+        event_time = data.get('event_time')
+        if event_time:
+            event.event_time = datetime.fromisoformat(event_time.replace('Z', '+00:00'))
+
+        db.session.add(event)
+
+        # 自动更新运单状态
+        new_status = data.get('update_status')
+        if new_status:
+            shipment.status = new_status
+            if new_status == 'delivered' and not shipment.delivered_at:
+                shipment.delivered_at = datetime.utcnow()
+
+        shipment.updated_at = datetime.utcnow()
+        db.session.commit()
+        return jsonify(event.to_dict()), 201
+
+    @app.route('/api/shipments/<int:shipment_id>/advance', methods=['POST'])
+    def advance_shipment(shipment_id):
+        """推进运单到下一个状态，自动生成轨迹记录"""
+        shipment = Shipment.query.get_or_404(shipment_id)
+        data = request.get_json(silent=True) or {}
+
+        current_idx = None
+        normal_statuses = [s for s in SHIPMENT_STATUS if s.get('step', -1) >= 0]
+
+        for i, s in enumerate(normal_statuses):
+            if s['key'] == shipment.status:
+                current_idx = i
+                break
+
+        if current_idx is None or current_idx >= len(normal_statuses) - 1:
+            return jsonify({'error': '已是最终状态，无法推进'}), 400
+
+        next_status = normal_statuses[current_idx + 1]
+
+        # 待发货 → 已发货：快递单号必填
+        if shipment.status == 'pending' and next_status['key'] == 'shipped':
+            tracking_number = (data.get('tracking_number') or '').strip()
+            if not tracking_number:
+                return jsonify({'error': '请输入快递单号'}), 400
+            # 如果新单号和现有不同，更新
+            if tracking_number != shipment.tracking_number:
+                shipment.tracking_number = tracking_number
+
+            # 承运商可选
+            carrier = (data.get('carrier') or '').strip()
+            if carrier:
+                shipment.carrier = carrier
+
+        shipment.status = next_status['key']
+
+        # 根据状态自动设置时间
+        now = datetime.utcnow()
+        if next_status['key'] == 'shipped':
+            shipment.shipped_at = now
+            event_desc = '快件已揽收，正在发往下一站'
+            event_location = '发货仓库'
+            event_type = 'pickup'
+        elif next_status['key'] == 'in_transit':
+            event_desc = '快件到达转运中心，正在分拣中转'
+            event_location = '转运中心'
+            event_type = 'transit'
+        elif next_status['key'] == 'out_for_delivery':
+            event_desc = '快递员正在派送中，请保持电话畅通'
+            event_location = '派送网点'
+            event_type = 'out_for_delivery'
+        elif next_status['key'] == 'delivered':
+            shipment.delivered_at = now
+            event_desc = '快件已签收，签收人：本人'
+            event_location = '收件地址'
+            event_type = 'delivery'
+        else:
+            event_desc = '状态更新'
+            event_location = ''
+            event_type = 'transit'
+
+        # 添加轨迹节点
+        event = TrackingEvent(
+            shipment_id=shipment_id,
+            location=event_location,
+            description=event_desc,
+            event_type=event_type,
+            event_time=now,
+        )
+        db.session.add(event)
+
+        shipment.updated_at = now
+        db.session.commit()
+
+        return jsonify(shipment.to_dict(include_events=True))
+
+    @app.route('/api/shipment-status', methods=['GET'])
+    def get_shipment_statuses():
+        """获取所有物流状态定义"""
+        return jsonify(SHIPMENT_STATUS)
+
+    # ========== API: 产品管理 ==========
+
+    @app.route('/api/products', methods=['GET'])
+    def get_products():
+        """获取产品列表，支持搜索和筛选"""
+        query = Product.query
+
+        # 搜索
+        search = request.args.get('search', '').strip()
+        if search:
+            like = f'%{search}%'
+            query = query.filter(
+                db.or_(
+                    Product.name.like(like),
+                    Product.sku.like(like),
+                    Product.brand.like(like),
+                    Product.category.like(like),
+                    Product.barcode.like(like),
+                )
+            )
+
+        # 筛选
+        category = request.args.get('category', '')
+        if category:
+            query = query.filter(Product.category == category)
+
+        status = request.args.get('status', '')
+        if status:
+            query = query.filter(Product.status == status)
+
+        low_stock = request.args.get('low_stock')
+        if low_stock == 'true':
+            query = query.filter(Product.stock <= Product.safety_stock, Product.safety_stock > 0)
+
+        # 排序
+        sort_by = request.args.get('sort', 'updated_at')
+        sort_order = request.args.get('order', 'desc')
+
+        sort_map = {
+            'name': Product.name,
+            'sku': Product.sku,
+            'stock': Product.stock,
+            'selling_price': Product.selling_price,
+            'cost_price': Product.cost_price,
+            'created_at': Product.created_at,
+            'updated_at': Product.updated_at,
+            'gross_margin': Product.selling_price - Product.cost_price,
+            'shipped_quantity': Product.shipped_quantity,
+        }
+
+        sort_col = sort_map.get(sort_by, Product.updated_at)
+        if sort_order == 'desc':
+            query = query.order_by(sort_col.desc())
+        else:
+            query = query.order_by(sort_col.asc())
+
+        products = query.all()
+        return jsonify([p.to_dict() for p in products])
+
+    @app.route('/api/products/stats', methods=['GET'])
+    def get_product_stats():
+        """产品统计概览"""
+        products = Product.query.all()
+        total_products = len(products)
+        total_stock = sum(p.stock for p in products)
+        total_stock_value = sum(p.stock_value for p in products)
+        total_stock_sales_value = sum(p.stock_sales_value for p in products)
+        total_shipped_qty = sum(p.shipped_quantity for p in products)
+        total_shipped_amount = sum(p.shipped_amount for p in products)
+        low_stock_count = sum(1 for p in products if p.safety_stock > 0 and p.stock <= p.safety_stock and p.status == 'active')
+        active_count = sum(1 for p in products if p.status == 'active')
+        out_of_stock_count = sum(1 for p in products if p.status == 'out_of_stock')
+        discontinued_count = sum(1 for p in products if p.status == 'discontinued')
+
+        # 分类统计
+        categories = {}
+        for p in products:
+            if p.category:
+                if p.category not in categories:
+                    categories[p.category] = {'count': 0, 'stock': 0, 'value': 0}
+                categories[p.category]['count'] += 1
+                categories[p.category]['stock'] += p.stock
+                categories[p.category]['value'] += p.stock_value
+
+        # 平均毛利率
+        avg_margin = 0
+        priced_products = [p for p in products if p.selling_price > 0]
+        if priced_products:
+            avg_margin = round(sum(p.gross_margin for p in priced_products) / len(priced_products), 2)
+
+        return jsonify({
+            'total_products': total_products,
+            'active_count': active_count,
+            'out_of_stock_count': out_of_stock_count,
+            'discontinued_count': discontinued_count,
+            'total_stock': total_stock,
+            'total_stock_value': total_stock_value,
+            'total_stock_sales_value': total_stock_sales_value,
+            'total_shipped_quantity': total_shipped_qty,
+            'total_shipped_amount': total_shipped_amount,
+            'low_stock_count': low_stock_count,
+            'avg_margin': avg_margin,
+            'categories': categories,
+        })
+
+    @app.route('/api/products/categories', methods=['GET'])
+    def get_product_categories():
+        """获取所有产品分类"""
+        categories = db.session.query(Product.category).filter(
+            Product.category.isnot(None), Product.category != ''
+        ).distinct().all()
+        return jsonify([c[0] for c in categories])
+
+    @app.route('/api/products/<int:product_id>', methods=['GET'])
+    def get_product(product_id):
+        """获取产品详情"""
+        product = Product.query.get_or_404(product_id)
+        data = product.to_dict(include_stats=True)
+        # 最近库存变动
+        recent_movements = product.stock_movements.order_by(
+            StockMovement.created_at.desc()
+        ).limit(20).all()
+        data['recent_movements'] = [m.to_dict() for m in recent_movements]
+        return jsonify(data)
+
+    @app.route('/api/products', methods=['POST'])
+    def create_product():
+        """创建新产品"""
+        data = request.get_json()
+
+        # 自动生成 SKU
+        sku = data.get('sku', '').strip()
+        if not sku:
+            sku = f'PRD{datetime.now().strftime("%Y%m%d%H%M%S")}'
+
+        # 检查 SKU 唯一性
+        if Product.query.filter_by(sku=sku).first():
+            return jsonify({'error': '产品编号已存在'}), 400
+
+        product = Product(
+            sku=sku,
+            name=data.get('name', '').strip(),
+            category=data.get('category', ''),
+            brand=data.get('brand', ''),
+            spec=data.get('spec', ''),
+            color=data.get('color', ''),
+            unit=data.get('unit', '件'),
+            barcode=data.get('barcode', ''),
+            weight=float(data.get('weight', 0) or 0),
+            dimensions=data.get('dimensions', ''),
+            origin=data.get('origin', ''),
+            supplier=data.get('supplier', ''),
+            cost_price=float(data.get('cost_price', 0) or 0),
+            list_price=float(data.get('list_price', 0) or 0),
+            selling_price=float(data.get('selling_price', 0) or 0),
+            discount=float(data.get('discount', 0) or 0),
+            stock=int(data.get('stock', 0) or 0),
+            safety_stock=int(data.get('safety_stock', 0) or 0),
+            status=data.get('status', 'active'),
+            description=data.get('description', ''),
+            notes=data.get('notes', ''),
+            image_url=data.get('image_url', ''),
+        )
+
+        db.session.add(product)
+
+        # 如果初始库存>0，添加一条入库记录
+        if product.stock > 0:
+            movement = StockMovement(
+                product=product,
+                movement_type='in',
+                quantity=product.stock,
+                before_stock=0,
+                after_stock=product.stock,
+                unit_price=product.cost_price,
+                total_amount=product.stock * product.cost_price,
+                reason='初始库存',
+                operator='系统',
+            )
+            db.session.add(movement)
+
+        db.session.commit()
+        return jsonify(product.to_dict()), 201
+
+    @app.route('/api/products/<int:product_id>', methods=['PUT'])
+    def update_product(product_id):
+        """更新产品信息"""
+        product = Product.query.get_or_404(product_id)
+        data = request.get_json()
+
+        # 更新字段
+        for field in ['name', 'category', 'brand', 'spec', 'color', 'unit',
+                      'barcode', 'dimensions', 'origin', 'supplier',
+                      'status', 'description', 'notes', 'image_url']:
+            if field in data:
+                setattr(product, field, data[field])
+
+        # 数字字段
+        for field in ['cost_price', 'list_price', 'selling_price', 'discount', 'weight']:
+            if field in data:
+                setattr(product, field, float(data[field] or 0))
+
+        # 整数字段
+        for field in ['safety_stock']:
+            if field in data:
+                setattr(product, field, int(data[field] or 0))
+
+        # SKU 检查
+        if 'sku' in data and data['sku'] != product.sku:
+            if Product.query.filter_by(sku=data['sku']).first():
+                return jsonify({'error': '产品编号已存在'}), 400
+            product.sku = data['sku']
+
+        product.updated_at = datetime.utcnow()
+        db.session.commit()
+        return jsonify(product.to_dict())
+
+    @app.route('/api/products/<int:product_id>', methods=['DELETE'])
+    def delete_product(product_id):
+        """删除产品"""
+        product = Product.query.get_or_404(product_id)
+        # 先删除关联的订单项和库存变动（避免外键约束错误）
+        OrderItem.query.filter_by(product_id=product_id).delete()
+        StockMovement.query.filter_by(product_id=product_id).delete()
+        db.session.delete(product)
+        db.session.commit()
+        return jsonify({'message': '产品已删除'})
+
+    @app.route('/api/products/<int:product_id>/movements', methods=['GET'])
+    def get_stock_movements(product_id):
+        """获取产品库存变动记录"""
+        product = Product.query.get_or_404(product_id)
+        movement_type = request.args.get('type', '')
+
+        query = product.stock_movements
+        if movement_type:
+            query = query.filter_by(movement_type=movement_type)
+
+        movements = query.order_by(StockMovement.created_at.desc()).all()
+        return jsonify([m.to_dict() for m in movements])
+
+    @app.route('/api/products/<int:product_id>/movements', methods=['POST'])
+    def create_stock_movement(product_id):
+        """创建库存变动（入库/出库/调整/损耗）"""
+        product = Product.query.get_or_404(product_id)
+        data = request.get_json()
+
+        movement_type = data.get('movement_type', 'in')
+        quantity = int(data.get('quantity', 0) or 0)
+        unit_price = float(data.get('unit_price', 0) or 0)
+        reason = data.get('reason', '')
+        operator = data.get('operator', '')
+        reference_no = data.get('reference_no', '')
+
+        if quantity <= 0:
+            return jsonify({'error': '数量必须大于0'}), 400
+
+        before_stock = product.stock
+        after_stock = before_stock
+
+        if movement_type == 'in':
+            after_stock = before_stock + quantity
+            if unit_price == 0:
+                unit_price = product.cost_price
+        elif movement_type == 'out':
+            if quantity > before_stock:
+                return jsonify({'error': '库存不足'}), 400
+            after_stock = before_stock - quantity
+            if unit_price == 0:
+                unit_price = product.selling_price
+            # 更新累计出货
+            product.shipped_quantity += quantity
+            product.shipped_amount += quantity * unit_price
+        elif movement_type == 'adjust':
+            after_stock = quantity  # adjust 的 quantity 是调整后的库存数
+            if unit_price == 0:
+                unit_price = product.cost_price
+        elif movement_type == 'loss':
+            if quantity > before_stock:
+                return jsonify({'error': '损耗量不能大于库存'}), 400
+            after_stock = before_stock - quantity
+            if unit_price == 0:
+                unit_price = product.cost_price
+
+        total_amount = quantity * unit_price if movement_type != 'adjust' else abs(after_stock - before_stock) * unit_price
+
+        # 更新产品库存
+        product.stock = after_stock
+
+        # 自动更新状态
+        if after_stock == 0 and product.status == 'active':
+            product.status = 'out_of_stock'
+        elif after_stock > 0 and product.status == 'out_of_stock':
+            product.status = 'active'
+
+        movement = StockMovement(
+            product=product,
+            movement_type=movement_type,
+            quantity=quantity,
+            before_stock=before_stock,
+            after_stock=after_stock,
+            unit_price=unit_price,
+            total_amount=total_amount,
+            reason=reason,
+            operator=operator,
+            reference_no=reference_no,
+            batch_no=data.get('batch_no', ''),
+        )
+        db.session.add(movement)
+        product.updated_at = datetime.utcnow()
+        db.session.commit()
+
+        return jsonify(movement.to_dict()), 201
+
+    def _apply_stock_movement(product, movement_type, quantity, unit_price=0, reason='',
+                              operator='', reference_no='', batch_no=''):
+        """应用库存变动（内部函数，不提交事务）"""
+        if quantity <= 0:
+            raise ValueError('数量必须大于0')
+
+        before_stock = product.stock
+        after_stock = before_stock
+
+        if movement_type == 'in':
+            after_stock = before_stock + quantity
+            if unit_price == 0:
+                unit_price = product.cost_price
+        elif movement_type == 'out':
+            if quantity > before_stock:
+                raise ValueError('库存不足')
+            after_stock = before_stock - quantity
+            if unit_price == 0:
+                unit_price = product.selling_price
+            product.shipped_quantity += quantity
+            product.shipped_amount += quantity * unit_price
+        elif movement_type == 'adjust':
+            after_stock = quantity
+            if unit_price == 0:
+                unit_price = product.cost_price
+        elif movement_type == 'loss':
+            if quantity > before_stock:
+                raise ValueError('损耗量不能大于库存')
+            after_stock = before_stock - quantity
+            if unit_price == 0:
+                unit_price = product.cost_price
+
+        total_amount = quantity * unit_price if movement_type != 'adjust' else abs(after_stock - before_stock) * unit_price
+
+        product.stock = after_stock
+
+        if after_stock == 0 and product.status == 'active':
+            product.status = 'out_of_stock'
+        elif after_stock > 0 and product.status == 'out_of_stock':
+            product.status = 'active'
+
+        movement = StockMovement(
+            product=product,
+            movement_type=movement_type,
+            quantity=quantity,
+            before_stock=before_stock,
+            after_stock=after_stock,
+            unit_price=unit_price,
+            total_amount=total_amount,
+            reason=reason,
+            operator=operator,
+            reference_no=reference_no,
+            batch_no=batch_no,
+        )
+        db.session.add(movement)
+        product.updated_at = datetime.utcnow()
+        return movement
+
+    @app.route('/api/products/batch-in', methods=['POST'])
+    def batch_stock_in():
+        """批量入库
+        请求体：{ items: [{sku, quantity, unit_price?, reason?}], reason, operator }
+        """
+        data = request.get_json()
+        items = data.get('items', [])
+        reason = data.get('reason', '批量入库')
+        operator = data.get('operator', '')
+
+        if not items or not isinstance(items, list):
+            return jsonify({'error': '请提供入库商品列表'}), 400
+
+        # 生成批量单号
+        today_str = datetime.utcnow().strftime('%Y%m%d')
+        prefix = f'BATCH-IN-{today_str}-'
+        # 查今天的最后一个批次号
+        last_batch = StockMovement.query.filter(
+            StockMovement.batch_no.like(f'{prefix}%')
+        ).order_by(StockMovement.id.desc()).first()
+
+        seq = 1
+        if last_batch and last_batch.batch_no:
+            try:
+                seq = int(last_batch.batch_no.split('-')[-1]) + 1
+            except (ValueError, IndexError):
+                seq = 1
+        batch_no = f'{prefix}{seq:03d}'
+
+        results = {
+            'batch_no': batch_no,
+            'success': [],
+            'failed': [],
+            'total_quantity': 0,
+            'total_amount': 0,
+        }
+
+        # 先校验所有产品是否存在
+        sku_map = {}
+        for item in items:
+            sku = item.get('sku', '').strip()
+            qty = int(item.get('quantity', 0) or 0)
+            if not sku:
+                results['failed'].append({
+                    'sku': sku,
+                    'quantity': qty,
+                    'error': '产品编号不能为空'
+                })
+                continue
+            if qty <= 0:
+                results['failed'].append({
+                    'sku': sku,
+                    'quantity': qty,
+                    'error': '数量必须大于0'
+                })
+                continue
+
+            product = Product.query.filter_by(sku=sku).first()
+            if not product:
+                results['failed'].append({
+                    'sku': sku,
+                    'quantity': qty,
+                    'error': '产品不存在'
+                })
+                continue
+
+            if sku in sku_map:
+                # 同 SKU 累加
+                sku_map[sku]['quantity'] += qty
+            else:
+                sku_map[sku] = {'product': product, 'quantity': qty}
+
+        # 执行入库
+        for sku, info in sku_map.items():
+            product = info['product']
+            qty = info['quantity']
+            unit_price = float(items[0].get('unit_price', 0) or 0) if items else 0
+
+            try:
+                movement = _apply_stock_movement(
+                    product=product,
+                    movement_type='in',
+                    quantity=qty,
+                    unit_price=unit_price if unit_price > 0 else product.cost_price,
+                    reason=reason,
+                    operator=operator,
+                    batch_no=batch_no,
+                )
+                results['success'].append({
+                    'sku': sku,
+                    'name': product.name,
+                    'quantity': qty,
+                    'before_stock': movement.before_stock,
+                    'after_stock': movement.after_stock,
+                    'unit_price': movement.unit_price,
+                    'total_amount': movement.total_amount,
+                })
+                results['total_quantity'] += qty
+                results['total_amount'] += movement.total_amount
+            except ValueError as e:
+                results['failed'].append({
+                    'sku': sku,
+                    'name': product.name,
+                    'quantity': qty,
+                    'error': str(e)
+                })
+
+        db.session.commit()
+
+        return jsonify(results), 200
+
+    @app.route('/api/products/sales-ranking', methods=['GET'])
+    def get_sales_ranking():
+        """产品销量排行（按出库/发货记录统计）
+        参数: period=week|month|year|all (默认 month)
+        """
+        from datetime import timedelta
+
+        period = request.args.get('period', 'month')
+        now = datetime.utcnow()
+
+        if period == 'week':
+            start_date = now - timedelta(days=7)
+        elif period == 'month':
+            start_date = now - timedelta(days=30)
+        elif period == 'quarter':
+            start_date = now - timedelta(days=90)
+        elif period == 'year':
+            start_date = now - timedelta(days=365)
+        else:  # all
+            start_date = datetime(2000, 1, 1)
+
+        # 查询所有出库记录，按产品分组统计
+        movements = StockMovement.query.filter(
+            StockMovement.movement_type == 'out',
+            StockMovement.created_at >= start_date
+        ).all()
+
+        # 按产品汇总
+        product_stats = {}
+        for m in movements:
+            pid = m.product_id
+            if pid not in product_stats:
+                product_stats[pid] = {
+                    'product_id': pid,
+                    'quantity': 0,
+                    'amount': 0,
+                }
+            product_stats[pid]['quantity'] += m.quantity
+            product_stats[pid]['amount'] += m.total_amount
+
+        # 补全产品信息
+        result = []
+        for pid, stats in product_stats.items():
+            product = Product.query.get(pid)
+            if product:
+                profit = stats['amount'] - stats['quantity'] * product.cost_price
+                result.append({
+                    'product_id': pid,
+                    'sku': product.sku,
+                    'name': product.name,
+                    'category': product.category,
+                    'quantity': stats['quantity'],
+                    'amount': stats['amount'],
+                    'unit_price': product.selling_price,
+                    'cost_price': product.cost_price,
+                    'profit': profit,
+                    'profit_margin': round(profit / stats['amount'] * 100, 1) if stats['amount'] > 0 else 0,
+                })
+
+        # 按销量排序
+        result.sort(key=lambda x: x['quantity'], reverse=True)
+
+        # 总体统计
+        total_qty = sum(r['quantity'] for r in result)
+        total_amount = sum(r['amount'] for r in result)
+        total_profit = sum(r['profit'] for r in result)
+
+        # 也包含零销量的产品（用于滞销分析，按当前库存排序）
+        all_products = Product.query.filter_by(status='active').all()
+        sold_ids = set(product_stats.keys())
+        zero_sales = []
+        for p in all_products:
+            if p.id not in sold_ids:
+                # 库存高但零销量的是重点滞销品
+                inventory_value = p.stock * p.cost_price
+                zero_sales.append({
+                    'product_id': p.id,
+                    'sku': p.sku,
+                    'name': p.name,
+                    'category': p.category,
+                    'quantity': 0,
+                    'amount': 0,
+                    'profit': 0,
+                    'profit_margin': 0,
+                    'stock': p.stock,
+                    'inventory_value': inventory_value,
+                    'is_zero_sale': True,
+                })
+        zero_sales.sort(key=lambda x: x['inventory_value'], reverse=True)
+
+        return jsonify({
+            'period': period,
+            'start_date': start_date.isoformat(),
+            'end_date': now.isoformat(),
+            'total_products': len(result),
+            'total_quantity': total_qty,
+            'total_amount': total_amount,
+            'total_profit': total_profit,
+            'top_sellers': result[:10],   # 畅销前10
+            'low_sellers': result[-10:][::-1] if len(result) > 10 else list(reversed(result)),  # 销量最低
+            'zero_sales': zero_sales[:10],  # 零销量滞销品（按库存价值排序）
+        })
+
+    @app.route('/api/product-status', methods=['GET'])
+    def get_product_statuses():
+        """获取产品状态定义"""
+        return jsonify(PRODUCT_STATUS)
+
+    @app.route('/api/stock-movement-types', methods=['GET'])
+    def get_stock_movement_types():
+        """获取库存变动类型"""
+        return jsonify(STOCK_MOVEMENT_TYPES)
+
+    # ========== API: 订单管理 ==========
+
+    @app.route('/api/order-status', methods=['GET'])
+    def get_order_statuses():
+        """获取订单状态定义"""
+        return jsonify(ORDER_STATUS)
+
+    @app.route('/api/orders', methods=['GET'])
+    def get_orders():
+        """获取订单列表，支持分页、筛选、搜索"""
+        page = request.args.get('page', 1, type=int)
+        per_page = request.args.get('per_page', 20, type=int)
+        status = request.args.get('status', '').strip()
+        search = request.args.get('search', '').strip()
+        customer_id = request.args.get('customer_id', type=int)
+        sort_by = request.args.get('sort_by', 'created_at')
+        sort_order = request.args.get('sort_order', 'desc')
+
+        query = Order.query
+
+        # 状态筛选
+        if status:
+            query = query.filter(Order.status == status)
+
+        # 客户筛选
+        if customer_id:
+            query = query.filter(Order.customer_id == customer_id)
+
+        # 搜索（订单号/客户名/手机号）
+        if search:
+            search_pattern = f'%{search}%'
+            query = query.outerjoin(Customer).filter(
+                db.or_(
+                    Order.order_no.like(search_pattern),
+                    Customer.name.like(search_pattern),
+                    Order.contact_phone.like(search_pattern),
+                )
+            )
+
+        # 排序
+        sort_map = {
+            'id': Order.id,
+            'order_no': Order.order_no,
+            'created_at': Order.created_at,
+            'order_date': Order.order_date,
+            'total_amount': Order.total_amount,
+            'status': Order.status,
+            'updated_at': Order.updated_at,
+        }
+        sort_col = sort_map.get(sort_by, Order.created_at)
+        if sort_order == 'asc':
+            query = query.order_by(sort_col.asc())
+        else:
+            query = query.order_by(sort_col.desc())
+
+        pagination = query.paginate(page=page, per_page=per_page, error_out=False)
+        orders = pagination.items
+
+        return jsonify({
+            'orders': [o.to_dict(include_items=False) for o in orders],
+            'total': pagination.total,
+            'page': pagination.page,
+            'per_page': pagination.per_page,
+            'pages': pagination.pages,
+        })
+
+    @app.route('/api/orders/<int:order_id>', methods=['GET'])
+    def get_order(order_id):
+        """获取订单详情（含产品明细、关联物流）"""
+        order = Order.query.get_or_404(order_id)
+        return jsonify(order.to_dict(include_items=True, include_customer=True, include_shipment=True))
+
+    @app.route('/api/orders', methods=['POST'])
+    def create_order():
+        """创建订单"""
+        data = request.get_json()
+        if not data:
+            return jsonify({'error': '请求数据不能为空'}), 400
+
+        customer_id = data.get('customer_id')
+        if not customer_id:
+            return jsonify({'error': '客户ID不能为空'}), 400
+
+        customer = Customer.query.get(customer_id)
+        if not customer:
+            return jsonify({'error': '客户不存在'}), 404
+
+        items_data = data.get('items', [])
+        if not items_data:
+            return jsonify({'error': '订单商品不能为空'}), 400
+
+        # 生成订单号：ORD + 年月日 + 4位序号
+        today_str = datetime.utcnow().strftime('%Y%m%d')
+        prefix = f'ORD{today_str}'
+        last_order = Order.query.filter(Order.order_no.like(f'{prefix}%')).order_by(Order.order_no.desc()).first()
+        if last_order:
+            try:
+                seq = int(last_order.order_no[-4:]) + 1
+            except (ValueError, IndexError):
+                seq = 1
+        else:
+            seq = 1
+        order_no = f'{prefix}{seq:04d}'
+
+        # 创建订单
+        order = Order(
+            order_no=order_no,
+            customer_id=customer_id,
+            contact_name=data.get('contact_name') or customer.name,
+            contact_phone=data.get('contact_phone') or customer.phone,
+            shipping_address=data.get('shipping_address') or customer.address,
+            discount=float(data.get('discount', 0) or 0),
+            shipping_fee=float(data.get('shipping_fee', 0) or 0),
+            notes=data.get('notes', ''),
+            status='pending',
+            order_date=datetime.utcnow(),
+        )
+        db.session.add(order)
+        db.session.flush()  # 获取订单ID
+
+        # 添加订单项并计算金额
+        subtotal = 0
+        for item_data in items_data:
+            product_id = item_data.get('product_id')
+            quantity = int(item_data.get('quantity', 1))
+            if not product_id or quantity <= 0:
+                continue
+
+            product = Product.query.get(product_id)
+            if not product:
+                db.session.rollback()
+                return jsonify({'error': f'产品ID {product_id} 不存在'}), 400
+
+            # 使用传入的单价或产品售价
+            unit_price = float(item_data.get('unit_price', product.selling_price) or product.selling_price)
+            item_subtotal = round(unit_price * quantity, 2)
+            subtotal = round(subtotal + item_subtotal, 2)
+
+            order_item = OrderItem(
+                order_id=order.id,
+                product_id=product_id,
+                product_name=product.name,
+                product_sku=product.sku,
+                product_spec=product.spec,
+                quantity=quantity,
+                unit_price=unit_price,
+                subtotal=item_subtotal,
+            )
+            db.session.add(order_item)
+
+        # 计算总金额
+        order.subtotal = subtotal
+        order.total_amount = round(subtotal - order.discount + order.shipping_fee, 2)
+
+        db.session.commit()
+        return jsonify(order.to_dict(include_items=True)), 201
+
+    @app.route('/api/cashier/checkout', methods=['POST'])
+    def cashier_checkout():
+        """收银台快速收款：创建订单 + 直接完成 + 扣减库存"""
+        data = request.get_json()
+        if not data:
+            return jsonify({'error': '请求数据不能为空'}), 400
+
+        items_data = data.get('items', [])
+        if not items_data:
+            return jsonify({'error': '商品不能为空'}), 400
+
+        # 客户ID可选（散客时用默认客户或新建散客）
+        customer_id = data.get('customer_id')
+        customer = None
+        if customer_id:
+            customer = Customer.query.get(customer_id)
+            if not customer:
+                return jsonify({'error': '客户不存在'}), 404
+        else:
+            # 散客模式：查找或创建"散客"客户
+            customer = Customer.query.filter_by(name='散客').first()
+            if not customer:
+                customer = Customer(
+                    name='散客',
+                    phone='',
+                    status='active',
+                    sales_stage='customer',
+                )
+                db.session.add(customer)
+                db.session.flush()
+
+        # 生成订单号
+        today_str = datetime.utcnow().strftime('%Y%m%d')
+        prefix = f'ORD{today_str}'
+        last_order = Order.query.filter(Order.order_no.like(f'{prefix}%')).order_by(Order.order_no.desc()).first()
+        seq = int(last_order.order_no[-4:]) + 1 if last_order else 1
+        order_no = f'{prefix}{seq:04d}'
+
+        # 折扣处理（百分比）
+        discount_percent = float(data.get('discount_percent', 0) or 0)
+
+        # 创建订单（直接完成状态）
+        order = Order(
+            order_no=order_no,
+            customer_id=customer.id,
+            contact_name=customer.name,
+            contact_phone=customer.phone or '',
+            shipping_address='',
+            discount=0,  # 用百分比方式计算
+            shipping_fee=0,
+            notes=data.get('notes', ''),
+            status='completed',
+            order_date=datetime.utcnow(),
+            confirmed_at=datetime.utcnow(),
+            completed_at=datetime.utcnow(),
+        )
+        db.session.add(order)
+        db.session.flush()
+
+        # 添加订单项 + 扣减库存 + 记录库存变动
+        subtotal = 0
+        for item_data in items_data:
+            product_id = item_data.get('product_id')
+            quantity = int(item_data.get('quantity', 1))
+            if not product_id or quantity <= 0:
+                continue
+
+            product = Product.query.get(product_id)
+            if not product:
+                db.session.rollback()
+                return jsonify({'error': f'产品ID {product_id} 不存在'}), 400
+
+            if product.stock < quantity:
+                db.session.rollback()
+                return jsonify({'error': f'产品"{product.name}"库存不足（当前库存：{product.stock}）'}), 400
+
+            unit_price = float(item_data.get('unit_price', product.selling_price) or product.selling_price)
+            item_subtotal = round(unit_price * quantity, 2)
+            subtotal = round(subtotal + item_subtotal, 2)
+
+            order_item = OrderItem(
+                order_id=order.id,
+                product_id=product_id,
+                product_name=product.name,
+                product_sku=product.sku,
+                product_spec=product.spec,
+                quantity=quantity,
+                unit_price=unit_price,
+                subtotal=item_subtotal,
+            )
+            db.session.add(order_item)
+
+            # 扣减库存
+            product.stock -= quantity
+
+            # 记录库存变动
+            movement = StockMovement(
+                product_id=product_id,
+                movement_type='out',
+                quantity=quantity,
+                before_stock=product.stock + quantity,
+                after_stock=product.stock,
+                unit_price=unit_price,
+                total_amount=item_subtotal,
+                reason=f'收银台销售 - 订单 {order_no}',
+                operator='收银台',
+                reference_no=order_no,
+            )
+            db.session.add(movement)
+
+        # 计算折扣金额和总金额
+        discount_amount = round(subtotal * discount_percent / 100, 2)
+        total_amount = round(subtotal - discount_amount, 2)
+
+        order.subtotal = subtotal
+        order.discount = discount_amount
+        order.total_amount = total_amount
+
+        db.session.commit()
+
+        return jsonify({
+            'order_no': order_no,
+            'order_id': order.id,
+            'total_amount': total_amount,
+            'subtotal': subtotal,
+            'discount_amount': discount_amount,
+            'pay_method': data.get('pay_method', 'cash'),
+            'cash_received': float(data.get('cash_received', 0) or 0),
+            'change': round(float(data.get('cash_received', 0) or 0) - total_amount, 2),
+        }), 201
+
+    # ========== 合同管理 API ==========
+
+    @app.route('/api/contracts', methods=['GET'])
+    def list_contracts():
+        """合同列表（分页+筛选）"""
+        page = request.args.get('page', 1, type=int)
+        per_page = request.args.get('per_page', 20, type=int)
+        keyword = request.args.get('keyword', '').strip()
+        status = request.args.get('status', '').strip()
+        customer_id = request.args.get('customer_id', type=int)
+
+        query = Contract.query
+
+        if keyword:
+            query = query.filter(
+                db.or_(
+                    Contract.contract_no.contains(keyword),
+                    Contract.title.contains(keyword),
+                )
+            )
+        if status:
+            query = query.filter(Contract.status == status)
+        if customer_id:
+            query = query.filter(Contract.customer_id == customer_id)
+
+        query = query.order_by(Contract.created_at.desc())
+        pagination = query.paginate(page=page, per_page=per_page, error_out=False)
+
+        return jsonify({
+            'contracts': [c.to_dict(include_items=False, include_customer=True) for c in pagination.items],
+            'total': pagination.total,
+            'page': page,
+            'per_page': per_page,
+            'pages': pagination.pages,
+        })
+
+    @app.route('/api/contracts/<int:contract_id>', methods=['GET'])
+    def get_contract(contract_id):
+        """合同详情"""
+        contract = Contract.query.get_or_404(contract_id)
+        return jsonify(contract.to_dict(include_items=True, include_customer=True, include_orders=True))
+
+    @app.route('/api/contracts', methods=['POST'])
+    def create_contract():
+        """创建合同"""
+        data = request.get_json()
+        if not data:
+            return jsonify({'error': '请求数据不能为空'}), 400
+
+        customer_id = data.get('customer_id')
+        if not customer_id:
+            return jsonify({'error': '请选择客户'}), 400
+
+        customer = Customer.query.get(customer_id)
+        if not customer:
+            return jsonify({'error': '客户不存在'}), 404
+
+        title = data.get('title', '').strip()
+        if not title:
+            return jsonify({'error': '合同标题不能为空'}), 400
+
+        # 生成合同编号：HT + 年月日 + 4位序号
+        today_str = datetime.utcnow().strftime('%Y%m%d')
+        prefix = f'HT{today_str}'
+        last = Contract.query.filter(Contract.contract_no.like(f'{prefix}%')).order_by(Contract.contract_no.desc()).first()
+        seq = int(last.contract_no[-4:]) + 1 if last else 1
+        contract_no = f'{prefix}{seq:04d}'
+
+        # 默认期限：一年
+        from dateutil.relativedelta import relativedelta
+        start_str = data.get('start_date')
+        if start_str:
+            start_date = datetime.strptime(start_str, '%Y-%m-%d').date()
+        else:
+            start_date = datetime.utcnow().date()
+
+        end_str = data.get('end_date')
+        if end_str:
+            end_date = datetime.strptime(end_str, '%Y-%m-%d').date()
+        else:
+            end_date = start_date + relativedelta(years=1)
+
+        # 商品明细
+        items = data.get('items', [])
+        total_amount = round(sum(float(i.get('subtotal', 0) or 0) for i in items), 2)
+
+        contract = Contract(
+            contract_no=contract_no,
+            title=title,
+            customer_id=customer_id,
+            total_amount=total_amount,
+            start_date=start_date,
+            end_date=end_date,
+            status=data.get('status', 'draft'),
+            party_b_name=data.get('party_b_name', ''),
+            party_b_contact=data.get('party_b_contact', ''),
+            party_b_phone=data.get('party_b_phone', ''),
+            party_b_address=data.get('party_b_address', ''),
+            party_a_signatory=data.get('party_a_signatory', ''),
+            party_b_signatory=data.get('party_b_signatory', ''),
+            notes=data.get('notes', ''),
+        )
+        contract.items = items
+
+        # 签署日期
+        signed_str = data.get('signed_date')
+        if signed_str:
+            contract.signed_date = datetime.strptime(signed_str, '%Y-%m-%d').date()
+
+        db.session.add(contract)
+        db.session.commit()
+
+        return jsonify(contract.to_dict(include_items=True, include_customer=True)), 201
+
+    @app.route('/api/contracts/<int:contract_id>', methods=['PUT'])
+    def update_contract(contract_id):
+        """更新合同"""
+        contract = Contract.query.get_or_404(contract_id)
+        data = request.get_json()
+        if not data:
+            return jsonify({'error': '请求数据不能为空'}), 400
+
+        if 'title' in data:
+            contract.title = data['title']
+        if 'customer_id' in data:
+            contract.customer_id = data['customer_id']
+        if 'status' in data:
+            contract.status = data['status']
+        if 'start_date' in data and data['start_date']:
+            contract.start_date = datetime.strptime(data['start_date'], '%Y-%m-%d').date()
+        if 'end_date' in data and data['end_date']:
+            contract.end_date = datetime.strptime(data['end_date'], '%Y-%m-%d').date()
+        if 'signed_date' in data and data['signed_date']:
+            contract.signed_date = datetime.strptime(data['signed_date'], '%Y-%m-%d').date()
+
+        for field in ['party_b_name', 'party_b_contact', 'party_b_phone',
+                      'party_b_address', 'party_a_signatory', 'party_b_signatory', 'notes']:
+            if field in data:
+                setattr(contract, field, data[field])
+
+        # 更新商品明细
+        if 'items' in data:
+            items = data['items']
+            contract.items = items
+            contract.total_amount = round(sum(float(i.get('subtotal', 0) or 0) for i in items), 2)
+
+        db.session.commit()
+        return jsonify(contract.to_dict(include_items=True, include_customer=True))
+
+    @app.route('/api/contracts/<int:contract_id>', methods=['DELETE'])
+    def delete_contract(contract_id):
+        """删除合同"""
+        contract = Contract.query.get_or_404(contract_id)
+        # 解除订单关联
+        for order in contract.orders:
+            order.contract_id = None
+        db.session.delete(contract)
+        db.session.commit()
+        return jsonify({'message': '删除成功'})
+
+    @app.route('/api/contracts/<int:contract_id>/export', methods=['GET'])
+    def export_contract(contract_id):
+        """导出Word合同"""
+        contract = Contract.query.get_or_404(contract_id)
+        customer = contract.customer
+
+        from docx import Document
+        from docx.shared import Pt, Cm, RGBColor
+        from docx.enum.text import WD_ALIGN_PARAGRAPH
+        from docx.oxml.ns import qn
+
+        doc = Document()
+
+        # 设置默认中文字体
+        doc.styles['Normal'].font.name = '宋体'
+        doc.styles['Normal']._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+        doc.styles['Normal'].font.size = Pt(12)
+
+        # 标题
+        title = doc.add_heading(contract.title or '购销合同', level=0)
+        title.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        for run in title.runs:
+            run.font.name = '黑体'
+            run._element.rPr.rFonts.set(qn('w:eastAsia'), '黑体')
+            run.font.size = Pt(22)
+            run.font.color.rgb = RGBColor(0, 0, 0)
+
+        # 合同编号
+        no_p = doc.add_paragraph()
+        no_p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        no_run = no_p.add_run(f'合同编号：{contract.contract_no}')
+        no_run.font.size = Pt(11)
+
+        doc.add_paragraph()  # 空行
+
+        # 甲方乙方
+        p1 = doc.add_paragraph()
+        p1.add_run('甲方（买方）：').bold = True
+        p1.add_run(customer.name)
+
+        p2 = doc.add_paragraph()
+        p2.add_run('联系电话：').bold = True
+        p2.add_run(customer.phone or '')
+
+        p3 = doc.add_paragraph()
+        p3.add_run('地址：').bold = True
+        p3.add_run(customer.address or '')
+
+        doc.add_paragraph()
+
+        p4 = doc.add_paragraph()
+        p4.add_run('乙方（卖方）：').bold = True
+        p4.add_run(contract.party_b_name or '本公司')
+
+        p5 = doc.add_paragraph()
+        p5.add_run('联系电话：').bold = True
+        p5.add_run(contract.party_b_phone or '')
+
+        p6 = doc.add_paragraph()
+        p6.add_run('地址：').bold = True
+        p6.add_run(contract.party_b_address or '')
+
+        doc.add_paragraph()
+
+        # 正文
+        doc.add_paragraph('    根据《中华人民共和国民法典》及相关法律法规的规定，甲乙双方本着平等互利、诚实信用的原则，经友好协商，就甲方向乙方购买产品事宜，达成如下协议：')
+
+        doc.add_heading('第一条 合同期限', level=1)
+        start_str = contract.start_date.strftime('%Y年%m月%d日') if contract.start_date else ''
+        end_str = contract.end_date.strftime('%Y年%m月%d日') if contract.end_date else ''
+        doc.add_paragraph(f'    本合同有效期自 {start_str} 起至 {end_str} 止，共计一年。合同期满前30日，如双方均未提出书面终止意见，本合同自动延续一年。')
+
+        doc.add_heading('第二条 产品信息及价格', level=1)
+        doc.add_paragraph('    甲方向乙方购买以下产品：')
+
+        # 产品表格
+        items = contract.items
+        if items:
+            table = doc.add_table(rows=1, cols=5)
+            table.style = 'Table Grid'
+            hdr = table.rows[0].cells
+            hdr[0].text = '序号'
+            hdr[1].text = '产品名称'
+            hdr[2].text = '规格型号'
+            hdr[3].text = '数量'
+            hdr[4].text = '单价（元）'
+            for i, item in enumerate(items, 1):
+                row = table.add_row().cells
+                row[0].text = str(i)
+                row[1].text = item.get('name', '')
+                row[2].text = item.get('spec', '') or ''
+                row[3].text = str(item.get('quantity', 0))
+                row[4].text = f"{float(item.get('price', 0)):.2f}"
+
+            # 金额总计行
+            total_row = table.add_row().cells
+            total_row[0].merge(total_row[3])
+            total_row[0].text = '合计金额（大写）'
+            total_row[4].text = f"{contract.total_amount:.2f}"
+
+        doc.add_paragraph()
+        doc.add_paragraph(f'    合同总金额：人民币 {contract.total_amount:.2f} 元（大写：{num_to_chinese(contract.total_amount)} 元整）')
+
+        doc.add_heading('第三条 付款方式', level=1)
+        doc.add_paragraph('    甲方应在合同签订后按约定方式向乙方支付货款。')
+
+        doc.add_heading('第四条 交货方式', level=1)
+        doc.add_paragraph('    乙方在收到甲方订单后，按双方约定的时间和方式交付产品。')
+
+        doc.add_heading('第五条 双方权利与义务', level=1)
+        doc.add_paragraph('（一）甲方权利与义务')
+        doc.add_paragraph('    1. 甲方有权要求乙方按合同约定交付产品；')
+        doc.add_paragraph('    2. 甲方应按合同约定支付货款；')
+        doc.add_paragraph('    3. 甲方应及时验收乙方交付的产品。')
+        doc.add_paragraph('（二）乙方权利与义务')
+        doc.add_paragraph('    1. 乙方有权要求甲方按合同约定支付货款；')
+        doc.add_paragraph('    2. 乙方应保证所供产品质量符合约定标准；')
+        doc.add_paragraph('    3. 乙方应按约定时间交付产品。')
+
+        doc.add_heading('第六条 违约责任', level=1)
+        doc.add_paragraph('    任何一方违反本合同约定，应承担相应的违约责任，并赔偿对方因此遭受的损失。')
+
+        doc.add_heading('第七条 争议解决', level=1)
+        doc.add_paragraph('    因本合同引起的或与本合同有关的任何争议，双方应友好协商解决；协商不成的，任何一方均可向乙方所在地人民法院提起诉讼。')
+
+        doc.add_heading('第八条 其他', level=1)
+        doc.add_paragraph('    1. 本合同自双方签字盖章之日起生效。')
+        doc.add_paragraph('    2. 本合同一式两份，甲乙双方各执一份，具有同等法律效力。')
+        doc.add_paragraph('    3. 本合同未尽事宜，由双方另行签订补充协议。')
+
+        if contract.notes:
+            doc.add_heading('补充条款', level=1)
+            doc.add_paragraph(f'    {contract.notes}')
+
+        doc.add_paragraph()
+        doc.add_paragraph()
+
+        # 签署栏
+        sign_table = doc.add_table(rows=6, cols=2)
+        sign_table.style = 'Table Grid'
+
+        # 表头
+        sign_table.rows[0].cells[0].text = '甲方（盖章）'
+        sign_table.rows[0].cells[1].text = '乙方（盖章）'
+
+        sign_table.rows[1].cells[0].text = '单位名称：'
+        sign_table.rows[1].cells[1].text = f'单位名称：{contract.party_b_name or ""}'
+
+        sign_table.rows[2].cells[0].text = f'法定代表人/负责人：{contract.party_a_signatory or ""}'
+        sign_table.rows[2].cells[1].text = f'法定代表人/负责人：{contract.party_b_signatory or ""}'
+
+        sign_table.rows[3].cells[0].text = f'联系电话：{customer.phone or ""}'
+        sign_table.rows[3].cells[1].text = f'联系电话：{contract.party_b_phone or ""}'
+
+        sign_table.rows[4].cells[0].text = ''
+        sign_table.rows[4].cells[1].text = ''
+
+        signed_str = contract.signed_date.strftime('%Y年%m月%d日') if contract.signed_date else ''
+        sign_table.rows[5].cells[0].text = f'签订日期：{signed_str}'
+        sign_table.rows[5].cells[1].text = f'签订日期：{signed_str}'
+
+        # 保存到临时文件并返回
+        import io
+        from flask import send_file
+        buffer = io.BytesIO()
+        doc.save(buffer)
+        buffer.seek(0)
+
+        filename = f'{contract.contract_no}_{contract.title}.docx'
+        return send_file(
+            buffer,
+            mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            as_attachment=True,
+            download_name=filename,
+        )
+
+    @app.route('/api/orders/<int:order_id>', methods=['PUT'])
+    def update_order(order_id):
+        """更新订单"""
+        order = Order.query.get_or_404(order_id)
+        data = request.get_json()
+        if not data:
+            return jsonify({'error': '请求数据不能为空'}), 400
+
+        # 已发货/已完成/已取消的订单不能修改产品明细
+        can_edit_items = order.status in ('pending', 'confirmed')
+
+        # 更新基本信息
+        if 'contact_name' in data:
+            order.contact_name = data['contact_name']
+        if 'contact_phone' in data:
+            order.contact_phone = data['contact_phone']
+        if 'shipping_address' in data:
+            order.shipping_address = data['shipping_address']
+        if 'discount' in data:
+            order.discount = float(data['discount'] or 0)
+        if 'shipping_fee' in data:
+            order.shipping_fee = float(data['shipping_fee'] or 0)
+        if 'notes' in data:
+            order.notes = data['notes']
+
+        # 更新产品明细（仅待确认/已确认状态可修改）
+        if 'items' in data and can_edit_items:
+            items_data = data['items']
+            # 删除原有明细
+            for item in order.items:
+                db.session.delete(item)
+            db.session.flush()
+
+            # 添加新明细
+            subtotal = 0
+            for item_data in items_data:
+                product_id = item_data.get('product_id')
+                quantity = int(item_data.get('quantity', 1))
+                if not product_id or quantity <= 0:
+                    continue
+
+                product = Product.query.get(product_id)
+                if not product:
+                    db.session.rollback()
+                    return jsonify({'error': f'产品ID {product_id} 不存在'}), 400
+
+                unit_price = float(item_data.get('unit_price', product.selling_price) or product.selling_price)
+                item_subtotal = round(unit_price * quantity, 2)
+                subtotal = round(subtotal + item_subtotal, 2)
+
+                order_item = OrderItem(
+                    order_id=order.id,
+                    product_id=product_id,
+                    product_name=product.name,
+                    product_sku=product.sku,
+                    product_spec=product.spec,
+                    quantity=quantity,
+                    unit_price=unit_price,
+                    subtotal=item_subtotal,
+                )
+                db.session.add(order_item)
+
+            order.subtotal = subtotal
+            order.total_amount = round(subtotal - order.discount + order.shipping_fee, 2)
+        elif 'items' in data and not can_edit_items:
+            # 不修改明细，但需要重新计算金额（如果折扣或运费变了）
+            order.total_amount = round(order.subtotal - order.discount + order.shipping_fee, 2)
+        else:
+            # 没有修改明细，重新计算总金额
+            order.total_amount = round(order.subtotal - order.discount + order.shipping_fee, 2)
+
+        order.updated_at = datetime.utcnow()
+        db.session.commit()
+        return jsonify(order.to_dict(include_items=True))
+
+    @app.route('/api/orders/<int:order_id>', methods=['DELETE'])
+    def delete_order(order_id):
+        """删除订单（只有待确认状态可以删除）"""
+        order = Order.query.get_or_404(order_id)
+
+        if order.status != 'pending':
+            return jsonify({'error': '只有待确认状态的订单可以删除'}), 400
+
+        db.session.delete(order)
+        db.session.commit()
+        return jsonify({'message': '删除成功'})
+
+    @app.route('/api/orders/<int:order_id>/advance', methods=['POST'])
+    def advance_order(order_id):
+        """推进订单状态：pending → confirmed → shipped → completed"""
+        order = Order.query.get_or_404(order_id)
+        data = request.get_json(silent=True) or {}
+
+        # 状态流转映射
+        next_status_map = {
+            'pending': 'confirmed',
+            'confirmed': 'shipped',
+            'shipped': 'completed',
+        }
+
+        if order.status not in next_status_map:
+            return jsonify({'error': '当前状态无法推进'}), 400
+
+        next_status = next_status_map[order.status]
+        now = datetime.utcnow()
+
+        if next_status == 'confirmed':
+            order.status = 'confirmed'
+            order.confirmed_at = now
+
+        elif next_status == 'shipped':
+            # 发货时：生成物流运单 + 扣减库存 + 更新产品出货统计
+            order.status = 'shipped'
+            order.shipped_at = now
+
+            # 自动生成物流单号
+            tracking_number = data.get('tracking_number', '')
+            if not tracking_number:
+                tracking_prefix = f'WL{now.strftime("%Y%m%d")}'
+                last_shipment = Shipment.query.filter(
+                    Shipment.tracking_number.like(f'{tracking_prefix}%')
+                ).order_by(Shipment.id.desc()).first()
+                if last_shipment:
+                    try:
+                        seq = int(last_shipment.tracking_number[-4:]) + 1
+                    except (ValueError, IndexError):
+                        seq = 1
+                else:
+                    seq = 1
+                tracking_number = f'{tracking_prefix}{seq:04d}'
+
+            carrier = data.get('carrier', '系统发货')
+            shipping_cost = float(data.get('shipping_fee', order.shipping_fee) or order.shipping_fee)
+
+            # 构建物流内容（产品列表）
+            content_parts = []
+            for item in order.items:
+                content_parts.append(f'{item.product_name} x{item.quantity}')
+            content = '；'.join(content_parts)
+
+            # 创建物流运单
+            shipment = Shipment(
+                customer_id=order.customer_id,
+                order_id=order.id,
+                tracking_number=tracking_number,
+                carrier=carrier,
+                content=content,
+                status='shipped',
+                cost=shipping_cost,
+                currency='CNY',
+                shipped_at=now,
+                estimated_arrival=now + timedelta(days=3),
+                notes='订单发货自动生成',
+            )
+            db.session.add(shipment)
+            db.session.flush()
+
+            # 添加揽收物流轨迹
+            pickup_event = TrackingEvent(
+                shipment_id=shipment.id,
+                location='发货仓库',
+                description='订单已发货，正在准备配送',
+                event_type='pickup',
+                event_time=now,
+            )
+            db.session.add(pickup_event)
+
+            # 扣减库存 + 生成库存变动记录 + 更新产品出货统计
+            for item in order.items:
+                product = item.product
+                if product:
+                    before_stock = product.stock
+                    after_stock = max(0, before_stock - item.quantity)
+                    product.stock = after_stock
+                    product.shipped_quantity += item.quantity
+                    product.shipped_amount = round(product.shipped_amount + item.subtotal, 2)
+
+                    # 库存变动记录
+                    movement = StockMovement(
+                        product_id=product.id,
+                        movement_type='out',
+                        quantity=item.quantity,
+                        before_stock=before_stock,
+                        after_stock=after_stock,
+                        unit_price=item.unit_price,
+                        total_amount=item.subtotal,
+                        reason=f'订单发货-{order.order_no}',
+                        reference_no=order.order_no,
+                        operator='系统',
+                    )
+                    db.session.add(movement)
+
+        elif next_status == 'completed':
+            order.status = 'completed'
+            order.completed_at = now
+
+        order.updated_at = now
+        db.session.commit()
+        return jsonify(order.to_dict(include_items=True, include_shipment=True))
+
+    @app.route('/api/orders/<int:order_id>/cancel', methods=['POST'])
+    def cancel_order(order_id):
+        """取消订单（只有待确认/已确认的可以取消）"""
+        order = Order.query.get_or_404(order_id)
+
+        if order.status not in ('pending', 'confirmed'):
+            return jsonify({'error': '只有待确认或已确认的订单可以取消'}), 400
+
+        order.status = 'cancelled'
+        order.cancelled_at = datetime.utcnow()
+        order.updated_at = datetime.utcnow()
+
+        db.session.commit()
+        return jsonify(order.to_dict(include_items=False))
+
+    @app.route('/api/orders/stats', methods=['GET'])
+    def get_order_stats():
+        """订单统计：各状态订单数量、总金额、今日订单数等"""
+        today = datetime.utcnow().date()
+
+        # 各状态订单数
+        status_counts = {}
+        for s in ORDER_STATUS:
+            count = Order.query.filter(Order.status == s['key']).count()
+            status_counts[s['key']] = count
+
+        # 总金额
+        total_amount = db.session.query(db.func.sum(Order.total_amount)).filter(
+            Order.status != 'cancelled'
+        ).scalar() or 0
+
+        # 今日订单数
+        today_orders = Order.query.filter(
+            db.func.date(Order.order_date) == today
+        ).count()
+
+        # 本月订单数和金额
+        month_start = today.replace(day=1)
+        month_orders = Order.query.filter(
+            db.func.date(Order.order_date) >= month_start
+        ).count()
+        month_amount = db.session.query(db.func.sum(Order.total_amount)).filter(
+            db.func.date(Order.order_date) >= month_start,
+            Order.status != 'cancelled'
+        ).scalar() or 0
+
+        # 待处理订单数（待确认+已确认）
+        pending_count = status_counts.get('pending', 0) + status_counts.get('confirmed', 0)
+
+        return jsonify({
+            'total_orders': Order.query.count(),
+            'status_counts': status_counts,
+            'total_amount': round(total_amount, 2),
+            'today_orders': today_orders,
+            'month_orders': month_orders,
+            'month_amount': round(month_amount, 2),
+            'pending_count': pending_count,
+        })
+
+    # ========== API: 组织架构（上下级） ==========
+
+    @app.route('/api/customers/<int:customer_id>/manager', methods=['PUT'])
+    def set_customer_manager(customer_id):
+        """设置客户的上级"""
+        customer = Customer.query.get_or_404(customer_id)
+        data = request.get_json()
+        manager_id = data.get('manager_id')
+
+        if manager_id is not None and manager_id != 0:
+            manager = Customer.query.get(manager_id)
+            if not manager:
+                return jsonify({'error': '上级不存在'}), 404
+            if manager.id == customer.id:
+                return jsonify({'error': '不能将自己设为上级'}), 400
+            # 必须同公司
+            if manager.company and customer.company and manager.company != customer.company:
+                return jsonify({'error': '上级必须在同一公司'}), 400
+            customer.manager_id = manager_id
+        else:
+            customer.manager_id = None  # 清除上级
+
+        customer.updated_at = datetime.utcnow()
+        db.session.commit()
+        return jsonify(customer.to_dict(include_org=True))
+
+    @app.route('/api/customers/<int:customer_id>/org-tree', methods=['GET'])
+    def get_customer_org_tree(customer_id):
+        """获取同公司的组织架构树"""
+        customer = Customer.query.get_or_404(customer_id)
+        if not customer.company:
+            return jsonify({'company': None, 'employees': [], 'top_managers': []})
+
+        # 获取同公司所有员工
+        employees = Customer.query.filter_by(company=customer.company).all()
+
+        # 构建员工字典
+        emp_dict = {e.id: e.to_dict(include_org=True) for e in employees}
+
+        # 找顶层（没有上级的）
+        top_managers = [
+            emp_dict[e.id] for e in employees
+            if e.manager_id is None or e.manager_id not in emp_dict
+        ]
+
+        # 按部门分组
+        departments = {}
+        for e in employees:
+            dept = e.department or '未分配部门'
+            if dept not in departments:
+                departments[dept] = []
+            departments[dept].append(emp_dict[e.id])
+
+        return jsonify({
+            'company': customer.company,
+            'total_employees': len(employees),
+            'top_managers': top_managers,
+            'departments': departments,
+            'employees': list(emp_dict.values()),
+        })
+
+    # ========== API: 职业生涯 ==========
+
+    @app.route('/api/customers/<int:customer_id>/careers', methods=['GET'])
+    def get_customer_careers(customer_id):
+        """获取客户的职业生涯"""
+        customer = Customer.query.get_or_404(customer_id)
+        careers = customer.careers.all()
+        return jsonify([c.to_dict() for c in careers])
+
+    @app.route('/api/customers/<int:customer_id>/careers', methods=['POST'])
+    def create_career(customer_id):
+        """创建职业生涯记录"""
+        customer = Customer.query.get_or_404(customer_id)
+        data = request.get_json()
+
+        from datetime import date as date_type
+
+        def parse_date(d):
+            if not d:
+                return None
+            if isinstance(d, date_type):
+                return d
+            try:
+                return datetime.strptime(d[:10], '%Y-%m-%d').date()
+            except (ValueError, TypeError):
+                return None
+
+        is_current = data.get('is_current', False)
+        start_date = parse_date(data.get('start_date'))
+        end_date = None if is_current else parse_date(data.get('end_date'))
+
+        if not start_date:
+            return jsonify({'error': '开始时间必填'}), 400
+
+        career = Career(
+            customer_id=customer.id,
+            company=data.get('company', '').strip(),
+            title=data.get('title', '').strip(),
+            department=data.get('department', ''),
+            start_date=start_date,
+            end_date=end_date,
+            is_current=is_current,
+            location=data.get('location', ''),
+            salary=float(data.get('salary', 0) or 0),
+            description=data.get('description', ''),
+            achievements=data.get('achievements', ''),
+            reason_for_leaving=data.get('reason_for_leaving', ''),
+            manager_name=data.get('manager_name', ''),
+            manager_contact=data.get('manager_contact', ''),
+            colleague_names=data.get('colleague_names', ''),
+        )
+
+        db.session.add(career)
+
+        # 如果设为当前工作，更新客户的公司和职位
+        if is_current:
+            # 取消其他当前在职的记录
+            Career.query.filter_by(customer_id=customer.id, is_current=True).filter(
+                Career.id != career.id
+            ).update({'is_current': False})
+            customer.company = career.company
+            customer.title = career.title
+            if career.department:
+                customer.department = career.department
+
+        customer.updated_at = datetime.utcnow()
+        db.session.commit()
+        return jsonify(career.to_dict()), 201
+
+    @app.route('/api/careers/<int:career_id>', methods=['PUT'])
+    def update_career(career_id):
+        """更新职业生涯记录"""
+        career = Career.query.get_or_404(career_id)
+        data = request.get_json()
+
+        from datetime import date as date_type
+
+        def parse_date(d):
+            if not d:
+                return None
+            if isinstance(d, date_type):
+                return d
+            try:
+                return datetime.strptime(d[:10], '%Y-%m-%d').date()
+            except (ValueError, TypeError):
+                return None
+
+        for field in ['company', 'title', 'department', 'location',
+                      'description', 'achievements', 'reason_for_leaving',
+                      'manager_name', 'manager_contact', 'colleague_names']:
+            if field in data:
+                setattr(career, field, data[field])
+
+        if 'salary' in data:
+            career.salary = float(data['salary'] or 0)
+
+        if 'start_date' in data:
+            d = parse_date(data['start_date'])
+            if d:
+                career.start_date = d
+
+        if 'is_current' in data:
+            career.is_current = data['is_current']
+
+        if career.is_current:
+            career.end_date = None
+            # 取消其他当前在职的记录
+            Career.query.filter_by(customer_id=career.customer_id, is_current=True).filter(
+                Career.id != career.id
+            ).update({'is_current': False})
+        elif 'end_date' in data:
+            career.end_date = parse_date(data['end_date'])
+
+        career.updated_at = datetime.utcnow()
+        db.session.commit()
+        return jsonify(career.to_dict())
+
+    @app.route('/api/careers/<int:career_id>', methods=['DELETE'])
+    def delete_career(career_id):
+        """删除职业生涯记录"""
+        career = Career.query.get_or_404(career_id)
+        db.session.delete(career)
+        db.session.commit()
+        return jsonify({'message': '已删除'})
+
+    # ========== API: 互动记录 ==========
+
+    @app.route('/api/customers/<int:customer_id>/interactions', methods=['GET'])
+    def get_interactions(customer_id):
+        """获取客户的互动记录"""
+        customer = Customer.query.get_or_404(customer_id)
+        interactions = customer.interactions.order_by(Interaction.interaction_date.desc()).all()
+        return jsonify([i.to_dict() for i in interactions])
+
+    @app.route('/api/customers/<int:customer_id>/interactions', methods=['POST'])
+    def create_interaction(customer_id):
+        """创建互动记录"""
+        customer = Customer.query.get_or_404(customer_id)
+        data = request.get_json()
+
+        interaction = Interaction(
+            customer_id=customer_id,
+            type=data.get('type', 'note'),
+            title=data.get('title', ''),
+            content=data.get('content', ''),
+        )
+        if data.get('interaction_date'):
+            try:
+                interaction.interaction_date = datetime.fromisoformat(data['interaction_date'])
+            except:
+                pass
+
+        db.session.add(interaction)
+        db.session.commit()
+        return jsonify(interaction.to_dict()), 201
+
+    @app.route('/api/interactions/<int:interaction_id>', methods=['DELETE'])
+    def delete_interaction(interaction_id):
+        """删除互动记录"""
+        interaction = Interaction.query.get_or_404(interaction_id)
+        db.session.delete(interaction)
+        db.session.commit()
+        return jsonify({'message': '删除成功'})
+
+    # ========== API: 统计 ==========
+
+    @app.route('/api/stats', methods=['GET'])
+    def get_stats():
+        """获取统计数据"""
+        total_customers = Customer.query.count()
+        total_relationships = Relationship.query.count()
+        total_tags = Tag.query.count()
+
+        status_counts = db.session.query(
+            Customer.status, db.func.count(Customer.id)
+        ).group_by(Customer.status).all()
+
+        return jsonify({
+            'total_customers': total_customers,
+            'total_relationships': total_relationships,
+            'total_tags': total_tags,
+            'status_counts': {s: c for s, c in status_counts},
+        })
+
+    # ========== API: 关系图谱数据 ==========
+
+    @app.route('/api/graph-data', methods=['GET'])
+    def get_graph_data():
+        """获取关系图谱的节点和边数据"""
+        customers = Customer.query.all()
+        relationships = Relationship.query.all()
+
+        nodes = []
+        for c in customers:
+            nodes.append({
+                'id': c.id,
+                'name': c.name,
+                'company': c.company or '',
+                'title': c.title or '',
+                'priority': c.priority,
+                'status': c.status,
+                'tag_colors': [t.color for t in c.tags[:3]],
+            })
+
+        edges = []
+        for r in relationships:
+            edges.append({
+                'id': r.id,
+                'source': r.from_customer_id,
+                'target': r.to_customer_id,
+                'type': r.rel_type,
+                'direction': r.direction,
+                'strength': r.strength,
+            })
+
+        return jsonify({'nodes': nodes, 'edges': edges})
+
+    # ========== 系统重置 ==========
+    @app.route('/api/system/reset', methods=['POST'])
+    def system_reset():
+        """重置所有数据，生成丰富的示例数据"""
+        data = request.get_json(silent=True) or {}
+        confirm_text = (data.get('confirm_text') or '').strip()
+
+        if confirm_text != '重置所有数据':
+            return jsonify({'error': '确认文字不正确，请输入"重置所有数据"'}), 400
+
+        try:
+            # 清空所有表（注意顺序：先删有外键的子表）
+            TrackingEvent.query.delete()
+            OrderItem.query.delete()
+            Shipment.query.delete()
+            StockMovement.query.delete()
+            Order.query.delete()
+            Product.query.delete()
+            Interaction.query.delete()
+            Career.query.delete()
+            Relationship.query.delete()
+            CustomerProfile.query.delete()
+            # 清空客户标签关联表
+            db.session.execute(
+                db.text('DELETE FROM customer_tags')
+            )
+            Tag.query.delete()
+            Customer.query.delete()
+
+            # ========== 1. 创建标签 ==========
+            tags_data = [
+                ('重要客户', '#05ffa1'),
+                ('潜在客户', '#00f0ff'),
+                ('高价值', '#ff2a6d'),
+                ('需要跟进', '#fff200'),
+                ('技术决策', '#b967ff'),
+                ('长期合作', '#ff6b00'),
+                ('新客户', '#ff9ff3'),
+            ]
+            tag_map = {}
+            for name, color in tags_data:
+                tag = Tag(name=name, color=color)
+                db.session.add(tag)
+                tag_map[name] = tag
+
+            # ========== 2. 创建客户 ==========
+            customers_data = [
+                {
+                    'name': '张伟', 'company': '未来科技有限公司', 'title': 'CEO',
+                    'phone': '13800001001', 'email': 'zhangwei@futuretech.com',
+                    'address': '北京市朝阳区建国路88号', 'priority': 'high', 'status': 'active',
+                    'sales_stage': 'proposal',
+                    'estimated_value': 298000,
+                    'department': '总裁办', 'notes': '公司创始人，决策人，关系很好',
+                    'tags': ['重要客户', '高价值', '长期合作'],
+                    'profile': {
+                        'decision_power': 9, 'influence': 9, 'professionalism': 7,
+                        'tech_awareness': 6, 'urgency': 5, 'budget': 9,
+                        'willingness': 8, 'relationship_closeness': 8,
+                        'strengths': '决策力强，影响力大，预算充足',
+                        'weaknesses': '时间紧张，需要高效沟通',
+                        'strategy': '直接对接高层，提供战略层面的价值',
+                    },
+                    'careers': [
+                        ('未来科技有限公司', 'CEO', '2018-01-01', None, '创立公司，带领团队完成A轮融资'),
+                        ('创新集团', '技术总监', '2014-03-01', '2017-12-31', '负责技术团队管理'),
+                    ]
+                },
+                {
+                    'name': '李娜', 'company': '星辰数据科技', 'title': '采购总监',
+                    'phone': '13800001002', 'email': 'lina@stardata.com',
+                    'address': '上海市浦东新区张江高科技园区', 'priority': 'high', 'status': 'active',
+                    'sales_stage': 'quotation',
+                    'estimated_value': 128000,
+                    'department': '采购部', 'notes': '负责公司所有采购决策，价格敏感',
+                    'tags': ['重要客户', '需要跟进'],
+                    'profile': {
+                        'decision_power': 8, 'influence': 7, 'professionalism': 8,
+                        'tech_awareness': 5, 'urgency': 7, 'budget': 7,
+                        'willingness': 6, 'relationship_closeness': 6,
+                        'strengths': '专业度高，决策力强',
+                        'weaknesses': '价格敏感，喜欢比价',
+                        'strategy': '突出性价比，提供竞品对比分析',
+                    },
+                    'careers': [
+                        ('星辰数据科技', '采购总监', '2020-06-01', None, '管理5人采购团队'),
+                        ('云端科技', '采购经理', '2016-02-01', '2020-05-31', ''),
+                    ]
+                },
+                {
+                    'name': '王磊', 'company': '智联网络科技', 'title': '技术总监',
+                    'phone': '13800001003', 'email': 'wanglei@zhilian.com',
+                    'address': '深圳市南山区科技园', 'priority': 'medium', 'status': 'active',
+                    'sales_stage': 'interest',
+                    'estimated_value': 88000,
+                    'department': '技术部', 'notes': '技术背景深厚，关注产品技术细节',
+                    'tags': ['技术决策', '潜在客户'],
+                    'profile': {
+                        'decision_power': 6, 'influence': 7, 'professionalism': 9,
+                        'tech_awareness': 9, 'urgency': 4, 'budget': 6,
+                        'willingness': 5, 'relationship_closeness': 4,
+                        'strengths': '技术能力强，专业度极高',
+                        'weaknesses': '决策偏保守，需要充分技术验证',
+                        'strategy': '提供详细技术方案，安排技术交流和POC测试',
+                    },
+                    'careers': [
+                        ('智联网络科技', '技术总监', '2019-09-01', None, '负责整体技术架构'),
+                        ('腾讯', '高级工程师', '2013-07-01', '2019-08-31', '微信团队核心开发'),
+                    ]
+                },
+                {
+                    'name': '陈静', 'company': '华美贸易集团', 'title': '副总经理',
+                    'phone': '13800001004', 'email': 'chenjing@huamei.com',
+                    'address': '广州市天河区珠江新城', 'priority': 'high', 'status': 'active',
+                    'sales_stage': 'proposal',
+                    'estimated_value': 156000,
+                    'department': '总经办', 'notes': '二把手，主抓运营，有采购建议权',
+                    'tags': ['重要客户', '高价值'],
+                    'profile': {
+                        'decision_power': 7, 'influence': 8, 'professionalism': 6,
+                        'tech_awareness': 4, 'urgency': 6, 'budget': 8,
+                        'willingness': 7, 'relationship_closeness': 7,
+                        'strengths': '影响力大，合作意愿高',
+                        'weaknesses': '技术认知一般，看重人际关系',
+                        'strategy': '建立良好私交，强调业务价值而非技术细节',
+                    },
+                    'careers': [
+                        ('华美贸易集团', '副总经理', '2017-03-01', None, '分管运营和采购'),
+                        ('盛世物流', '运营经理', '2012-01-01', '2017-02-28', ''),
+                    ]
+                },
+                {
+                    'name': '刘洋', 'company': '新锐传媒', 'title': '市场经理',
+                    'phone': '13800001005', 'email': 'liuyang@xinrui.com',
+                    'address': '杭州市西湖区文三路', 'priority': 'medium', 'status': 'active',
+                    'sales_stage': 'lead',
+                    'estimated_value': 35000,
+                    'department': '市场部', 'notes': '对接人，负责收集需求和内部汇报',
+                    'tags': ['潜在客户', '新客户'],
+                    'profile': {
+                        'decision_power': 3, 'influence': 5, 'professionalism': 5,
+                        'tech_awareness': 5, 'urgency': 5, 'budget': 4,
+                        'willingness': 6, 'relationship_closeness': 5,
+                        'strengths': '愿意合作，沟通顺畅',
+                        'weaknesses': '决策权有限，需要向上汇报',
+                        'strategy': '提供好内部汇报材料，帮助其推动项目',
+                    },
+                    'careers': [
+                        ('新锐传媒', '市场经理', '2021-01-01', None, ''),
+                    ]
+                },
+                {
+                    'name': '赵明', 'company': '鼎盛实业', 'title': '董事长',
+                    'phone': '13800001006', 'email': 'zhaoming@dingsheng.com',
+                    'address': '成都市高新区天府大道', 'priority': 'high', 'status': 'active',
+                    'sales_stage': 'won',
+                    'estimated_value': 480000,
+                    'department': '董事长办公室', 'notes': '大老板，亲自拍板，喜欢爽快人',
+                    'tags': ['重要客户', '高价值', '长期合作'],
+                    'profile': {
+                        'decision_power': 10, 'influence': 10, 'professionalism': 5,
+                        'tech_awareness': 3, 'urgency': 6, 'budget': 10,
+                        'willingness': 8, 'relationship_closeness': 7,
+                        'strengths': '完全决策权，预算充足，做事爽快',
+                        'weaknesses': '技术不懂，只看结果和投入产出',
+                        'strategy': '直接讲结果、讲收益，少讲技术细节，建立信任',
+                    },
+                    'careers': [
+                        ('鼎盛实业', '董事长', '2010-01-01', None, '白手起家，企业规模500+人'),
+                    ]
+                },
+                {
+                    'name': '孙芳', 'company': '启航教育科技', 'title': '产品总监',
+                    'phone': '13800001007', 'email': 'sunfang@qihang.com',
+                    'address': '南京市鼓楼区中山路', 'priority': 'medium', 'status': 'active',
+                    'sales_stage': 'interest',
+                    'estimated_value': 68000,
+                    'department': '产品部', 'notes': '产品负责人，需求把关人',
+                    'tags': ['技术决策', '潜在客户'],
+                    'profile': {
+                        'decision_power': 5, 'influence': 6, 'professionalism': 7,
+                        'tech_awareness': 6, 'urgency': 5, 'budget': 5,
+                        'willingness': 6, 'relationship_closeness': 4,
+                        'strengths': '产品思维好，需求把控能力强',
+                        'weaknesses': '流程长，需要多方评估',
+                        'strategy': '提供完善的产品方案和案例，配合其内部流程',
+                    },
+                    'careers': [
+                        ('启航教育科技', '产品总监', '2020-08-01', None, ''),
+                        ('学而思', '产品经理', '2016-05-01', '2020-07-31', ''),
+                    ]
+                },
+                {
+                    'name': '周杰', 'company': '恒信金融', 'title': '信息部主管',
+                    'phone': '13800001008', 'email': 'zhoujie@hengxin.com',
+                    'address': '上海市浦东新区陆家嘴', 'priority': 'medium', 'status': 'inactive',
+                    'sales_stage': 'lost',
+                    'estimated_value': 95000,
+                    'department': '信息技术部', 'notes': '金融行业，安全要求高，暂时无预算',
+                    'tags': ['潜在客户'],
+                    'profile': {
+                        'decision_power': 4, 'influence': 4, 'professionalism': 8,
+                        'tech_awareness': 8, 'urgency': 3, 'budget': 4,
+                        'willingness': 4, 'relationship_closeness': 3,
+                        'strengths': '技术专业，行业经验丰富',
+                        'weaknesses': '预算有限，决策流程长',
+                        'strategy': '保持联系，等待预算窗口期',
+                    },
+                    'careers': [
+                        ('恒信金融', '信息部主管', '2019-04-01', None, ''),
+                    ]
+                },
+                {
+                    'name': '吴涛', 'company': '蓝海电商', 'title': '运营总监',
+                    'phone': '13800001009', 'email': 'wutao@blueocean.com',
+                    'address': '杭州市余杭区未来科技城', 'priority': 'medium', 'status': 'active',
+                    'sales_stage': 'lead',
+                    'estimated_value': 52000,
+                    'department': '运营部', 'notes': '刚接触，有CRM采购意向',
+                    'tags': ['新客户', '潜在客户'],
+                    'profile': {
+                        'decision_power': 5, 'influence': 6, 'professionalism': 6,
+                        'tech_awareness': 5, 'urgency': 4, 'budget': 5,
+                        'willingness': 5, 'relationship_closeness': 2,
+                        'strengths': '有明确需求，正在寻找供应商',
+                        'weaknesses': '接触时间短，信任度低',
+                        'strategy': '快速建立信任，提供行业案例参考',
+                    },
+                    'careers': [
+                        ('蓝海电商', '运营总监', '2022-03-01', None, ''),
+                    ]
+                },
+                {
+                    'name': '郑雪', 'company': '瑞华医疗', 'title': '信息科主任',
+                    'phone': '13800001010', 'email': 'zhengxue@ruihua.com',
+                    'address': '武汉市洪山区光谷大道', 'priority': 'high', 'status': 'active',
+                    'sales_stage': 'lead',
+                    'estimated_value': 180000,
+                    'department': '信息科', 'notes': '医疗行业，有信息化预算',
+                    'tags': ['潜在客户', '高价值'],
+                    'profile': {
+                        'decision_power': 7, 'influence': 6, 'professionalism': 7,
+                        'tech_awareness': 7, 'urgency': 3, 'budget': 8,
+                        'willingness': 4, 'relationship_closeness': 2,
+                        'strengths': '预算充足，决策权大',
+                        'weaknesses': '医疗行业流程长，审批慢',
+                        'strategy': '提前布局，配合院方采购流程',
+                    },
+                    'careers': [
+                        ('瑞华医疗', '信息科主任', '2021-06-01', None, ''),
+                    ]
+                },
+                {
+                    'name': '钱勇', 'company': '腾飞制造', 'title': '生产副总',
+                    'phone': '13800001011', 'email': 'qianyong@tengfei.com',
+                    'address': '苏州市工业园区', 'priority': 'medium', 'status': 'active',
+                    'sales_stage': 'interest',
+                    'estimated_value': 98000,
+                    'department': '生产部', 'notes': '方案评估阶段，对比中',
+                    'tags': ['技术决策', '需要跟进'],
+                    'profile': {
+                        'decision_power': 6, 'influence': 7, 'professionalism': 6,
+                        'tech_awareness': 5, 'urgency': 6, 'budget': 6,
+                        'willingness': 6, 'relationship_closeness': 4,
+                        'strengths': '有实际需求，推进意愿强',
+                        'weaknesses': '多方比价，竞争激烈',
+                        'strategy': '突出差异化优势，提供POC测试',
+                    },
+                    'careers': [
+                        ('腾飞制造', '生产副总', '2020-01-01', None, ''),
+                    ]
+                },
+                {
+                    'name': '马丽', 'company': '锦绣文旅', 'title': '市场总监',
+                    'phone': '13800001012', 'email': 'mali@jinxiu.com',
+                    'address': '西安市曲江新区', 'priority': 'medium', 'status': 'active',
+                    'sales_stage': 'lead',
+                    'estimated_value': 42000,
+                    'department': '市场部', 'notes': '初步接触，了解产品中',
+                    'tags': ['新客户'],
+                    'profile': {
+                        'decision_power': 4, 'influence': 5, 'professionalism': 5,
+                        'tech_awareness': 4, 'urgency': 3, 'budget': 4,
+                        'willingness': 5, 'relationship_closeness': 2,
+                        'strengths': '态度积极，愿意了解',
+                        'weaknesses': '预算有限，决策权小',
+                        'strategy': '培养需求，从小项目切入',
+                    },
+                    'careers': [
+                        ('锦绣文旅', '市场总监', '2023-01-01', None, ''),
+                    ]
+                },
+            ]
+
+            customer_map = {}
+            for c_data in customers_data:
+                customer = Customer(
+                    name=c_data['name'],
+                    company=c_data['company'],
+                    title=c_data['title'],
+                    phone=c_data['phone'],
+                    email=c_data['email'],
+                    address=c_data['address'],
+                    priority=c_data['priority'],
+                    status=c_data['status'],
+                    sales_stage=c_data.get('sales_stage', 'lead'),
+                    estimated_value=c_data.get('estimated_value', 0),
+                    department=c_data['department'],
+                    notes=c_data['notes'],
+                )
+                db.session.add(customer)
+                customer_map[c_data['name']] = customer
+
+            db.session.flush()  # 获取所有客户ID
+
+            # ========== 3. 给客户打标签 + 创建画像 + 职业履历 ==========
+            for c_data in customers_data:
+                customer = customer_map[c_data['name']]
+
+                # 标签
+                for tag_name in c_data.get('tags', []):
+                    if tag_name in tag_map:
+                        customer.tags.append(tag_map[tag_name])
+
+                # 画像
+                p = c_data.get('profile', {})
+                if p:
+                    profile = CustomerProfile(
+                        customer_id=customer.id,
+                        decision_power=p.get('decision_power', 5),
+                        influence=p.get('influence', 5),
+                        professionalism=p.get('professionalism', 5),
+                        tech_awareness=p.get('tech_awareness', 5),
+                        urgency=p.get('urgency', 5),
+                        budget=p.get('budget', 5),
+                        willingness=p.get('willingness', 5),
+                        relationship_closeness=p.get('relationship_closeness', 5),
+                        strengths=p.get('strengths', ''),
+                        weaknesses=p.get('weaknesses', ''),
+                        strategy=p.get('strategy', ''),
+                    )
+                    db.session.add(profile)
+
+                # 职业履历
+                for career_data in c_data.get('careers', []):
+                    from datetime import datetime as dt
+                    company, title, start, end, notes = career_data
+                    career = Career(
+                        customer_id=customer.id,
+                        company=company,
+                        title=title,
+                        start_date=dt.strptime(start, '%Y-%m-%d').date(),
+                        end_date=dt.strptime(end, '%Y-%m-%d').date() if end else None,
+                        description=notes,
+                    )
+                    db.session.add(career)
+
+            # ========== 4. 创建客户关系网络 ==========
+            relationships_data = [
+                ('张伟', '李娜', 'partner', 'undirected', 4, '长期合作伙伴'),
+                ('张伟', '王磊', 'referrer', 'from', 3, '王磊是张伟引荐的'),
+                ('李娜', '陈静', 'colleague', 'undirected', 4, '私交很好'),
+                ('陈静', '赵明', 'friend', 'undirected', 5, '大学同学，关系密切'),
+                ('赵明', '张伟', 'business_partner', 'undirected', 4, '商业伙伴'),
+                ('刘洋', '王磊', 'classmate', 'undirected', 3, '研究生同学'),
+                ('孙芳', '李娜', 'friend', 'undirected', 3, '闺蜜'),
+                ('周杰', '王磊', 'colleague', 'undirected', 2, '前同事'),
+            ]
+
+            for from_name, to_name, rel_type, direction, strength, notes in relationships_data:
+                from_cust = customer_map.get(from_name)
+                to_cust = customer_map.get(to_name)
+                if from_cust and to_cust:
+                    rel = Relationship(
+                        from_customer_id=from_cust.id,
+                        to_customer_id=to_cust.id,
+                        rel_type=rel_type,
+                        direction=direction,
+                        strength=strength,
+                        notes=notes,
+                    )
+                    db.session.add(rel)
+
+            # ========== 5. 创建产品数据 ==========
+            from datetime import timedelta
+            base_time = datetime.utcnow()
+
+            products_data = [
+                {'name': '智能CRM系统', 'sku': 'PROD-CRM-001', 'category': '软件',
+                 'selling_price': 29800.00, 'cost_price': 8000.00, 'stock': 150, 'unit': '套',
+                 'status': 'active', 'description': '企业级客户关系管理系统，支持私有化部署'},
+                {'name': '数据分析平台', 'sku': 'PROD-DATA-002', 'category': '软件',
+                 'selling_price': 58000.00, 'cost_price': 15000.00, 'stock': 80, 'unit': '套',
+                 'status': 'active', 'description': '大数据分析和可视化平台'},
+                {'name': 'AI客服机器人', 'sku': 'PROD-AI-003', 'category': '软件',
+                 'selling_price': 19800.00, 'cost_price': 6000.00, 'stock': 200, 'unit': '套',
+                 'status': 'active', 'description': '智能对话客服系统，7x24小时自动应答'},
+                {'name': '企业微信SCRM', 'sku': 'PROD-WX-004', 'category': '软件',
+                 'selling_price': 12800.00, 'cost_price': 4000.00, 'stock': 300, 'unit': '套',
+                 'status': 'active', 'description': '基于企业微信的私域运营管理系统'},
+                {'name': '项目管理系统', 'sku': 'PROD-PM-005', 'category': '软件',
+                 'selling_price': 25800.00, 'cost_price': 7000.00, 'stock': 120, 'unit': '套',
+                 'status': 'active', 'description': '敏捷项目管理和协作平台'},
+                {'name': '人力资源系统', 'sku': 'PROD-HR-006', 'category': '软件',
+                 'selling_price': 35800.00, 'cost_price': 10000.00, 'stock': 60, 'unit': '套',
+                 'status': 'active', 'description': '一体化HR SaaS管理平台'},
+                {'name': '实施服务包', 'sku': 'SVC-IMP-007', 'category': '服务',
+                 'selling_price': 15000.00, 'cost_price': 8000.00, 'stock': 999, 'unit': '次',
+                 'status': 'active', 'description': '专业团队上门实施部署服务'},
+                {'name': '年度维护服务', 'sku': 'SVC-MNT-008', 'category': '服务',
+                 'selling_price': 8000.00, 'cost_price': 3000.00, 'stock': 999, 'unit': '年',
+                 'status': 'active', 'description': '7x12小时技术支持和版本升级服务'},
+            ]
+
+            product_map = {}
+            for p_data in products_data:
+                product = Product(
+                    name=p_data['name'],
+                    sku=p_data['sku'],
+                    category=p_data['category'],
+                    selling_price=p_data['selling_price'],
+                    cost_price=p_data['cost_price'],
+                    stock=p_data['stock'],
+                    unit=p_data['unit'],
+                    status=p_data['status'],
+                    description=p_data['description'],
+                )
+                db.session.add(product)
+                product_map[p_data['name']] = product
+
+            db.session.flush()
+
+            # 为每个产品添加一条入库记录
+            for p_data in products_data:
+                product = product_map[p_data['name']]
+                movement = StockMovement(
+                    product_id=product.id,
+                    movement_type='in',
+                    quantity=p_data['stock'],
+                    reason='初始库存',
+                    created_at=base_time - timedelta(days=30),
+                )
+                db.session.add(movement)
+
+            # 再添加几笔出入库记录，让数据更真实
+            stock_history = [
+                ('智能CRM系统', 'in', 50, '采购入库', 20),
+                ('数据分析平台', 'out', 10, '销售出库-未来科技', 10),
+                ('AI客服机器人', 'out', 25, '销售出库-星辰数据', 15),
+                ('智能CRM系统', 'out', 20, '销售出库-鼎盛实业', 5),
+                ('企业微信SCRM', 'out', 30, '销售出库-华美贸易', 8),
+                ('项目管理系统', 'in', 30, '采购入库', 12),
+            ]
+            for pname, mtype, qty, reason, days_ago in stock_history:
+                product = product_map.get(pname)
+                if product:
+                    movement = StockMovement(
+                        product_id=product.id,
+                        movement_type=mtype,
+                        quantity=qty,
+                        reason=reason,
+                        created_at=base_time - timedelta(days=days_ago),
+                    )
+                    db.session.add(movement)
+
+            # ========== 6. 创建物流运单数据 ==========
+            shipments_data = [
+                {'customer': '张伟', 'tracking': 'SF202610250001', 'carrier': '顺丰速运',
+                 'content': '智能CRM系统软件及授权文件', 'status': 'delivered',
+                 'cost': 25.0, 'days_ago_shipped': 5, 'days_ago_delivered': 3,
+                 'has_events': True},
+                {'customer': '李娜', 'tracking': 'JD202610260002', 'carrier': '京东物流',
+                 'content': 'AI客服机器人系统套装', 'status': 'in_transit',
+                 'cost': 18.0, 'days_ago_shipped': 1, 'days_ago_delivered': 0,
+                 'has_events': True},
+                {'customer': '陈静', 'tracking': 'ZTO202610270003', 'carrier': '中通快递',
+                 'content': '企业微信SCRM实施服务合同', 'status': 'out_for_delivery',
+                 'cost': 12.0, 'days_ago_shipped': 2, 'days_ago_delivered': 0,
+                 'has_events': True},
+                {'customer': '赵明', 'tracking': 'EMS202610280004', 'carrier': 'EMS',
+                 'content': '重要合同原件（保价）', 'status': 'shipped',
+                 'cost': 35.0, 'days_ago_shipped': 0, 'days_ago_delivered': 0,
+                 'has_events': True},
+                {'customer': '刘洋', 'tracking': 'YTO202610280005', 'carrier': '圆通速递',
+                 'content': '产品宣传资料', 'status': 'pending',
+                 'cost': 8.0, 'days_ago_shipped': 0, 'days_ago_delivered': 0,
+                 'has_events': False},
+                {'customer': '王磊', 'tracking': 'SF202610240006', 'carrier': '顺丰速运',
+                 'content': '数据分析平台部署文档', 'status': 'delivered',
+                 'cost': 22.0, 'days_ago_shipped': 7, 'days_ago_delivered': 6,
+                 'has_events': True},
+            ]
+
+            shipment_status_order = ['pending', 'shipped', 'in_transit', 'out_for_delivery', 'delivered']
+
+            for s_data in shipments_data:
+                customer = customer_map.get(s_data['customer'])
+                if not customer:
+                    continue
+
+                shipped_at = base_time - timedelta(days=s_data['days_ago_shipped']) if s_data['status'] != 'pending' else None
+                delivered_at = base_time - timedelta(days=s_data['days_ago_delivered']) if s_data['status'] == 'delivered' else None
+                estimated_arrival = (shipped_at + timedelta(days=4)) if shipped_at else (base_time + timedelta(days=3))
+
+                shipment = Shipment(
+                    customer_id=customer.id,
+                    tracking_number=s_data['tracking'],
+                    carrier=s_data['carrier'],
+                    content=s_data['content'],
+                    status=s_data['status'],
+                    cost=s_data['cost'],
+                    currency='CNY',
+                    shipped_at=shipped_at,
+                    estimated_arrival=estimated_arrival,
+                    delivered_at=delivered_at,
+                    notes='示例运单数据',
+                )
+                db.session.add(shipment)
+                db.session.flush()
+
+                # 添加物流轨迹事件
+                if s_data['has_events']:
+                    current_idx = shipment_status_order.index(s_data['status'])
+
+                    # 揽收事件
+                    if current_idx >= 1:  # shipped
+                        event = TrackingEvent(
+                            shipment_id=shipment.id,
+                            location='发货仓库',
+                            description='快件已揽收，正在发往下一站',
+                            event_type='pickup',
+                            event_time=shipped_at,
+                        )
+                        db.session.add(event)
+
+                    # 运输中事件
+                    if current_idx >= 2:  # in_transit
+                        event = TrackingEvent(
+                            shipment_id=shipment.id,
+                            location='上海转运中心',
+                            description='快件到达转运中心，正在分拣中转',
+                            event_type='transit',
+                            event_time=shipped_at + timedelta(days=1),
+                        )
+                        db.session.add(event)
+
+                    # 派送中事件
+                    if current_idx >= 3:  # out_for_delivery
+                        event = TrackingEvent(
+                            shipment_id=shipment.id,
+                            location='目的地派送网点',
+                            description='快递员正在派送中，请保持电话畅通',
+                            event_type='out_for_delivery',
+                            event_time=shipped_at + timedelta(days=2, hours=8),
+                        )
+                        db.session.add(event)
+
+                    # 签收事件
+                    if current_idx >= 4:  # delivered
+                        event = TrackingEvent(
+                            shipment_id=shipment.id,
+                            location='收件地址',
+                            description='快件已签收，签收人：本人',
+                            event_type='delivery',
+                            event_time=delivered_at,
+                        )
+                        db.session.add(event)
+
+            # ========== 7. 添加互动记录 ==========
+            interactions = [
+                ('张伟', 'meeting', '2026-10-20', '季度业务回顾会议，确认Q4合作计划', 'office'),
+                ('李娜', 'call', '2026-10-23', '电话跟进采购进展，预计下周定标', 'phone'),
+                ('王磊', 'email', '2026-10-25', '发送技术方案文档，等待评估反馈', 'email'),
+                ('陈静', 'meeting', '2026-10-18', '拜访客户，洽谈年度续约', 'office'),
+                ('赵明', 'meeting', '2026-10-15', '董事长茶叙，确认战略合作方向', 'cafe'),
+                ('刘洋', 'call', '2026-10-26', '初次沟通需求，准备方案', 'phone'),
+                ('孙芳', 'email', '2026-10-24', '发送产品介绍和案例', 'email'),
+            ]
+            for cname, itype, date_str, content, channel in interactions:
+                customer = customer_map.get(cname)
+                if customer:
+                    d = dt.strptime(date_str, '%Y-%m-%d')
+                    interaction = Interaction(
+                        customer_id=customer.id,
+                        type=itype,
+                        title=content[:30] + '...' if len(content) > 30 else content,
+                        content=content,
+                        interaction_date=datetime(d.year, d.month, d.day, 10, 0, 0),
+                    )
+                    db.session.add(interaction)
+
+            # ========== 8. 创建订单数据 ==========
+            orders_data = [
+                {
+                    'customer': '张伟',
+                    'order_no': 'ORD202610150001',
+                    'status': 'completed',
+                    'items': [
+                        ('智能CRM系统', 1, 29800),
+                        ('实施服务包', 1, 15000),
+                        ('年度维护服务', 1, 8000),
+                    ],
+                    'discount': 0,
+                    'shipping_fee': 0,
+                    'days_ago': 14,
+                    'notes': '老客户年度续约，含实施和维护服务',
+                },
+                {
+                    'customer': '李娜',
+                    'order_no': 'ORD202610250002',
+                    'status': 'shipped',
+                    'items': [
+                        ('数据分析平台', 1, 35000),
+                    ],
+                    'discount': 0,
+                    'shipping_fee': 0,
+                    'days_ago': 4,
+                    'notes': '星辰数据年度采购，大客户优惠价',
+                },
+                {
+                    'customer': '陈静',
+                    'order_no': 'ORD202610260003',
+                    'status': 'confirmed',
+                    'items': [
+                        ('AI客服机器人', 1, 19800),
+                        ('年度维护服务', 1, 8000),
+                    ],
+                    'discount': 0,
+                    'shipping_fee': 200,
+                    'days_ago': 3,
+                    'notes': '华美贸易新增客服系统',
+                },
+                {
+                    'customer': '赵明',
+                    'order_no': 'ORD202610280004',
+                    'status': 'pending',
+                    'items': [
+                        ('企业微信SCRM', 2, 12800),
+                        ('智能CRM系统', 1, 29800),
+                        ('实施服务包', 1, 15000),
+                    ],
+                    'discount': 2400,
+                    'shipping_fee': 0,
+                    'days_ago': 1,
+                    'notes': '鼎盛实业集团采购，待确认合同',
+                },
+                {
+                    'customer': '王磊',
+                    'order_no': 'ORD202610180005',
+                    'status': 'completed',
+                    'items': [
+                        ('项目管理系统', 1, 18000),
+                    ],
+                    'discount': 0,
+                    'shipping_fee': 0,
+                    'days_ago': 11,
+                    'notes': '智联网络项目管理工具采购',
+                },
+                {
+                    'customer': '孙芳',
+                    'order_no': 'ORD202610280006',
+                    'status': 'pending',
+                    'items': [
+                        ('人力资源系统', 1, 22000),
+                    ],
+                    'discount': 0,
+                    'shipping_fee': 0,
+                    'days_ago': 1,
+                    'notes': '启航教育HR系统，首单优惠',
+                },
+            ]
+
+            order_map = {}
+            for o_data in orders_data:
+                customer = customer_map.get(o_data['customer'])
+                if not customer:
+                    continue
+
+                order_date = base_time - timedelta(days=o_data['days_ago'])
+
+                # 计算金额
+                subtotal = 0
+                order_items = []
+                for pname, qty, price in o_data['items']:
+                    product = product_map.get(pname)
+                    if not product:
+                        continue
+                    item_subtotal = round(price * qty, 2)
+                    subtotal = round(subtotal + item_subtotal, 2)
+                    order_items.append({
+                        'product': product,
+                        'quantity': qty,
+                        'unit_price': price,
+                        'subtotal': item_subtotal,
+                    })
+
+                discount = o_data.get('discount', 0)
+                shipping_fee = o_data.get('shipping_fee', 0)
+                total_amount = round(subtotal - discount + shipping_fee, 2)
+
+                # 设置各状态时间节点
+                status = o_data['status']
+                confirmed_at = None
+                shipped_at = None
+                completed_at = None
+                cancelled_at = None
+
+                if status in ('confirmed', 'shipped', 'completed'):
+                    confirmed_at = order_date + timedelta(hours=2)
+                if status in ('shipped', 'completed'):
+                    shipped_at = order_date + timedelta(days=1)
+                if status == 'completed':
+                    completed_at = order_date + timedelta(days=5)
+
+                order = Order(
+                    order_no=o_data['order_no'],
+                    customer_id=customer.id,
+                    contact_name=customer.name,
+                    contact_phone=customer.phone,
+                    shipping_address=customer.address,
+                    subtotal=subtotal,
+                    discount=discount,
+                    shipping_fee=shipping_fee,
+                    total_amount=total_amount,
+                    status=status,
+                    order_date=order_date,
+                    confirmed_at=confirmed_at,
+                    shipped_at=shipped_at,
+                    completed_at=completed_at,
+                    cancelled_at=cancelled_at,
+                    notes=o_data.get('notes', ''),
+                    created_at=order_date,
+                    updated_at=completed_at or shipped_at or confirmed_at or order_date,
+                )
+                db.session.add(order)
+                db.session.flush()
+
+                order_map[o_data['order_no']] = order
+
+                # 添加订单项
+                for item_info in order_items:
+                    product = item_info['product']
+                    order_item = OrderItem(
+                        order_id=order.id,
+                        product_id=product.id,
+                        product_name=product.name,
+                        product_sku=product.sku,
+                        product_spec=product.spec,
+                        quantity=item_info['quantity'],
+                        unit_price=item_info['unit_price'],
+                        subtotal=item_info['subtotal'],
+                        created_at=order_date,
+                    )
+                    db.session.add(order_item)
+
+                # 已发货/已完成的订单：生成物流运单 + 扣减库存 + 库存变动记录 + 更新出货统计
+                if status in ('shipped', 'completed'):
+                    # 生成物流运单
+                    tracking_no = f'WL{order_date.strftime("%Y%m%d")}{order.id:04d}'
+                    content_parts = [f'{item["product"].name} x{item["quantity"]}' for item in order_items]
+                    shipment = Shipment(
+                        customer_id=customer.id,
+                        order_id=order.id,
+                        tracking_number=tracking_no,
+                        carrier='顺丰速运' if status == 'completed' else '京东物流',
+                        content='；'.join(content_parts),
+                        status='delivered' if status == 'completed' else 'in_transit',
+                        cost=shipping_fee if shipping_fee > 0 else 25.0,
+                        currency='CNY',
+                        shipped_at=shipped_at,
+                        estimated_arrival=shipped_at + timedelta(days=3) if shipped_at else None,
+                        delivered_at=completed_at if status == 'completed' else None,
+                        notes='订单发货自动生成',
+                    )
+                    db.session.add(shipment)
+                    db.session.flush()
+
+                    # 添加物流轨迹事件
+                    shipment_status_order = ['pending', 'shipped', 'in_transit', 'out_for_delivery', 'delivered']
+                    current_idx = shipment_status_order.index(shipment.status)
+
+                    if current_idx >= 1:  # shipped
+                        event = TrackingEvent(
+                            shipment_id=shipment.id,
+                            location='发货仓库',
+                            description='快件已揽收，正在发往下一站',
+                            event_type='pickup',
+                            event_time=shipped_at,
+                        )
+                        db.session.add(event)
+
+                    if current_idx >= 2:  # in_transit
+                        event = TrackingEvent(
+                            shipment_id=shipment.id,
+                            location='上海转运中心',
+                            description='快件到达转运中心，正在分拣中转',
+                            event_type='transit',
+                            event_time=shipped_at + timedelta(days=1),
+                        )
+                        db.session.add(event)
+
+                    if current_idx >= 3:  # out_for_delivery
+                        event = TrackingEvent(
+                            shipment_id=shipment.id,
+                            location='目的地派送网点',
+                            description='快递员正在派送中，请保持电话畅通',
+                            event_type='out_for_delivery',
+                            event_time=shipped_at + timedelta(days=2, hours=8),
+                        )
+                        db.session.add(event)
+
+                    if current_idx >= 4:  # delivered
+                        event = TrackingEvent(
+                            shipment_id=shipment.id,
+                            location='收件地址',
+                            description='快件已签收，签收人：本人',
+                            event_type='delivery',
+                            event_time=completed_at,
+                        )
+                        db.session.add(event)
+
+                    # 扣减库存 + 库存变动记录 + 更新产品出货统计
+                    for item_info in order_items:
+                        product = item_info['product']
+                        qty = item_info['quantity']
+                        before_stock = product.stock
+                        after_stock = max(0, before_stock - qty)
+                        product.stock = after_stock
+                        product.shipped_quantity += qty
+                        product.shipped_amount = round(product.shipped_amount + item_info['subtotal'], 2)
+
+                        movement = StockMovement(
+                            product_id=product.id,
+                            movement_type='out',
+                            quantity=qty,
+                            before_stock=before_stock,
+                            after_stock=after_stock,
+                            unit_price=item_info['unit_price'],
+                            total_amount=item_info['subtotal'],
+                            reason=f'订单发货-{order.order_no}',
+                            reference_no=order.order_no,
+                            operator='系统',
+                            created_at=shipped_at,
+                        )
+                        db.session.add(movement)
+
+            db.session.commit()
+
+            return jsonify({
+                'success': True,
+                'message': '系统已重置，示例数据已生成',
+                'customer_count': len(customers_data),
+                'product_count': len(products_data),
+                'tag_count': len(tags_data),
+                'order_count': len(orders_data),
+            })
+        except Exception as e:
+            db.session.rollback()
+            return jsonify({'error': str(e)}), 500
+
+    return app
+
+
+if __name__ == '__main__':
+    app = create_app()
+    app.run(debug=True, host='0.0.0.0', port=5001)

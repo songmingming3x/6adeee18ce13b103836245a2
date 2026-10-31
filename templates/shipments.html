@@ -1,0 +1,174 @@
+{% extends "base.html" %}
+
+{% block title %}物流跟踪 - CRM{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">物流跟踪</h1>
+        <div class="page-subtitle">SHIPMENT TRACKING // 订单发货后自动生成运单</div>
+    </div>
+</div>
+
+<!-- 搜索和筛选 -->
+<div class="search-bar">
+    <div class="search-input-wrap">
+        <span class="search-icon">🔍</span>
+        <input type="text" class="search-input" id="search-input" placeholder="搜索运单号/客户/内容..." oninput="loadShipments()">
+    </div>
+    <select class="filter-select" id="status-filter" onchange="loadShipments()">
+        <option value="">全部状态</option>
+    </select>
+</div>
+
+<!-- 统计卡片 -->
+<div id="stats-row" style="display: grid; grid-template-columns: repeat(6, 1fr); gap: 14px; margin-bottom: 24px;">
+    <!-- 动态生成 -->
+</div>
+
+<!-- 运单列表 -->
+<div id="shipments-list">
+    <!-- 动态生成 -->
+</div>
+
+<!-- 运单详情弹窗 -->
+<div id="shipment-detail-modal" class="modal-overlay hidden" onclick="if(event.target === this) closeShipmentDetail()">
+    <div class="modal" style="max-width: 680px;">
+        <div class="modal-header">
+            <h3>📡 物流详情</h3>
+            <button class="btn-close" onclick="closeShipmentDetail()">✕</button>
+        </div>
+        <div class="modal-body" id="shipment-detail-content">
+            <!-- 动态生成 -->
+        </div>
+        <div class="modal-footer">
+            <button class="btn" onclick="closeShipmentDetail()">关闭</button>
+            <button class="btn btn-primary" id="advance-status-btn" onclick="advanceShipmentStatus()">
+                ⏭️ 推进到下一状态
+            </button>
+            <button class="btn" onclick="openAddEventModal()">+ 添加轨迹</button>
+        </div>
+    </div>
+</div>
+
+<!-- 新建运单弹窗 -->
+<div id="create-shipment-modal" class="modal-overlay hidden" onclick="if(event.target === this) closeCreateModal()">
+            <div class="modal" style="max-width: 600px;">
+                <div class="modal-header">
+                    <h3>📦 新建运单</h3>
+                    <button class="btn-close" onclick="closeCreateModal()">✕</button>
+                </div>
+                <div class="modal-body" id="create-shipment-content">
+                    <!-- 动态生成 -->
+                </div>
+                <div class="modal-footer">
+                    <button class="btn" onclick="closeCreateModal()">取消</button>
+            <button class="btn btn-primary" onclick="createShipment()">创建运单</button>
+        </div>
+    </div>
+</div>
+
+<!-- 添加轨迹弹窗 -->
+<div id="add-event-modal" class="modal-overlay hidden" onclick="if(event.target === this) closeEventModal()">
+    <div class="modal" style="max-width: 480px;">
+        <div class="modal-header">
+            <h3>📍 添加轨迹节点</h3>
+            <button class="btn-close" onclick="closeEventModal()">✕</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label class="form-label">地点</label>
+                <input type="text" class="form-input" id="event-location" placeholder="如：北京转运中心">
+            </div>
+            <div class="form-group">
+                <label class="form-label">描述</label>
+                <input type="text" class="form-input" id="event-description" placeholder="如：快件已到达，正在分拣">
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label">类型</label>
+                    <select class="form-select" id="event-type">
+                        <option value="pickup">揽收</option>
+                        <option value="transit">运输中</option>
+                        <option value="out_for_delivery">派送中</option>
+                        <option value="delivery">签收</option>
+                        <option value="exception">异常</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">时间</label>
+                    <input type="datetime-local" class="form-input" id="event-time">
+                </div>
+            </div>
+            <div class="form-group">
+                <label>
+                    <input type="checkbox" id="event-update-status" checked>
+                    <span style="color: var(--text-secondary); margin-left: 8px; font-size: 13px;">同时更新运单状态</span>
+                </label>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn" onclick="closeEventModal()">取消</button>
+            <button class="btn btn-primary" onclick="addTrackingEvent()">添加</button>
+        </div>
+    </div>
+</div>
+
+<!-- 发货确认弹窗（填写快递单号） -->
+<div id="ship-modal" class="modal-overlay hidden" onclick="if(event.target === this) closeShipModal()">
+    <div class="modal-content" style="max-width: 420px;">
+        <div class="modal-header">
+            <h3 style="font-family: var(--font-display); letter-spacing: 1px;">
+                <span style="color: var(--neon-cyan);">SHIP</span> OUT v2.077
+            </h3>
+            <button class="modal-close" onclick="closeShipModal()">✕</button>
+        </div>
+        <div class="modal-body">
+            <div style="margin-bottom: 14px; padding: 10px 12px; background: rgba(0,240,255,0.06); border: 1px solid rgba(0,240,255,0.15); clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));">
+                <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 4px;">当前运单</div>
+                <div id="ship-modal-sku" style="font-family: var(--font-mono); color: var(--neon-cyan); font-size: 12px;">—</div>
+                <div id="ship-modal-content" style="font-size: 12px; color: var(--text-primary); margin-top: 2px;">—</div>
+            </div>
+
+            <div style="margin-bottom: 12px;">
+                <label class="form-label">
+                    快递单号 <span style="color: var(--neon-pink);">*</span>
+                </label>
+                <input type="text" id="ship-tracking-number" class="form-input" placeholder="请输入快递单号" autofocus>
+            </div>
+
+            <div style="margin-bottom: 12px;">
+                <label class="form-label">承运商</label>
+                <select id="ship-carrier" class="form-input">
+                    <option value="">请选择承运商</option>
+                    <option value="顺丰速运">顺丰速运</option>
+                    <option value="京东物流">京东物流</option>
+                    <option value="圆通速递">圆通速递</option>
+                    <option value="中通快递">中通快递</option>
+                    <option value="韵达快递">韵达快递</option>
+                    <option value="申通快递">申通快递</option>
+                    <option value="EMS">EMS</option>
+                    <option value="极兔速递">极兔速递</option>
+                    <option value="德邦快递">德邦快递</option>
+                    <option value="其他">其他</option>
+                </select>
+            </div>
+
+            <div style="margin-bottom: 4px;">
+                <label class="form-label">备注</label>
+                <input type="text" id="ship-remark" class="form-input" placeholder="选填：揽收员、批次等">
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn" onclick="closeShipModal()">取消</button>
+            <button class="btn btn-primary" onclick="confirmShipOut()" style="border-color: var(--neon-green); color: var(--neon-green);">
+                🚀 确认发货
+            </button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/shipments.js?v=linkage4"></script>
+{% endblock %}

@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+
+{% block title %}商机漏斗 - CRM{% endblock %}
+
+{% block content %}
+<!-- 页面标题 -->
+<div class="page-header">
+    <div>
+        <h1 class="page-title">📊 商机漏斗</h1>
+        <p class="page-subtitle">销售阶段转化分析，洞察商机流转效率</p>
+    </div>
+</div>
+
+<!-- 顶部概览卡片 -->
+<div class="stats-row" id="funnel-stats" style="margin-bottom: 24px;">
+    <!-- 动态生成 -->
+</div>
+
+<!-- 漏斗图 -->
+<div class="card" style="margin-bottom: 24px;">
+    <div class="card-header">
+        <h3 class="card-title">🔻 销售漏斗</h3>
+        <div class="card-subtitle">各阶段客户数量与转化率</div>
+    </div>
+    <div class="card-body">
+        <div id="funnel-chart" style="padding: 20px 40px;">
+            <!-- 动态生成漏斗 -->
+        </div>
+    </div>
+</div>
+
+<!-- 阶段详情列表 -->
+<div class="card">
+    <div class="card-header">
+        <h3 class="card-title">📋 阶段明细</h3>
+        <div class="card-subtitle">点击阶段查看该阶段的客户列表</div>
+    </div>
+    <div class="card-body">
+        <div id="funnel-details">
+            <!-- 动态生成各阶段客户 -->
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/funnel.js?v=finalfix80"></script>
+{% endblock %}

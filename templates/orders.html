@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+
+{% block title %}订单管理 - CRM{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">📋 订单管理</h1>
+        <div class="page-subtitle">ORDER MANAGEMENT SYSTEM // FULL LIFECYCLE CONTROL</div>
+    </div>
+    <button class="btn btn-primary" onclick="openCreateOrderModal()">+ 新建订单</button>
+</div>
+
+<!-- 统计卡片行（5个状态） -->
+<div id="stats-row" style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; margin-bottom: 24px;">
+    <!-- 动态生成 -->
+</div>
+
+<!-- 筛选工具栏 -->
+<div class="search-bar">
+    <div class="search-input-wrap">
+        <span class="search-icon">🔍</span>
+        <input type="text" class="search-input" id="search-input" placeholder="搜索订单号/客户名/手机号..." oninput="loadOrders()">
+    </div>
+    <select class="filter-select" id="status-filter" onchange="loadOrders()">
+        <option value="">全部状态</option>
+    </select>
+    <select class="filter-select" id="customer-filter" onchange="loadOrders()">
+        <option value="">全部客户</option>
+    </select>
+    <select class="filter-select" id="sort-filter" onchange="loadOrders()">
+        <option value="created_at_desc">按创建时间 ↓</option>
+        <option value="created_at_asc">按创建时间 ↑</option>
+        <option value="total_amount_desc">按金额 ↓</option>
+        <option value="total_amount_asc">按金额 ↑</option>
+    </select>
+</div>
+
+<!-- 订单列表（卡片视图） -->
+<div id="orders-list">
+    <!-- 动态生成 -->
+</div>
+
+<!-- 分页 -->
+<div id="pagination-bar" style="display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 24px;">
+    <!-- 动态生成 -->
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/orders.js?v=finalfix80"></script>
+{% endblock %}

@@ -1,0 +1,1362 @@
+(function() {
+// ========== 订单详情页逻辑 ==========
+
+let orderData = null;
+let allStatuses = [];
+let allProducts = [];
+
+// 状态样式映射
+const statusStyleMap = {
+    pending:   { bg: 'rgba(245, 158, 11, 0.15)',  color: '#f59e0b', border: 'rgba(245, 158, 11, 0.3)' },
+    confirmed: { bg: 'rgba(59, 130, 246, 0.15)',  color: '#3b82f6', border: 'rgba(59, 130, 246, 0.3)' },
+    shipped:   { bg: 'rgba(139, 92, 246, 0.15)',  color: '#8b5cf6', border: 'rgba(139, 92, 246, 0.3)' },
+    completed: { bg: 'rgba(16, 185, 129, 0.15)',  color: '#10b981', border: 'rgba(16, 185, 129, 0.3)' },
+    cancelled: { bg: 'rgba(239, 68, 68, 0.15)',   color: '#ef4444', border: 'rgba(239, 68, 68, 0.3)' },
+};
+
+// ========== 初始化入口 ==========
+
+function initOrderDetailPage() {
+    loadAllData();
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    initOrderDetailPage();
+});
+
+// ========== 数据加载 ==========
+
+async function loadAllData() {
+    try {
+        const [order, statuses, products] = await Promise.all([
+            api(`/api/orders/${currentOrderId}`),
+            api('/api/order-status'),
+            api('/api/products?per_page=100'),
+        ]);
+        orderData = order;
+        allStatuses = statuses;
+        allProducts = Array.isArray(products) ? products : (products.products || products || []);
+
+        renderAll();
+    } catch (e) {
+        console.error('加载订单详情失败', e);
+    }
+}
+
+function renderAll() {
+    renderHeader();
+    renderProgress();
+    renderShippingInfo();
+    renderItems();
+    renderShipment();
+    renderNotes();
+    renderCustomerInfo();
+    renderAmount();
+    renderOrderInfo();
+    renderBottomActions();
+}
+
+// ========== 头部渲染 ==========
+
+function renderHeader() {
+    const header = document.getElementById('order-detail-header');
+    if (!header || !orderData) return;
+
+    const statusInfo = orderData.status_info || allStatuses.find(s => s.key === orderData.status) || {};
+    const style = statusStyleMap[orderData.status] || statusStyleMap.pending;
+
+    header.innerHTML = `
+        <div class="detail-info" style="flex: 1; position: relative; z-index: 1;">
+            <div style="display: flex; align-items: center; gap: 16px; margin-bottom: 8px;">
+                <h2 data-text="${escapeHtml(orderData.order_no)}" style="font-family: var(--font-mono); font-size: 28px; font-weight: 900; color: var(--neon-cyan); text-shadow: 0 0 10px rgba(0,240,255,0.5); letter-spacing: 2px; position: relative; display: inline-block; margin: 0;">
+                    ${escapeHtml(orderData.order_no)}
+                </h2>
+                <span class="tag" style="border-color: ${style.color}; color: ${style.color}; background: ${style.bg}; text-shadow: 0 0 6px ${style.color}; font-size: 12px; padding: 4px 14px;">
+                    ${statusInfo.icon || '📦'} ${statusInfo.label || '未知状态'}
+                </span>
+            </div>
+            <div style="font-size: 13px; color: var(--text-secondary); font-family: var(--font-mono);">
+                <span style="color: var(--neon-magenta);">▸</span> ORDER DETAIL // ORDER #${orderData.id}
+            </div>
+        </div>
+
+        <!-- 目标达成大印章（详情页版） -->
+        ${orderData.status === 'completed' ? `
+        <div class="stamp-big-complete" style="border-color: #ef4444; color: #ef4444; text-shadow: 0 0 10px rgba(239,68,68,0.5);">
+            <div class="stamp-big-inner" style="border-color: #ef4444;">
+                <div class="stamp-big-main" style="color: #ef4444;">目標達成</div>
+            </div>
+        </div>
+        ` : orderData.status === 'cancelled' ? `
+        <div class="stamp-big-cancelled">
+            <div class="stamp-big-cancel-inner">
+                <div class="stamp-big-main-cancel">已取消</div>
+                <div class="stamp-big-sub-cancel">CANCELLED</div>
+            </div>
+        </div>
+        ` : ''}
+
+        <div class="detail-actions" style="position: relative; z-index: 1;">
+            <button class="btn btn-primary" id="advance-btn-header" onclick="advanceOrder()">⏭️ 推进状态</button>
+            <button class="btn" id="cancel-btn-header" onclick="cancelOrder()" style="border-color: #ef4444; color: #ef4444;">❌ 取消订单</button>
+            <button class="btn" id="delete-btn-header" onclick="deleteOrder()" style="border-color: #ef4444; color: #ef4444;">🗑️ 删除</button>
+        </div>
+    `;
+
+    // 更新头部装饰文字
+    header.style.position = 'relative';
+    // 调整 detail-header::after 文字（通过 CSS 无法动态改，这里加一个元素）
+    const decor = document.createElement('div');
+    decor.style.cssText = 'position: absolute; top: 12px; right: 24px; font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); letter-spacing: 2px;';
+    decor.textContent = 'ORDER DETAIL v2.077';
+    header.appendChild(decor);
+
+    updateActionButtons();
+}
+
+// ========== 进度条渲染 ==========
+
+function renderProgress() {
+    const container = document.getElementById('progress-section');
+    if (!container || !orderData) return;
+
+    const normalStatuses = allStatuses.filter(s => s.step >= 0);
+    const currentStep = orderData.status_info ? orderData.status_info.step : 0;
+    const isCancelled = orderData.status === 'cancelled';
+    const progress = isCancelled ? 0 : orderData.progress || 0;
+
+    // 节点 HTML
+    const nodesHTML = normalStatuses.map((s, idx) => {
+        const isCompleted = s.step <= currentStep && !isCancelled;
+        const isCurrent = s.step === currentStep && !isCancelled;
+        const style = statusStyleMap[s.key] || statusStyleMap.pending;
+
+        return `
+            <div style="text-align: center; flex: 1; position: relative;">
+                <div style="width: 40px; height: 40px; margin: 0 auto 8px; border-radius: 50%;
+                     background: ${isCompleted ? style.color : 'rgba(255,255,255,0.05)'};
+                     border: 2px solid ${isCompleted ? style.color : 'rgba(255,255,255,0.15)'};
+                     display: flex; align-items: center; justify-content: center; font-size: 18px;
+                     box-shadow: ${isCurrent ? '0 0 15px ' + style.color + ', 0 0 30px ' + style.color + '60' : (isCompleted ? '0 0 8px ' + style.color + '60' : 'none')};
+                     ${isCurrent ? 'animation: pulseGlow 1.5s infinite;' : ''}
+                     transition: all 0.3s ease;">
+                    ${isCompleted && !isCurrent ? '✓' : s.icon}
+                </div>
+                <div style="font-size: 11px; font-family: var(--font-display); color: ${isCompleted ? style.color : 'var(--text-muted)'}; letter-spacing: 0.5px; text-transform: uppercase; ${isCompleted ? 'text-shadow: 0 0 4px ' + style.color : ''};">
+                    ${s.label}
+                </div>
+                <div style="font-size: 10px; font-family: var(--font-mono); color: var(--text-muted); margin-top: 4px;">
+                    ${getStatusTime(s.key)}
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    // 进度条背景连线
+    const lineHTML = `
+        <div style="position: absolute; top: 20px; left: 12.5%; right: 12.5%; height: 3px; background: rgba(255,255,255,0.08); z-index: 0;"></div>
+        <div style="position: absolute; top: 20px; left: 12.5%; width: ${isCancelled ? 0 : progress}%; height: 3px;
+             background: linear-gradient(90deg, var(--neon-cyan), var(--neon-magenta));
+             box-shadow: 0 0 10px var(--neon-cyan);
+             transition: width 0.5s ease; z-index: 0;"></div>
+    `;
+
+    if (isCancelled) {
+        container.innerHTML = `
+            <div style="text-align: center; padding: 20px 0;">
+                <div style="font-size: 48px; margin-bottom: 12px; opacity: 0.6;">❌</div>
+                <div style="font-family: var(--font-display); font-size: 16px; color: #ef4444; letter-spacing: 2px; text-shadow: 0 0 8px rgba(239,68,68,0.4);">
+                    订单已取消
+                </div>
+                <div style="font-size: 12px; color: var(--text-muted); margin-top: 6px; font-family: var(--font-mono);">
+                    取消时间：${formatDateTime(orderData.cancelled_at)}
+                </div>
+            </div>
+        `;
+    } else {
+        container.innerHTML = `
+            <div style="position: relative; padding: 10px 0 20px;">
+                ${lineHTML}
+                <div style="display: flex; justify-content: space-between; position: relative; z-index: 1;">
+                    ${nodesHTML}
+                </div>
+            </div>
+        `;
+    }
+}
+
+function getStatusTime(statusKey) {
+    if (!orderData) return '--';
+    const timeMap = {
+        'pending': orderData.order_date,
+        'confirmed': orderData.confirmed_at,
+        'shipped': orderData.shipped_at,
+        'completed': orderData.completed_at,
+    };
+    const time = timeMap[statusKey];
+    return time ? formatShortDate(time) : '--';
+}
+
+// ========== 收货信息渲染 ==========
+
+function renderShippingInfo() {
+    const container = document.getElementById('shipping-info');
+    if (!container || !orderData) return;
+
+    container.innerHTML = `
+        <ul class="info-list">
+            <li>
+                <span class="info-label">联系人</span>
+                <span class="info-value">${escapeHtml(orderData.contact_name || '--')}</span>
+            </li>
+            <li>
+                <span class="info-label">联系电话</span>
+                <span class="info-value" style="font-family: var(--font-mono); color: var(--neon-cyan);">${escapeHtml(orderData.contact_phone || '--')}</span>
+            </li>
+            <li style="border-bottom: none;">
+                <span class="info-label">收货地址</span>
+                <span class="info-value">${escapeHtml(orderData.shipping_address || '--')}</span>
+            </li>
+        </ul>
+    `;
+
+    // 根据状态控制编辑按钮显示
+    const editBtn = document.getElementById('edit-shipping-btn');
+    if (editBtn) {
+        const canEdit = orderData.status === 'pending' || orderData.status === 'confirmed';
+        editBtn.style.display = canEdit ? '' : 'none';
+    }
+}
+
+// ========== 商品明细渲染 ==========
+
+function renderItems() {
+    const container = document.getElementById('items-section');
+    if (!container || !orderData) return;
+
+    const items = orderData.items || [];
+
+    if (items.length === 0) {
+        container.innerHTML = `
+            <div style="text-align: center; padding: 30px 0; color: var(--text-muted);">
+                <div style="font-size: 32px; margin-bottom: 8px;">📦</div>
+                <div>暂无商品</div>
+            </div>
+        `;
+        return;
+    }
+
+    const itemsHTML = items.map((item, idx) => `
+        <tr>
+            <td style="text-align: center; color: var(--text-muted); font-family: var(--font-mono); font-size: 11px;">${idx + 1}</td>
+            <td>
+                <div style="font-weight: 600; color: var(--text-primary); margin-bottom: 2px;">${escapeHtml(item.product_name)}</div>
+                <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-mono);">
+                    SKU: ${escapeHtml(item.product_sku || '--')}
+                    ${item.product_spec ? ' · ' + escapeHtml(item.product_spec) : ''}
+                </div>
+            </td>
+            <td style="text-align: right; font-family: var(--font-mono); color: var(--neon-cyan);">¥${parseFloat(item.unit_price).toFixed(2)}</td>
+            <td style="text-align: center; font-family: var(--font-mono);">
+                <span style="display: inline-block; min-width: 40px; padding: 4px 12px; background: rgba(0,240,255,0.1); border: 1px solid rgba(0,240,255,0.2); color: var(--neon-cyan);">
+                    ${item.quantity}
+                </span>
+            </td>
+            <td style="text-align: right; font-family: var(--font-mono); font-weight: 600; color: var(--neon-magenta); text-shadow: 0 0 4px rgba(255,0,255,0.3);">
+                ¥${parseFloat(item.subtotal).toFixed(2)}
+            </td>
+        </tr>
+    `).join('');
+
+    container.innerHTML = `
+        <table style="width: 100%; border-collapse: collapse;">
+            <thead>
+                <tr style="border-bottom: 1px solid rgba(0,240,255,0.2);">
+                    <th style="padding: 10px 8px; text-align: left; font-family: var(--font-display); font-size: 11px; color: var(--neon-cyan); letter-spacing: 1px; text-transform: uppercase; width: 40px;">#</th>
+                    <th style="padding: 10px 8px; text-align: left; font-family: var(--font-display); font-size: 11px; color: var(--neon-cyan); letter-spacing: 1px; text-transform: uppercase;">产品信息</th>
+                    <th style="padding: 10px 8px; text-align: right; font-family: var(--font-display); font-size: 11px; color: var(--neon-cyan); letter-spacing: 1px; text-transform: uppercase; width: 100px;">单价</th>
+                    <th style="padding: 10px 8px; text-align: center; font-family: var(--font-display); font-size: 11px; color: var(--neon-cyan); letter-spacing: 1px; text-transform: uppercase; width: 80px;">数量</th>
+                    <th style="padding: 10px 8px; text-align: right; font-family: var(--font-display); font-size: 11px; color: var(--neon-cyan); letter-spacing: 1px; text-transform: uppercase; width: 110px;">小计</th>
+                </tr>
+            </thead>
+            <tbody>
+                ${itemsHTML}
+            </tbody>
+        </table>
+        <!-- 金额汇总 -->
+        <div style="margin-top: 16px; padding-top: 16px; border-top: 1px dashed rgba(0,240,255,0.15);">
+            <div style="display: flex; justify-content: flex-end; gap: 24px; margin-bottom: 8px;">
+                <span style="color: var(--text-secondary); font-size: 13px;">商品小计</span>
+                <span style="font-family: var(--font-mono); color: var(--text-primary);">¥${parseFloat(orderData.subtotal).toFixed(2)}</span>
+            </div>
+            ${orderData.discount > 0 ? `
+            <div style="display: flex; justify-content: flex-end; gap: 24px; margin-bottom: 8px;">
+                <span style="color: var(--text-secondary); font-size: 13px;">折扣</span>
+                <span style="font-family: var(--font-mono); color: var(--neon-green);">-¥${parseFloat(orderData.discount).toFixed(2)}</span>
+            </div>
+            ` : ''}
+            <div style="display: flex; justify-content: flex-end; gap: 24px; margin-bottom: 8px;">
+                <span style="color: var(--text-secondary); font-size: 13px;">运费</span>
+                <span style="font-family: var(--font-mono); color: ${orderData.shipping_fee > 0 ? 'var(--neon-yellow)' : 'var(--text-primary)'};">
+                    ${orderData.shipping_fee > 0 ? '+¥' + parseFloat(orderData.shipping_fee).toFixed(2) : '免运费'}
+                </span>
+            </div>
+            <div style="display: flex; justify-content: flex-end; gap: 24px; padding-top: 10px; border-top: 1px solid rgba(0,240,255,0.15);">
+                <span style="font-weight: 600; color: var(--text-primary); font-size: 14px;">订单总额</span>
+                <span style="font-family: var(--font-mono); font-size: 20px; font-weight: 900; color: var(--neon-magenta); text-shadow: 0 0 10px rgba(255,0,255,0.4);">
+                    ¥${parseFloat(orderData.total_amount).toFixed(2)}
+                </span>
+            </div>
+        </div>
+    `;
+
+    // 根据状态控制编辑按钮显示
+    const editBtn = document.getElementById('edit-items-btn');
+    if (editBtn) {
+        const canEdit = orderData.status === 'pending' || orderData.status === 'confirmed';
+        editBtn.style.display = canEdit ? '' : 'none';
+    }
+}
+
+// ========== 物流信息渲染 ==========
+
+function renderShipment() {
+    const container = document.getElementById('shipment-section');
+    const sectionContainer = document.getElementById('shipment-section-container');
+    if (!container || !sectionContainer || !orderData) return;
+
+    const shipment = orderData.shipment;
+    if (!shipment) {
+        sectionContainer.style.display = 'none';
+        return;
+    }
+
+    sectionContainer.style.display = '';
+    const progress = shipment.progress || 0;
+    const statusInfo = shipment.status_info || { color: '#8b5cf6', label: '运输中', icon: '🚚' };
+
+    // 最新一条轨迹
+    const events = shipment.tracking_events || [];
+    const latestEvent = events.length > 0
+        ? events.slice().sort((a, b) => new Date(b.event_time) - new Date(a.event_time))[0]
+        : null;
+
+    container.innerHTML = `
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px;">
+            <div>
+                <div style="font-family: var(--font-mono); font-size: 16px; color: var(--neon-cyan); text-shadow: 0 0 6px rgba(0,240,255,0.4); margin-bottom: 4px;">
+                    ${escapeHtml(shipment.tracking_number || '--')}
+                </div>
+                <div style="font-size: 12px; color: var(--text-secondary);">
+                    承运商: <span style="color: var(--neon-magenta);">${escapeHtml(shipment.carrier || '--')}</span>
+                </div>
+            </div>
+            <span class="tag" style="border-color: ${statusInfo.color}; color: ${statusInfo.color}; background: ${statusInfo.color}20; text-shadow: 0 0 4px ${statusInfo.color};">
+                ${statusInfo.icon || '📦'} ${statusInfo.label || '未知'}
+            </span>
+        </div>
+
+        <!-- 进度条 -->
+        <div style="position: relative; height: 6px; background: rgba(0,240,255,0.1); margin-bottom: 12px; overflow: hidden; clip-path: polygon(0 0, 100% 0, 99% 100%, 1% 100%);">
+            <div style="position: absolute; top: 0; left: 0; height: 100%; width: ${progress}%;
+                 background: linear-gradient(90deg, ${statusInfo.color}, var(--neon-cyan));
+                 box-shadow: 0 0 10px ${statusInfo.color};
+                 transition: width 0.5s ease;">
+                <div style="position: absolute; top: 0; right: 0; width: 20px; height: 100%;
+                     background: linear-gradient(90deg, transparent, rgba(255,255,255,0.5), transparent);
+                     animation: progressShine 1.5s infinite;"></div>
+            </div>
+        </div>
+
+        <div style="display: flex; justify-content: space-between; font-size: 11px; font-family: var(--font-mono); color: var(--text-muted); margin-bottom: 12px;">
+            <span>📤 发货: ${shipment.shipped_at ? formatShortDate(shipment.shipped_at) : '--'}</span>
+            <span>🎯 预计: ${shipment.estimated_arrival ? formatShortDate(shipment.estimated_arrival) : '--'}</span>
+            <span>✅ 签收: ${shipment.delivered_at ? formatShortDate(shipment.delivered_at) : '--'}</span>
+        </div>
+
+        <!-- 最新轨迹 -->
+        ${latestEvent ? `
+        <div style="padding: 10px 12px; background: rgba(139, 92, 246, 0.08); border-left: 2px solid #8b5cf6; margin-bottom: 12px; border-radius: 0 4px 4px 0;">
+            <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 2px;">
+                📍 ${escapeHtml(latestEvent.location || '')} · ${formatShortDate(latestEvent.event_time)}
+            </div>
+            <div style="font-size: 12px; color: var(--text-primary);">
+                ${escapeHtml(latestEvent.description || '')}
+            </div>
+        </div>
+        ` : ''}
+
+        <button class="btn btn-sm btn-primary" style="width: 100%;" onclick="viewShipmentDetail()">
+            📡 查看完整物流轨迹 →
+        </button>
+    `;
+}
+
+function viewShipmentDetail() {
+    if (orderData && orderData.shipment) {
+        // 跳转到物流跟踪页并带上运单ID，自动打开详情
+        spaNavigate(`/shipments?shipment_id=${orderData.shipment.id}`);
+    }
+}
+
+// ========== 备注渲染 ==========
+
+function renderNotes() {
+    const container = document.getElementById('notes-section');
+    if (!container || !orderData) return;
+
+    const notes = orderData.notes || '';
+    if (!notes.trim()) {
+        container.innerHTML = `
+            <div style="color: var(--text-muted); font-size: 13px; text-align: center; padding: 10px 0;">
+                暂无备注
+            </div>
+        `;
+    } else {
+        container.innerHTML = `
+            <div style="padding: 12px 16px; background: rgba(255,242,0,0.05); border-left: 2px solid var(--neon-yellow); font-size: 13px; color: var(--text-primary); line-height: 1.6;">
+                ${escapeHtml(notes)}
+            </div>
+        `;
+    }
+}
+
+// ========== 客户信息渲染 ==========
+
+function renderCustomerInfo() {
+    const container = document.getElementById('customer-info-section');
+    if (!container || !orderData) return;
+
+    const customer = orderData.customer;
+    if (!customer) {
+        container.innerHTML = '<div style="color: var(--text-muted); font-size: 12px; text-align: center;">无客户信息</div>';
+        return;
+    }
+
+    container.innerHTML = `
+        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px dashed rgba(0,240,255,0.1);">
+            <div class="avatar detail-avatar" style="width: 48px; height: 48px; font-size: 20px; background: ${getAvatarColor(customer.name)}; color: white; border-radius: 50%; display: flex; align-items: center; justify-content-center; font-weight: 600; flex-shrink: 0;">
+                ${getInitials(customer.name)}
+            </div>
+            <div style="flex: 1; min-width: 0;">
+                <div style="font-weight: 600; color: var(--text-primary); margin-bottom: 2px;">${escapeHtml(customer.name)}</div>
+                <div style="font-size: 12px; color: var(--neon-cyan); font-family: var(--font-mono);">${escapeHtml(customer.title || '--')}</div>
+            </div>
+        </div>
+        <ul class="info-list" style="font-size: 12px;">
+            <li>
+                <span class="info-label" style="width: 70px; font-size: 11px;">公司</span>
+                <span class="info-value">${escapeHtml(customer.company || '--')}</span>
+            </li>
+            <li>
+                <span class="info-label" style="width: 70px; font-size: 11px;">电话</span>
+                <span class="info-value" style="font-family: var(--font-mono); color: var(--neon-cyan); font-size: 12px;">${escapeHtml(customer.phone || '--')}</span>
+            </li>
+            <li style="border-bottom: none;">
+                <span class="info-label" style="width: 70px; font-size: 11px;">邮箱</span>
+                <span class="info-value" style="font-size: 12px;">${escapeHtml(customer.email || '--')}</span>
+            </li>
+        </ul>
+        <button class="btn btn-sm btn-primary" style="width: 100%; margin-top: 14px;" onclick="viewCustomerDetail()">
+            👁️ 查看客户详情
+        </button>
+    `;
+}
+
+function viewCustomerDetail() {
+    if (orderData && orderData.customer_id) {
+        spaNavigate(`/customers/${orderData.customer_id}`);
+    }
+}
+
+// ========== 订单金额渲染 ==========
+
+function renderAmount() {
+    const container = document.getElementById('amount-section');
+    if (!container || !orderData) return;
+
+    container.innerHTML = `
+        <div style="margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px dashed rgba(0,240,255,0.1);">
+            <div style="font-family: var(--font-display); font-size: 10px; color: var(--text-muted); letter-spacing: 1px; text-transform: uppercase; margin-bottom: 8px;">订单总额</div>
+            <div style="font-family: var(--font-mono); font-size: 28px; font-weight: 900; color: var(--neon-magenta); text-shadow: 0 0 12px rgba(255,0,255,0.4);">
+                ¥${parseFloat(orderData.total_amount).toFixed(2)}
+            </div>
+        </div>
+        <ul class="info-list" style="font-size: 12px;">
+            <li>
+                <span class="info-label" style="width: 70px; font-size: 11px;">商品小计</span>
+                <span class="info-value" style="font-family: var(--font-mono);">¥${parseFloat(orderData.subtotal).toFixed(2)}</span>
+            </li>
+            <li>
+                <span class="info-label" style="width: 70px; font-size: 11px;">折扣</span>
+                <span class="info-value" style="font-family: var(--font-mono); color: var(--neon-green);">-¥${parseFloat(orderData.discount).toFixed(2)}</span>
+            </li>
+            <li>
+                <span class="info-label" style="width: 70px; font-size: 11px;">运费</span>
+                <span class="info-value" style="font-family: var(--font-mono); color: var(--neon-yellow);">+¥${parseFloat(orderData.shipping_fee).toFixed(2)}</span>
+            </li>
+            <li style="border-bottom: none;">
+                <span class="info-label" style="width: 70px; font-size: 11px;">商品件数</span>
+                <span class="info-value" style="font-family: var(--font-mono); color: var(--neon-cyan);">${orderData.item_count || 0} 件</span>
+            </li>
+        </ul>
+    `;
+}
+
+// ========== 订单信息渲染 ==========
+
+function renderOrderInfo() {
+    const container = document.getElementById('order-info-section');
+    if (!container || !orderData) return;
+
+    container.innerHTML = `
+        <ul class="info-list" style="font-size: 12px;">
+            <li>
+                <span class="info-label" style="width: 70px; font-size: 11px;">订单ID</span>
+                <span class="info-value" style="font-family: var(--font-mono); color: var(--neon-cyan);">#${orderData.id}</span>
+            </li>
+            <li>
+                <span class="info-label" style="width: 70px; font-size: 11px;">下单时间</span>
+                <span class="info-value" style="font-family: var(--font-mono); font-size: 11px;">${formatDateTime(orderData.order_date)}</span>
+            </li>
+            <li>
+                <span class="info-label" style="width: 70px; font-size: 11px;">更新时间</span>
+                <span class="info-value" style="font-family: var(--font-mono); font-size: 11px;">${formatDateTime(orderData.updated_at)}</span>
+            </li>
+            <li style="border-bottom: none;">
+                <span class="info-label" style="width: 70px; font-size: 11px;">订单状态</span>
+                <span class="info-value" style="font-family: var(--font-mono); font-size: 11px; text-transform: uppercase;">${orderData.status}</span>
+            </li>
+        </ul>
+    `;
+}
+
+// ========== 底部操作按钮 ==========
+
+function renderBottomActions() {
+    const container = document.getElementById('bottom-actions');
+    if (!container || !orderData) return;
+
+    const normalStatuses = allStatuses.filter(s => s.step >= 0);
+    const currentIdx = normalStatuses.findIndex(s => s.key === orderData.status);
+    const canAdvance = currentIdx >= 0 && currentIdx < normalStatuses.length - 1;
+    const canCancel = orderData.status === 'pending' || orderData.status === 'confirmed';
+
+    let buttonsHTML = '';
+
+    if (canAdvance) {
+        const nextStatus = normalStatuses[currentIdx + 1];
+        buttonsHTML += `
+            <button class="btn btn-primary btn-lg" onclick="advanceOrder()">
+                ⏭️ 推进到 ${nextStatus.icon} ${nextStatus.label}
+            </button>
+        `;
+    }
+
+    if (canCancel) {
+        buttonsHTML += `
+            <button class="btn btn-lg" onclick="cancelOrder()" style="border-color: #ef4444; color: #ef4444;">
+                ❌ 取消订单
+            </button>
+        `;
+    }
+
+    container.innerHTML = buttonsHTML;
+}
+
+function updateActionButtons() {
+    if (!orderData) return;
+
+    const normalStatuses = allStatuses.filter(s => s.step >= 0);
+    const currentIdx = normalStatuses.findIndex(s => s.key === orderData.status);
+    const canAdvance = currentIdx >= 0 && currentIdx < normalStatuses.length - 1;
+    const canCancel = orderData.status === 'pending' || orderData.status === 'confirmed';
+
+    // 顶部推进按钮
+    const advanceBtnTop = document.getElementById('advance-btn-top');
+    const advanceBtnHeader = document.getElementById('advance-btn-header');
+    if (advanceBtnTop) advanceBtnTop.style.display = canAdvance ? '' : 'none';
+    if (advanceBtnHeader) advanceBtnHeader.style.display = canAdvance ? '' : 'none';
+
+    // 取消按钮
+    const cancelBtnHeader = document.getElementById('cancel-btn-header');
+    if (cancelBtnHeader) cancelBtnHeader.style.display = canCancel ? '' : 'none';
+
+    // 更新推进按钮文字
+    if (canAdvance) {
+        const nextStatus = normalStatuses[currentIdx + 1];
+        if (advanceBtnTop) advanceBtnTop.textContent = `⏭️ 推进到 ${nextStatus.icon} ${nextStatus.label}`;
+        if (advanceBtnHeader) advanceBtnHeader.textContent = `⏭️ 推进到 ${nextStatus.icon} ${nextStatus.label}`;
+    }
+}
+
+// ========== 推进订单状态 ==========
+
+function advanceOrder() {
+    if (!orderData) return;
+
+    // 待确认 → 已确认：直接推进
+    if (orderData.status === 'pending') {
+        confirmAdvance();
+        return;
+    }
+
+    // 已确认 → 已发货：弹出确认框（填写快递单号、快递公司）
+    if (orderData.status === 'confirmed') {
+        openShipConfirmModal();
+        return;
+    }
+
+    // 已发货 → 已完成：确认签收
+    if (orderData.status === 'shipped') {
+        openCompleteConfirmModal();
+        return;
+    }
+}
+
+async function confirmAdvance() {
+    try {
+        const updated = await api(`/api/orders/${orderData.id}/advance`, { method: 'POST' });
+        orderData = updated;
+        renderAll();
+        showToast('订单状态已推进', 'success');
+    } catch (err) {
+        // API 函数已经 showToast 了
+    }
+}
+
+// 发货确认弹窗
+function openShipConfirmModal() {
+    const content = `
+        <div class="form-group">
+            <label class="form-label">物流单号</label>
+            <input type="text" class="form-input" id="ship-tracking-input" placeholder="留空自动生成">
+        </div>
+        <div class="form-group">
+            <label class="form-label">快递公司</label>
+            <input type="text" class="form-input" id="ship-carrier-input" placeholder="如：顺丰、京东物流" value="系统发货">
+        </div>
+        <div style="padding: 10px 14px; background: rgba(0,240,255,0.05); border: 1px solid rgba(0,240,255,0.15); font-size: 12px; color: var(--text-secondary); line-height: 1.6;">
+            <div style="color: var(--neon-cyan); margin-bottom: 4px;">⚠️ 发货后将自动：</div>
+            <div>• 生成物流运单</div>
+            <div>• 扣减产品库存</div>
+            <div>• 生成库存变动记录</div>
+        </div>
+    `;
+
+    const footer = `
+        <button class="btn" onclick="closeModal()">取消</button>
+        <button class="btn btn-primary" onclick="confirmShipAdvance()">🚀 确认发货</button>
+    `;
+
+    openModal('确认发货', content, footer);
+
+    setTimeout(() => {
+        const input = document.getElementById('ship-tracking-input');
+        if (input) input.focus();
+    }, 100);
+}
+
+async function confirmShipAdvance() {
+    const trackingNumber = document.getElementById('ship-tracking-input').value.trim();
+    const carrier = document.getElementById('ship-carrier-input').value.trim();
+
+    const btn = event.target;
+    btn.disabled = true;
+    btn.textContent = '⏳ 处理中...';
+
+    try {
+        const body = {};
+        if (trackingNumber) body.tracking_number = trackingNumber;
+        if (carrier) body.carrier = carrier;
+
+        const updated = await api(`/api/orders/${orderData.id}/advance`, {
+            method: 'POST',
+            body: body
+        });
+        orderData = updated;
+        closeModal();
+        renderAll();
+        showToast('已发货，物流单已生成', 'success');
+    } catch (err) {
+        btn.disabled = false;
+        btn.textContent = '🚀 确认发货';
+    }
+}
+
+// 完成确认弹窗
+function openCompleteConfirmModal() {
+    const content = `
+        <div style="text-align: center; padding: 20px 0;">
+            <div style="font-size: 48px; margin-bottom: 16px;">🎉</div>
+            <div style="font-size: 16px; color: var(--text-primary); margin-bottom: 8px;">确认订单已完成？</div>
+            <div style="font-size: 13px; color: var(--text-secondary);">
+                订单号: <span style="color: var(--neon-cyan); font-family: var(--font-mono);">${escapeHtml(orderData.order_no)}</span>
+            </div>
+            <div style="font-size: 13px; color: var(--text-secondary); margin-top: 4px;">
+                金额: <span style="color: var(--neon-magenta); font-family: var(--font-mono);">¥${parseFloat(orderData.total_amount).toFixed(2)}</span>
+            </div>
+        </div>
+    `;
+
+    const footer = `
+        <button class="btn" onclick="closeModal()">取消</button>
+        <button class="btn btn-primary" onclick="confirmCompleteAdvance()">✅ 确认签收</button>
+    `;
+
+    openModal('确认完成', content, footer);
+}
+
+async function confirmCompleteAdvance() {
+    const btn = event.target;
+    btn.disabled = true;
+    btn.textContent = '⏳ 处理中...';
+
+    try {
+        const updated = await api(`/api/orders/${orderData.id}/advance`, { method: 'POST' });
+        orderData = updated;
+        closeModal();
+        renderAll();
+        showToast('订单已完成', 'success');
+    } catch (err) {
+        btn.disabled = false;
+        btn.textContent = '✅ 确认签收';
+    }
+}
+
+// ========== 取消订单 ==========
+
+function cancelOrder() {
+    if (!orderData) return;
+
+    const content = `
+        <div style="text-align: center; padding: 20px 0;">
+            <div style="font-size: 48px; margin-bottom: 16px;">❌</div>
+            <div style="font-size: 16px; color: var(--text-primary); margin-bottom: 8px;">确认取消此订单？</div>
+            <div style="font-size: 13px; color: var(--text-secondary);">
+                订单号: <span style="color: var(--neon-cyan); font-family: var(--font-mono);">${escapeHtml(orderData.order_no)}</span>
+            </div>
+            <div style="margin-top: 12px; padding: 10px 14px; background: rgba(239,68,68,0.05); border: 1px solid rgba(239,68,68,0.2); font-size: 12px; color: #f87171; text-align: left;">
+                ⚠️ 取消后订单将无法恢复，但已发货的物流单不受影响。
+            </div>
+        </div>
+    `;
+
+    const footer = `
+        <button class="btn" onclick="closeModal()">再想想</button>
+        <button class="btn" style="border-color: #ef4444; color: #ef4444;" onclick="confirmCancelOrder()">确认取消</button>
+    `;
+
+    openModal('取消订单', content, footer);
+}
+
+async function confirmCancelOrder() {
+    const btn = event.target;
+    btn.disabled = true;
+    btn.textContent = '⏳ 处理中...';
+
+    try {
+        const updated = await api(`/api/orders/${orderData.id}/cancel`, { method: 'POST' });
+        orderData = updated;
+        closeModal();
+        renderAll();
+        showToast('订单已取消', 'success');
+    } catch (err) {
+        btn.disabled = false;
+        btn.textContent = '确认取消';
+    }
+}
+
+// ========== 删除订单 ==========
+
+function deleteOrder() {
+    if (!orderData) return;
+
+    const content = `
+        <div style="text-align: center; padding: 20px 0;">
+            <div style="font-size: 48px; margin-bottom: 16px;">🗑️</div>
+            <div style="font-size: 16px; color: var(--text-primary); margin-bottom: 8px;">确认删除此订单？</div>
+            <div style="font-size: 13px; color: var(--text-secondary); margin-bottom: 12px;">
+                订单号: <span style="color: var(--neon-cyan); font-family: var(--font-mono);">${escapeHtml(orderData.order_no)}</span>
+            </div>
+            <div style="padding: 10px 14px; background: rgba(239,68,68,0.05); border: 1px solid rgba(239,68,68,0.2); font-size: 12px; color: #f87171; text-align: left; line-height: 1.6;">
+                ⚠️ 此操作不可恢复！<br>
+                删除后订单记录将永久消失。
+            </div>
+        </div>
+    `;
+
+    const footer = `
+        <button class="btn" onclick="closeModal()">取消</button>
+        <button class="btn" style="border-color: #ef4444; color: #ef4444;" onclick="confirmDeleteOrder()">确认删除</button>
+    `;
+
+    openModal('删除订单', content, footer);
+}
+
+async function confirmDeleteOrder() {
+    const btn = event.target;
+    btn.disabled = true;
+    btn.textContent = '⏳ 处理中...';
+
+    try {
+        await api(`/api/orders/${orderData.id}`, { method: 'DELETE' });
+        closeModal();
+        showToast('订单已删除', 'success');
+        // 返回列表页
+        setTimeout(() => {
+            spaNavigate('/orders');
+        }, 800);
+    } catch (err) {
+        btn.disabled = false;
+        btn.textContent = '确认删除';
+    }
+}
+
+// ========== 编辑收货信息 ==========
+
+function openShippingEditModal() {
+    if (!orderData) return;
+
+    const content = `
+        <div class="form-group">
+            <label class="form-label">联系人</label>
+            <input type="text" class="form-input" id="edit-contact-name" value="${escapeHtml(orderData.contact_name || '')}">
+        </div>
+        <div class="form-group">
+            <label class="form-label">联系电话</label>
+            <input type="text" class="form-input" id="edit-contact-phone" value="${escapeHtml(orderData.contact_phone || '')}">
+        </div>
+        <div class="form-group">
+            <label class="form-label">收货地址</label>
+            <textarea class="form-textarea" id="edit-shipping-address" rows="2">${escapeHtml(orderData.shipping_address || '')}</textarea>
+        </div>
+    `;
+
+    const footer = `
+        <button class="btn" onclick="closeModal()">取消</button>
+        <button class="btn btn-primary" onclick="saveShippingEdit()">保存</button>
+    `;
+
+    openModal('编辑收货信息', content, footer);
+}
+
+async function saveShippingEdit() {
+    const contactName = document.getElementById('edit-contact-name').value.trim();
+    const contactPhone = document.getElementById('edit-contact-phone').value.trim();
+    const shippingAddress = document.getElementById('edit-shipping-address').value.trim();
+
+    if (!contactName) {
+        showToast('请输入联系人', 'error');
+        return;
+    }
+
+    const btn = event.target;
+    btn.disabled = true;
+    btn.textContent = '⏳ 保存中...';
+
+    try {
+        const updated = await api(`/api/orders/${orderData.id}`, {
+            method: 'PUT',
+            body: {
+                contact_name: contactName,
+                contact_phone: contactPhone,
+                shipping_address: shippingAddress,
+            }
+        });
+        orderData = updated;
+        closeModal();
+        renderShippingInfo();
+        renderHeader();
+        showToast('收货信息已更新', 'success');
+    } catch (err) {
+        btn.disabled = false;
+        btn.textContent = '保存';
+    }
+}
+
+// ========== 编辑商品明细 ==========
+
+function openItemsEditModal() {
+    if (!orderData || !allProducts.length) return;
+
+    const items = orderData.items || [];
+
+    const productOptions = allProducts.map(p =>
+        `<option value="${p.id}" data-price="${p.selling_price}">${escapeHtml(p.name)} (${escapeHtml(p.sku || '')}) - ¥${p.selling_price}</option>`
+    ).join('');
+
+    const itemsRows = items.map((item, idx) => `
+        <tr data-idx="${idx}">
+            <td style="padding: 6px; width: 45%;">
+                <select class="form-select edit-item-product" style="font-size: 12px; padding: 6px 10px;" onchange="updateItemSubtotal(this)">
+                    <option value="">选择产品</option>
+                    ${allProducts.map(p =>
+                        `<option value="${p.id}" data-price="${p.selling_price}" ${p.id === item.product_id ? 'selected' : ''}>${escapeHtml(p.name)}</option>`
+                    ).join('')}
+                </select>
+            </td>
+            <td style="padding: 6px; width: 20%;">
+                <input type="number" class="form-input edit-item-qty" value="${item.quantity}" min="1" style="font-size: 12px; padding: 6px 10px; text-align: center;" onchange="updateItemSubtotal(this)">
+            </td>
+            <td style="padding: 6px; width: 20%; text-align: right; font-family: var(--font-mono); color: var(--neon-cyan); font-size: 12px;">
+                <span class="edit-item-price">¥${parseFloat(item.unit_price).toFixed(2)}</span>
+            </td>
+            <td style="padding: 6px; width: 15%;">
+                <button class="btn btn-sm" onclick="removeEditItem(this)" style="border-color: #ef4444; color: #ef4444; padding: 4px 10px; font-size: 12px;">删除</button>
+            </td>
+        </tr>
+    `).join('');
+
+    const content = `
+        <div style="max-height: 400px; overflow-y: auto;">
+            <table style="width: 100%;" id="edit-items-table">
+                <thead>
+                    <tr style="border-bottom: 1px solid rgba(0,240,255,0.2);">
+                        <th style="padding: 8px; text-align: left; font-size: 11px; color: var(--neon-cyan); letter-spacing: 1px; text-transform: uppercase;">产品</th>
+                        <th style="padding: 8px; text-align: center; font-size: 11px; color: var(--neon-cyan); letter-spacing: 1px; text-transform: uppercase;">数量</th>
+                        <th style="padding: 8px; text-align: right; font-size: 11px; color: var(--neon-cyan); letter-spacing: 1px; text-transform: uppercase;">单价</th>
+                        <th style="padding: 8px; width: 60px;"></th>
+                    </tr>
+                </thead>
+                <tbody id="edit-items-body">
+                    ${itemsRows}
+                </tbody>
+            </table>
+        </div>
+        <div style="margin-top: 12px; display: flex; justify-content: space-between; align-items: center;">
+            <button class="btn btn-sm" onclick="addEditItem()" style="border-color: var(--neon-green); color: var(--neon-green);">+ 添加商品</button>
+            <div style="font-size: 13px; color: var(--text-secondary);">
+                合计: <span id="edit-total-amount" style="font-family: var(--font-mono); color: var(--neon-magenta); font-weight: 600;">¥${parseFloat(orderData.total_amount).toFixed(2)}</span>
+            </div>
+        </div>
+        <div style="margin-top: 12px; padding-top: 12px; border-top: 1px dashed rgba(0,240,255,0.1);">
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label">折扣金额</label>
+                    <input type="number" class="form-input" id="edit-discount" value="${orderData.discount || 0}" step="0.01" min="0">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">运费</label>
+                    <input type="number" class="form-input" id="edit-shipping-fee" value="${orderData.shipping_fee || 0}" step="0.01" min="0">
+                </div>
+            </div>
+        </div>
+    `;
+
+    const footer = `
+        <button class="btn" onclick="closeModal()">取消</button>
+        <button class="btn btn-primary" onclick="saveItemsEdit()">保存</button>
+    `;
+
+    openModal('编辑商品明细', content, footer);
+}
+
+function addEditItem() {
+    const tbody = document.getElementById('edit-items-body');
+    if (!tbody) return;
+
+    const productOptions = allProducts.map(p =>
+        `<option value="${p.id}" data-price="${p.selling_price}">${escapeHtml(p.name)}</option>`
+    ).join('');
+
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+        <td style="padding: 6px; width: 45%;">
+            <select class="form-select edit-item-product" style="font-size: 12px; padding: 6px 10px;" onchange="updateItemSubtotal(this)">
+                <option value="">选择产品</option>
+                ${productOptions}
+            </select>
+        </td>
+        <td style="padding: 6px; width: 20%;">
+            <input type="number" class="form-input edit-item-qty" value="1" min="1" style="font-size: 12px; padding: 6px 10px; text-align: center;" onchange="updateItemSubtotal(this)">
+        </td>
+        <td style="padding: 6px; width: 20%; text-align: right; font-family: var(--font-mono); color: var(--neon-cyan); font-size: 12px;">
+            <span class="edit-item-price">¥0.00</span>
+        </td>
+        <td style="padding: 6px; width: 15%;">
+            <button class="btn btn-sm" onclick="removeEditItem(this)" style="border-color: #ef4444; color: #ef4444; padding: 4px 10px; font-size: 12px;">删除</button>
+        </td>
+    `;
+    tbody.appendChild(tr);
+    recalcEditTotal();
+}
+
+function removeEditItem(btn) {
+    const tr = btn.closest('tr');
+    if (tr) {
+        tr.remove();
+        recalcEditTotal();
+    }
+}
+
+function updateItemSubtotal(el) {
+    const tr = el.closest('tr');
+    if (!tr) return;
+
+    const productSelect = tr.querySelector('.edit-item-product');
+    const qtyInput = tr.querySelector('.edit-item-qty');
+    const priceSpan = tr.querySelector('.edit-item-price');
+
+    if (!productSelect || !qtyInput || !priceSpan) return;
+
+    const selectedOption = productSelect.options[productSelect.selectedIndex];
+    const price = selectedOption && selectedOption.dataset.price ? parseFloat(selectedOption.dataset.price) : 0;
+    const qty = parseInt(qtyInput.value) || 1;
+
+    priceSpan.textContent = `¥${(price * qty).toFixed(2)}`;
+    recalcEditTotal();
+}
+
+function recalcEditTotal() {
+    const tbody = document.getElementById('edit-items-body');
+    const totalEl = document.getElementById('edit-total-amount');
+    const discountEl = document.getElementById('edit-discount');
+    const shippingEl = document.getElementById('edit-shipping-fee');
+
+    if (!tbody || !totalEl) return;
+
+    let subtotal = 0;
+    tbody.querySelectorAll('tr').forEach(tr => {
+        const priceSpan = tr.querySelector('.edit-item-price');
+        if (priceSpan) {
+            const val = parseFloat(priceSpan.textContent.replace('¥', '')) || 0;
+            subtotal += val;
+        }
+    });
+
+    const discount = parseFloat(discountEl ? discountEl.value : 0) || 0;
+    const shipping = parseFloat(shippingEl ? shippingEl.value : 0) || 0;
+    const total = Math.max(0, subtotal - discount + shipping);
+
+    totalEl.textContent = `¥${total.toFixed(2)}`;
+}
+
+async function saveItemsEdit() {
+    const tbody = document.getElementById('edit-items-body');
+    if (!tbody) return;
+
+    const items = [];
+    const rows = tbody.querySelectorAll('tr');
+
+    for (const tr of rows) {
+        const productSelect = tr.querySelector('.edit-item-product');
+        const qtyInput = tr.querySelector('.edit-item-qty');
+        const productId = parseInt(productSelect.value);
+        const quantity = parseInt(qtyInput.value) || 1;
+
+        if (!productId) {
+            showToast('请选择所有行的产品', 'error');
+            return;
+        }
+
+        const selectedOption = productSelect.options[productSelect.selectedIndex];
+        const unitPrice = selectedOption && selectedOption.dataset.price ? parseFloat(selectedOption.dataset.price) : 0;
+
+        items.push({
+            product_id: productId,
+            quantity: quantity,
+            unit_price: unitPrice,
+        });
+    }
+
+    if (items.length === 0) {
+        showToast('至少需要一个商品', 'error');
+        return;
+    }
+
+    const discount = parseFloat(document.getElementById('edit-discount').value) || 0;
+    const shippingFee = parseFloat(document.getElementById('edit-shipping-fee').value) || 0;
+
+    const btn = event.target;
+    btn.disabled = true;
+    btn.textContent = '⏳ 保存中...';
+
+    try {
+        const updated = await api(`/api/orders/${orderData.id}`, {
+            method: 'PUT',
+            body: {
+                items: items,
+                discount: discount,
+                shipping_fee: shippingFee,
+            }
+        });
+        orderData = updated;
+        closeModal();
+        renderItems();
+        renderAmount();
+        showToast('商品明细已更新', 'success');
+    } catch (err) {
+        btn.disabled = false;
+        btn.textContent = '保存';
+    }
+}
+
+// ========== 编辑备注 ==========
+
+function openNotesEditModal() {
+    if (!orderData) return;
+
+    const content = `
+        <div class="form-group">
+            <label class="form-label">订单备注</label>
+            <textarea class="form-textarea" id="edit-notes-input" rows="4" placeholder="输入订单备注...">${escapeHtml(orderData.notes || '')}</textarea>
+        </div>
+    `;
+
+    const footer = `
+        <button class="btn" onclick="closeModal()">取消</button>
+        <button class="btn btn-primary" onclick="saveNotesEdit()">保存</button>
+    `;
+
+    openModal('编辑备注', content, footer);
+}
+
+async function saveNotesEdit() {
+    const notes = document.getElementById('edit-notes-input').value.trim();
+
+    const btn = event.target;
+    btn.disabled = true;
+    btn.textContent = '⏳ 保存中...';
+
+    try {
+        const updated = await api(`/api/orders/${orderData.id}`, {
+            method: 'PUT',
+            body: { notes: notes }
+        });
+        orderData = updated;
+        closeModal();
+        renderNotes();
+        showToast('备注已更新', 'success');
+    } catch (err) {
+        btn.disabled = false;
+        btn.textContent = '保存';
+    }
+}
+
+// ========== 返回列表 ==========
+
+function goBack() {
+    spaNavigate('/orders');
+}
+
+// ========== 工具函数 ==========
+
+function formatDateTime(isoStr) {
+    if (!isoStr) return '--';
+    let str = isoStr;
+    if (!/Z|[+-]\d{2}:?\d{2}$/.test(str)) {
+        str += 'Z';
+    }
+    const d = new Date(str);
+    const pad = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function formatShortDate(isoStr) {
+    if (!isoStr) return '--';
+    let str = isoStr;
+    if (!/Z|[+-]\d{2}:?\d{2}$/.test(str)) {
+        str += 'Z';
+    }
+    const d = new Date(str);
+    const pad = n => String(n).padStart(2, '0');
+    return `${pad(d.getMonth()+1)}/${pad(d.getDate())}`;
+}
+
+// 添加 CSS 动画
+const style = document.createElement('style');
+style.textContent = `
+    @keyframes progressShine {
+        0% { transform: translateX(-100%); }
+        100% { transform: translateX(400%); }
+    }
+    @keyframes pulseGlow {
+        0%, 100% { box-shadow: 0 0 15px currentColor, 0 0 30px currentColor; opacity: 1; }
+        50% { box-shadow: 0 0 25px currentColor, 0 0 50px currentColor; opacity: 0.8; }
+    }
+    .detail-header::after {
+        content: 'ORDER DETAIL v2.077' !important;
+    }
+
+    /* ========== 详情页大印章 ========== */
+    .stamp-big-complete {
+        position: absolute;
+        top: 50%;
+        right: 180px;
+        transform: translateY(-50%) rotate(-12deg);
+        width: 150px;
+        height: 150px;
+        z-index: 0;
+        opacity: 0.85;
+        pointer-events: none;
+        animation: bigStampAppear 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) 0.3s both;
+    }
+    .stamp-big-complete .stamp-big-inner {
+        width: 100%;
+        height: 100%;
+        border: 4px solid #05ffa1;
+        border-radius: 50%;
+        background: radial-gradient(circle, rgba(5,255,161,0.12) 0%, rgba(5,255,161,0.03) 65%, transparent 100%);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        box-shadow:
+            0 0 20px rgba(5,255,161,0.35),
+            0 0 45px rgba(5,255,161,0.15),
+            inset 0 0 20px rgba(5,255,161,0.08);
+        position: relative;
+    }
+    .stamp-big-complete .stamp-big-inner::before {
+        content: '';
+        position: absolute;
+        top: 6px;
+        left: 6px;
+        right: 6px;
+        bottom: 6px;
+        border: 1px dashed rgba(5,255,161,0.35);
+        border-radius: 50%;
+    }
+    .stamp-big-complete .stamp-big-inner::after {
+        content: '';
+        position: absolute;
+        top: -3px;
+        left: -3px;
+        right: -3px;
+        bottom: -3px;
+        border: 1px solid rgba(5,255,161,0.25);
+        border-radius: 50%;
+    }
+    .stamp-big-main {
+        font-family: var(--font-display);
+        font-size: 24px;
+        font-weight: 900;
+        color: #05ffa1;
+        text-shadow: 0 0 8px #05ffa1, 0 0 16px rgba(5,255,161,0.5);
+        letter-spacing: 3px;
+        line-height: 1.1;
+    }
+    .stamp-big-sub {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: rgba(5,255,161,0.7);
+        text-shadow: 0 0 4px rgba(5,255,161,0.3);
+        letter-spacing: 2px;
+        margin-top: 4px;
+    }
+    .stamp-big-rank {
+        position: absolute;
+        bottom: 22px;
+        right: 22px;
+        font-family: var(--font-display);
+        font-size: 14px;
+        font-weight: 900;
+        color: #ffd700;
+        text-shadow: 0 0 6px #ffd700, 0 0 14px rgba(255,215,0,0.5);
+        transform: rotate(10deg);
+        letter-spacing: 1px;
+    }
+    .stamp-big-date {
+        position: absolute;
+        bottom: 10px;
+        left: 50%;
+        transform: translateX(-50%);
+        font-family: var(--font-mono);
+        font-size: 9px;
+        color: rgba(5,255,161,0.5);
+        letter-spacing: 0.5px;
+    }
+
+    /* 已取消大印章 */
+    .stamp-big-cancelled {
+        position: absolute;
+        top: 50%;
+        right: 180px;
+        transform: translateY(-50%) rotate(-10deg);
+        width: 170px;
+        height: 60px;
+        z-index: 0;
+        opacity: 0.85;
+        pointer-events: none;
+        animation: bigStampAppear 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) 0.3s both;
+    }
+    .stamp-big-cancelled .stamp-big-cancel-inner {
+        width: 100%;
+        height: 100%;
+        border: 3px solid #ef4444;
+        border-radius: 6px;
+        background: rgba(239,68,68,0.08);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 0 18px rgba(239,68,68,0.25);
+        position: relative;
+    }
+    .stamp-big-cancelled .stamp-big-cancel-inner::before {
+        content: '';
+        position: absolute;
+        top: 4px;
+        left: 4px;
+        right: 4px;
+        bottom: 4px;
+        border: 1px dashed rgba(239,68,68,0.35);
+        border-radius: 3px;
+    }
+    .stamp-big-main-cancel {
+        font-family: var(--font-display);
+        font-size: 22px;
+        font-weight: 900;
+        color: #ef4444;
+        text-shadow: 0 0 8px rgba(239,68,68,0.5);
+        letter-spacing: 3px;
+        line-height: 1;
+    }
+    .stamp-big-sub-cancel {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        color: rgba(239,68,68,0.6);
+        letter-spacing: 2px;
+        margin-top: 5px;
+    }
+
+    @keyframes bigStampAppear {
+        0% {
+            opacity: 0;
+            transform: translateY(-50%) scale(2.5) rotate(-25deg);
+        }
+        55% {
+            opacity: 1;
+            transform: translateY(-50%) scale(0.88) rotate(-8deg);
+        }
+        100% {
+            opacity: 0.85;
+            transform: translateY(-50%) scale(1) rotate(-12deg);
+        }
+    }
+`;
+document.head.appendChild(style);
+
+// ========== 挂载到 window（供内联 onclick 调用） ==========
+window.initOrderDetailPage = initOrderDetailPage;
+window.advanceOrder = advanceOrder;
+window.cancelOrder = cancelOrder;
+window.deleteOrder = deleteOrder;
+window.confirmCancelOrder = confirmCancelOrder;
+window.confirmDeleteOrder = confirmDeleteOrder;
+window.confirmShipAdvance = confirmShipAdvance;
+window.confirmCompleteAdvance = confirmCompleteAdvance;
+window.goBack = goBack;
+window.viewShipmentDetail = viewShipmentDetail;
+window.viewCustomerDetail = viewCustomerDetail;
+window.openShippingEditModal = openShippingEditModal;
+window.saveShippingEdit = saveShippingEdit;
+window.openItemsEditModal = openItemsEditModal;
+window.addEditItem = addEditItem;
+window.removeEditItem = removeEditItem;
+window.updateItemSubtotal = updateItemSubtotal;
+window.saveItemsEdit = saveItemsEdit;
+window.openNotesEditModal = openNotesEditModal;
+window.saveNotesEdit = saveNotesEdit;
+})();
