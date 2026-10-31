@@ -1,0 +1,209 @@
+{% extends "base.html" %}
+{% block title %}会员管理 - CRM{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">💳 会员管理</h1>
+        <p class="page-subtitle">MEMBER CENTER // 储值 · 等级 · 积分 · 流水</p>
+    </div>
+    <div class="flex gap-2">
+        <button class="btn" onclick="openLevelHelp()">📖 等级规则</button>
+        <button class="btn btn-primary" onclick="openCreateMemberModal()">➕ 开通会员</button>
+    </div>
+</div>
+
+<!-- 经营数据 -->
+<div class="kpi-grid" id="member-kpi">
+    <div class="kpi-card">
+        <div class="kpi-icon" style="color: var(--neon-cyan);">👥</div>
+        <div class="kpi-value" id="kpi-total">0</div>
+        <div class="kpi-label">会员总数</div>
+        <div class="kpi-sub" id="kpi-active">正常 0 / 冻结 0</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-icon" style="color: var(--neon-green);">💰</div>
+        <div class="kpi-value" id="kpi-balance" style="color: var(--neon-green);">¥0.00</div>
+        <div class="kpi-label">储值余额池</div>
+        <div class="kpi-sub" id="kpi-recharge-total">累计充值 ¥0.00</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-icon" style="color: var(--neon-yellow);">📈</div>
+        <div class="kpi-value" id="kpi-month-recharge" style="color: var(--neon-yellow);">¥0.00</div>
+        <div class="kpi-label">本月充值</div>
+        <div class="kpi-sub" id="kpi-month-bonus">赠送 ¥0.00</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-icon" style="color: var(--neon-pink);">🛒</div>
+        <div class="kpi-value" id="kpi-month-consume" style="color: var(--neon-pink);">¥0.00</div>
+        <div class="kpi-label">本月会员消费</div>
+        <div class="kpi-sub" id="kpi-consumed-total">累计消费 ¥0.00</div>
+    </div>
+</div>
+
+<!-- 等级分布 -->
+<div class="card" style="margin-bottom: 20px;">
+    <div class="card-header">
+        <span class="card-title">🏅 等级分布</span>
+    </div>
+    <div class="level-dist" id="level-dist">
+        <!-- 动态生成 -->
+    </div>
+</div>
+
+<!-- 筛选 -->
+<div class="search-bar">
+    <div class="search-input-wrap">
+        <span class="search-icon">🔍</span>
+        <input type="text" class="search-input" id="member-search" placeholder="搜索会员卡号 / 姓名 / 手机 / 公司..." oninput="debounceMemberSearch()">
+    </div>
+    <select class="filter-select" id="member-level-filter" onchange="loadMembers(1)">
+        <option value="">全部等级</option>
+    </select>
+    <select class="filter-select" id="member-status-filter" onchange="loadMembers(1)">
+        <option value="">全部状态</option>
+        <option value="active">正常</option>
+        <option value="frozen">已冻结</option>
+    </select>
+    <select class="filter-select" id="member-sort" onchange="loadMembers(1)">
+        <option value="recent">最近开卡</option>
+        <option value="balance">余额最高</option>
+        <option value="recharge">充值最多</option>
+    </select>
+    <span class="filter-stats" id="member-total-hint">共 0 位会员</span>
+</div>
+
+<!-- 会员卡片 -->
+<div class="member-grid" id="member-grid"></div>
+
+<!-- 分页 -->
+<div class="pagination" id="member-pagination"></div>
+
+<!-- ========== 开卡弹窗 ========== -->
+<div id="member-create-modal" class="modal-overlay hidden" onclick="if(event.target===this) closeCreateMemberModal()">
+    <div class="modal" style="max-width: 520px;">
+        <div class="modal-header">
+            <h3>➕ 开通会员卡</h3>
+            <button class="btn-close" onclick="closeCreateMemberModal()">×</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label>选择客户 <span class="required">*</span></label>
+                <select class="form-select" id="create-member-customer">
+                    <option value="">加载中...</option>
+                </select>
+                <div class="form-hint" id="create-member-hint">只显示尚未开通会员卡的客户</div>
+            </div>
+            <div class="form-group">
+                <label>初始等级</label>
+                <select class="form-select" id="create-member-level"></select>
+            </div>
+            <div class="form-group">
+                <label>备注</label>
+                <textarea class="form-textarea" id="create-member-remark" rows="2" placeholder="如：门店开卡 / 老客户转介绍"></textarea>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn" onclick="closeCreateMemberModal()">取消</button>
+            <button class="btn btn-primary" id="create-member-btn" onclick="submitCreateMember()">💳 确认开卡</button>
+        </div>
+    </div>
+</div>
+
+<!-- ========== 充值弹窗 ========== -->
+<div id="member-recharge-modal" class="modal-overlay hidden" onclick="if(event.target===this) closeRechargeModal()">
+    <div class="modal" style="max-width: 520px;">
+        <div class="modal-header">
+            <h3>💰 会员充值</h3>
+            <button class="btn-close" onclick="closeRechargeModal()">×</button>
+        </div>
+        <div class="modal-body">
+            <div class="recharge-head">
+                <div class="recharge-name" id="recharge-member-name">-</div>
+                <div class="recharge-balance">当前余额 <strong id="recharge-member-balance">¥0.00</strong></div>
+            </div>
+            <div class="form-group">
+                <label>充值金额 <span class="required">*</span></label>
+                <input type="number" class="form-input" id="recharge-amount" min="0" step="0.01" placeholder="请输入充值金额" oninput="updateRechargePreview()">
+                <div class="quick-amounts" id="quick-amounts">
+                    <button class="quick-amount" data-amount="500" onclick="setRechargeAmount(500)">¥500</button>
+                    <button class="quick-amount" data-amount="1000" onclick="setRechargeAmount(1000)">¥1000</button>
+                    <button class="quick-amount" data-amount="2000" onclick="setRechargeAmount(2000)">¥2000</button>
+                    <button class="quick-amount" data-amount="5000" onclick="setRechargeAmount(5000)">¥5000</button>
+                    <button class="quick-amount" data-amount="10000" onclick="setRechargeAmount(10000)">¥10000</button>
+                    <button class="quick-amount" data-amount="20000" onclick="setRechargeAmount(20000)">¥20000</button>
+                </div>
+            </div>
+            <div class="recharge-preview" id="recharge-preview">
+                <div class="recharge-preview-row"><span>赠送金额</span><span id="recharge-bonus">¥0.00</span></div>
+                <div class="recharge-preview-row total"><span>实际到账</span><span id="recharge-total">¥0.00</span></div>
+            </div>
+            <div class="form-group">
+                <label>备注</label>
+                <input type="text" class="form-input" id="recharge-note" placeholder="选填，如：微信转账">
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn" onclick="closeRechargeModal()">取消</button>
+            <button class="btn btn-primary" id="recharge-submit-btn" onclick="submitRecharge()">💰 确认充值</button>
+        </div>
+    </div>
+</div>
+
+<!-- ========== 会员详情弹窗 ========== -->
+<div id="member-detail-modal" class="modal-overlay hidden" onclick="if(event.target===this) closeMemberDetail()">
+    <div class="modal modal-lg" style="max-width: 760px; max-height: 90vh; display: flex; flex-direction: column;">
+        <div class="modal-header">
+            <h3>💳 会员详情</h3>
+            <button class="btn-close" onclick="closeMemberDetail()">×</button>
+        </div>
+        <div class="modal-body" id="member-detail-body" style="flex: 1; overflow-y: auto;">
+            <!-- 动态生成 -->
+        </div>
+    </div>
+</div>
+
+<!-- ========== 等级说明弹窗 ========== -->
+<div id="level-help-modal" class="modal-overlay hidden" onclick="if(event.target===this) closeLevelHelp()">
+    <div class="modal" style="max-width: 620px;">
+        <div class="modal-header">
+            <h3>📖 会员等级规则</h3>
+            <button class="btn-close" onclick="closeLevelHelp()">×</button>
+        </div>
+        <div class="modal-body" id="level-help-body">
+            <!-- 动态生成 -->
+        </div>
+    </div>
+</div>
+
+<!-- ========== 余额调整弹窗 ========== -->
+<div id="member-adjust-modal" class="modal-overlay hidden" onclick="if(event.target===this) closeAdjustModal()">
+    <div class="modal" style="max-width: 460px;">
+        <div class="modal-header">
+            <h3>🔧 调整余额</h3>
+            <button class="btn-close" onclick="closeAdjustModal()">×</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-hint" style="margin-bottom: 12px;">
+                正数增加余额，负数扣减余额（如 -50 表示扣 50 元）。调整不会影响累计充值额。
+            </div>
+            <div class="form-group">
+                <label>调整金额 <span class="required">*</span></label>
+                <input type="number" class="form-input" id="adjust-amount" step="0.01" placeholder="如：100 或 -50">
+            </div>
+            <div class="form-group">
+                <label>调整原因 <span class="required">*</span></label>
+                <input type="text" class="form-input" id="adjust-note" placeholder="如：活动赠送 / 收银员操作失误纠正">
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn" onclick="closeAdjustModal()">取消</button>
+            <button class="btn btn-primary" id="adjust-submit-btn" onclick="submitAdjust()">确认调整</button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/members.js?v=member1"></script>
+{% endblock %}

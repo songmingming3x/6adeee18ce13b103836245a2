@@ -2,9 +2,19 @@
 
 let _contractData = null;
 
-function initContractDetailPage() {
-    const contractId = window._contractDetailId;
+function initContractDetailPage(url) {
+    // 支持两种入口：整页加载（模板内联 window._contractDetailId）与 SPA 无刷新跳转（从 URL 解析）
+    let contractId = window._contractDetailId;
+    if (!contractId && url) {
+        const m = String(url).match(/\/contracts\/(\d+)/);
+        if (m) contractId = parseInt(m[1]);
+    }
+    if (!contractId) {
+        const m2 = location.pathname.match(/\/contracts\/(\d+)/);
+        if (m2) contractId = parseInt(m2[1]);
+    }
     if (!contractId) return;
+    window._contractDetailId = contractId;
     loadContractDetail(contractId);
 }
 
@@ -31,6 +41,19 @@ function renderContractDetail() {
     const start = c.start_date ? c.start_date.substring(0, 10) : '-';
     const end = c.end_date ? c.end_date.substring(0, 10) : '-';
     const signed = c.signed_date ? c.signed_date.substring(0, 10) : '-';
+
+    // 是否可生成订单 + 到期提醒
+    const canGenerateOrder = ['signed', 'executing'].includes(c.status);
+    let expireBanner = '';
+    if (canGenerateOrder && c.end_date) {
+        const endDate = new Date(c.end_date);
+        const daysLeft = Math.ceil((endDate - new Date()) / 86400000);
+        if (daysLeft < 0) {
+            expireBanner = `<div class="notice-bar notice-danger">⚠️ 该合同已于 ${end} 到期，请及时续签或归档。</div>`;
+        } else if (daysLeft <= 30) {
+            expireBanner = `<div class="notice-bar notice-warning">⏰ 该合同还有 <strong>${daysLeft}</strong> 天到期（${end}），建议提前续签。</div>`;
+        }
+    }
 
     let itemsHtml = '';
     if (c.items && c.items.length > 0) {
@@ -82,10 +105,13 @@ function renderContractDetail() {
                 </p>
             </div>
             <div style="display: flex; gap: 8px;">
+                ${canGenerateOrder ? `<button class="btn btn-secondary" onclick="generateOrderFromContract(${c.id})">🧾 生成订单</button>` : ''}
                 <button class="btn btn-secondary" onclick="exportContract(${c.id})">📄 导出Word</button>
                 <button class="btn btn-primary" onclick="editContractFromDetail(${c.id})">✏️ 编辑</button>
             </div>
         </div>
+
+        ${expireBanner}
 
         <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 16px;">
             <!-- 左侧：基本信息 + 商品明细 -->

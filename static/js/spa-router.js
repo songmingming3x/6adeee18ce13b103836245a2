@@ -9,13 +9,17 @@ const SpaRouter = (() => {
 
     // 页面模块与初始化函数的映射
     const pageInitMap = {
+        '/dashboard': 'initDashboardPage',
         '/orders': 'initOrdersPage',
         '/customers': 'initCustomersPage',
+        '/members': 'initMembersPage',
         '/funnel': 'initFunnelPage',
         '/graph': 'initGraphPage',
         '/shipments': 'initShipmentsPage',
         '/products': 'initProductsPage',
         '/tags': 'initTagsPage',
+        '/cashier': 'initCashierPage',
+        '/contracts': 'initContractsPage',
     };
 
     // 页面销毁函数映射（离开页面时调用）
@@ -186,40 +190,36 @@ const SpaRouter = (() => {
         await Promise.all(promises);
     }
 
+    function safeCall(fnName, url, label) {
+        if (typeof window[fnName] !== 'function') return false;
+        try {
+            window[fnName](url);
+        } catch (e) {
+            console.error(`${label}初始化失败 ${fnName}:`, e);
+        }
+        return true;
+    }
+
     function callPageInit(url) {
-        // 匹配页面初始化函数
+        // 详情页必须优先判断：否则 /customers/2 会被 /customers 的前缀匹配吞掉
+        if (/^\/customers\/\d+/.test(url)) {
+            safeCall('initCustomerDetailPage', url, '客户详情');
+            return;
+        }
+        if (/^\/orders\/\d+/.test(url)) {
+            safeCall('initOrderDetailPage', url, '订单详情');
+            return;
+        }
+        if (/^\/contracts\/\d+/.test(url)) {
+            safeCall('initContractDetailPage', url, '合同详情');
+            return;
+        }
+
+        // 列表页模块
         for (const [prefix, fnName] of Object.entries(pageInitMap)) {
             if (url === prefix || url.startsWith(prefix + '/') || url.startsWith(prefix + '?')) {
-                if (typeof window[fnName] === 'function') {
-                    try {
-                        window[fnName](url);
-                    } catch (e) {
-                        console.error(`页面初始化失败 ${fnName}:`, e);
-                    }
-                }
+                safeCall(fnName, url, '页面');
                 return;
-            }
-        }
-
-        // 客户详情页
-        if (url.match(/^\/customers\/\d+/)) {
-            if (typeof window.initCustomerDetailPage === 'function') {
-                try {
-                    window.initCustomerDetailPage(url);
-                } catch (e) {
-                    console.error('客户详情初始化失败:', e);
-                }
-            }
-        }
-
-        // 订单详情页
-        if (url.match(/^\/orders\/\d+/)) {
-            if (typeof window.initOrderDetailPage === 'function') {
-                try {
-                    window.initOrderDetailPage(url);
-                } catch (e) {
-                    console.error('订单详情初始化失败:', e);
-                }
             }
         }
     }
@@ -268,6 +268,9 @@ const SpaRouter = (() => {
         clearCache,
     };
 })();
+
+// 暴露到 window：app.js 的 spaNavigate 依赖 window.SpaRouter
+window.SpaRouter = SpaRouter;
 
 // 页面加载完成后初始化 SPA 路由
 if (document.readyState === 'loading') {

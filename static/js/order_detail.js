@@ -1,6 +1,7 @@
 (function() {
 // ========== 订单详情页逻辑 ==========
 
+let currentOrderId = window.currentOrderId || 0;
 let orderData = null;
 let allStatuses = [];
 let allProducts = [];
@@ -16,7 +17,15 @@ const statusStyleMap = {
 
 // ========== 初始化入口 ==========
 
-function initOrderDetailPage() {
+function initOrderDetailPage(url) {
+    // 支持 SPA 无刷新跳转：从 URL 解析订单 id
+    if (url) {
+        const m = String(url).match(/\/orders\/(\d+)/);
+        if (m) {
+            currentOrderId = parseInt(m[1]);
+            window.currentOrderId = currentOrderId;
+        }
+    }
     loadAllData();
 }
 

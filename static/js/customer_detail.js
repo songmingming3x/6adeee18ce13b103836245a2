@@ -1,7 +1,10 @@
 (function() {
 // ========== 客户详情页逻辑 ==========
 
+let currentCustomerId = window.currentCustomerId || 0;
 let customerData = null;
+let customerMember = null;
+let customerMemberMeta = null;
 let allRelationshipTypes = [];
 let allCustomers = [];
 let allTags = [];
@@ -19,8 +22,15 @@ const stageStyleMap = {
     lost:      { bg: 'rgba(239, 68, 68, 0.15)',   color: '#ef4444', border: 'rgba(239, 68, 68, 0.3)' },
 };
 
-// 初始化
-function initCustomerDetailPage() {
+// 初始化（支持 SPA 无刷新跳转：从 URL 解析客户 id）
+function initCustomerDetailPage(url) {
+    if (url) {
+        const m = String(url).match(/\/customers\/(\d+)/);
+        if (m) {
+            currentCustomerId = parseInt(m[1]);
+            window.currentCustomerId = currentCustomerId;
+        }
+    }
     loadAllData();
 }
 
@@ -81,6 +91,157 @@ function renderAll() {
     loadShipmentsQuick();
     renderOrgChart();
     renderCareerTimeline();
+    loadMemberCard();
+}
+
+// ========== 会员卡 ==========
+
+async function loadMemberCard() {
+    const section = document.getElementById('member-card-section');
+    if (!section) return;
+    try {
+        if (!customerMemberMeta) {
+            customerMemberMeta = await api('/api/member-levels');
+        }
+        const res = await api(`/api/customers/${currentCustomerId}/member`);
+        customerMember = res.member || null;
+    } catch (e) {
+        customerMember = null;
+    }
+    renderMemberCard();
+}
+
+function getMemberLevelInfo(key) {
+    const levels = (customerMemberMeta && customerMemberMeta.levels) || [];
+    return levels.find(l => l.key === key) || { name: '普通会员', icon: '🎫', color: '#8892b0', discount: 1 };
+}
+
+function renderMemberCard() {
+    const section = document.getElementById('member-card-section');
+    const openBtn = document.getElementById('member-open-btn');
+    if (!section) return;
+
+    if (!customerMember) {
+        if (openBtn) openBtn.classList.remove('hidden');
+        section.innerHTML = `
+            <div style="text-align: center; padding: 10px 0;">
+                <div style="font-size: 28px; opacity: .35; margin-bottom: 6px;">💳</div>
+                <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 10px;">该客户还不是会员</div>
+                <button class="btn btn-primary btn-sm" onclick="openMemberCardModal()">💳 开通会员卡</button>
+            </div>
+        `;
+        return;
+    }
+
+    if (openBtn) openBtn.classList.add('hidden');
+    const m = customerMember;
+    const lv = m.level_info || getMemberLevelInfo(m.level);
+    const progress = m.level_progress || { percent: 0, need: 0 };
+
+    section.innerHTML = `
+        <div style="padding: 2px 0 10px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                <span class="member-level-badge" style="color: ${lv.color}; border-color: ${lv.color}66; background: ${lv.color}14;">
+                    ${lv.icon} ${lv.name}
+                </span>
+                <span style="font-size: 11px; color: var(--text-muted); font-family: var(--font-mono);">${escapeHtml(m.member_no)}</span>
+            </div>
+            <div style="display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px;">
+                <span style="font-family: var(--font-display); font-size: 24px; font-weight: 700; color: ${lv.color};">¥${cdMoney(m.balance)}</span>
+                <span style="font-size: 11px; color: var(--text-muted);">余额</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; font-size: 11px; color: var(--text-secondary); font-family: var(--font-mono); margin-bottom: 10px;">
+                <span>✨ ${m.points || 0} 积分</span>
+                <span>累计充值 ¥${cdMoney(m.total_recharge)}</span>
+            </div>
+            <div class="member-progress">
+                <div class="member-progress-bar" style="width: ${progress.percent || 0}%; background: ${lv.color};"></div>
+            </div>
+            <div class="member-progress-text">
+                ${progress.next_level ? `再充 ¥${cdMoney(progress.need)} 升至 ${progress.next_level.name}` : '已是最高等级 👑'}
+            </div>
+            <div class="member-actions">
+                <button class="member-action-btn primary" onclick="openCustomerRecharge()">💰 充值</button>
+                <button class="member-action-btn" onclick="spaNavigate('/members')">💳 会员中心</button>
+            </div>
+        </div>
+    `;
+}
+
+function cdMoney(n) {
+    return Number(n || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+async function openMemberCardModal() {
+    if (!confirm('确定要为该客户开通会员卡吗？开通后可充值、享等级折扣。')) return;
+    try {
+        const res = await api('/api/members', {
+            method: 'POST',
+            body: { customer_id: currentCustomerId },
+        });
+        showToast(`开卡成功：${res.member_no}`, 'success');
+        await loadMemberCard();
+    } catch (e) {}
+}
+
+function openCustomerRecharge() {
+    if (!customerMember) return;
+    document.getElementById('cr-member-name').textContent = `${customerData?.name || '会员'} · ${customerMember.member_no}`;
+    document.getElementById('cr-member-balance').textContent = `¥${cdMoney(customerMember.balance)}`;
+    document.getElementById('cr-amount').value = '';
+    updateCustomerRechargePreview();
+    document.getElementById('customer-recharge-modal').classList.remove('hidden');
+}
+
+function closeCustomerRecharge() {
+    document.getElementById('customer-recharge-modal').classList.add('hidden');
+}
+
+function setCustomerRechargeAmount(amount) {
+    document.getElementById('cr-amount').value = amount;
+    updateCustomerRechargePreview();
+}
+
+function updateCustomerRechargePreview() {
+    const amount = parseFloat(document.getElementById('cr-amount').value || 0) || 0;
+    const tiers = (customerMemberMeta && customerMemberMeta.bonus_tiers) || [];
+    let bonus = 0;
+    for (const t of tiers) {
+        if (amount >= t.threshold) {
+            bonus = Math.round(amount * t.rate * 100) / 100;
+            break;
+        }
+    }
+    document.getElementById('cr-bonus').textContent = `¥${cdMoney(bonus)}`;
+    document.getElementById('cr-total').textContent = `¥${cdMoney(amount + bonus)}`;
+    document.querySelectorAll('#customer-recharge-modal .quick-amount').forEach(btn => {
+        btn.classList.toggle('active', parseFloat(btn.dataset.amount) === amount);
+    });
+}
+
+async function submitCustomerRecharge() {
+    if (!customerMember) return;
+    const amount = parseFloat(document.getElementById('cr-amount').value || 0) || 0;
+    if (amount <= 0) {
+        showToast('请输入大于 0 的充值金额', 'error');
+        return;
+    }
+    const btn = document.getElementById('cr-submit-btn');
+    btn.disabled = true;
+    btn.textContent = '充值中...';
+    try {
+        const res = await api(`/api/members/${customerMember.id}/recharge`, {
+            method: 'POST',
+            body: { amount },
+        });
+        showToast(res.message || '充值成功', 'success');
+        closeCustomerRecharge();
+        await loadMemberCard();
+    } catch (e) {
+    } finally {
+        btn.disabled = false;
+        btn.textContent = '💰 确认充值';
+    }
 }
 
 // ========== 物流快览（同公司所有运单） ==========
@@ -2032,6 +2193,12 @@ function deleteCareer(careerId) {
 
 // SPA 路由切换时重新初始化 / 内联 onclick/onchange 调用
 window.initCustomerDetailPage = initCustomerDetailPage;
+window.openMemberCardModal = openMemberCardModal;
+window.openCustomerRecharge = openCustomerRecharge;
+window.closeCustomerRecharge = closeCustomerRecharge;
+window.setCustomerRechargeAmount = setCustomerRechargeAmount;
+window.updateCustomerRechargePreview = updateCustomerRechargePreview;
+window.submitCustomerRecharge = submitCustomerRecharge;
 window.openCustomerModal = openCustomerModal;
 window.saveCustomerEdit = saveCustomerEdit;
 window.deleteCustomerAction = deleteCustomerAction;

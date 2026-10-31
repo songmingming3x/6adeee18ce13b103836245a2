@@ -814,7 +814,11 @@ class Order(db.Model):
     cancelled_at = db.Column(db.DateTime)  # 取消时间
     
     notes = db.Column(db.Text)  # 备注
-    
+
+    # 支付信息
+    pay_method = db.Column(db.String(20), default='cash')  # cash/wechat/alipay/card/member
+    member_paid = db.Column(db.Float, default=0)  # 其中会员余额支付金额
+
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     
@@ -865,6 +869,8 @@ class Order(db.Model):
             'completed_at': self.completed_at.isoformat() if self.completed_at else None,
             'cancelled_at': self.cancelled_at.isoformat() if self.cancelled_at else None,
             'notes': self.notes,
+            'pay_method': self.pay_method or 'cash',
+            'member_paid': round(self.member_paid or 0, 2),
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'updated_at': self.updated_at.isoformat() if self.updated_at else None,
             'customer_name': self.customer.name if self.customer else None,
@@ -930,3 +936,250 @@ STOCK_MOVEMENT_TYPES = [
     {'key': 'adjust', 'label': '盘点调整', 'color': '#b967ff', 'icon': '🔄', 'positive': None},
     {'key': 'loss', 'label': '损耗', 'color': '#fff200', 'icon': '💔', 'positive': False},
 ]
+
+
+# ============================================================
+# 会员体系
+# ============================================================
+
+# 会员等级（按累计充值金额自动升级，threshold 为升级门槛）
+MEMBER_LEVELS = [
+    {'key': 'normal',  'name': '普通会员', 'icon': '🎫', 'color': '#8892b0',
+     'discount': 1.00, 'threshold': 0,     'desc': '开卡即享，累计充值满 2000 升白银'},
+    {'key': 'silver',  'name': '白银会员', 'icon': '🥈', 'color': '#cbd5e1',
+     'discount': 0.98, 'threshold': 2000,  'desc': '全场 98 折，累计充值满 1 万升黄金'},
+    {'key': 'gold',    'name': '黄金会员', 'icon': '🥇', 'color': '#fff200',
+     'discount': 0.95, 'threshold': 10000, 'desc': '全场 95 折，累计充值满 5 万升钻石'},
+    {'key': 'diamond', 'name': '钻石会员', 'icon': '💎', 'color': '#00f0ff',
+     'discount': 0.90, 'threshold': 50000, 'desc': '全场 9 折，专属客服 + 优先发货'},
+]
+
+MEMBER_STATUS = [
+    {'key': 'active', 'label': '正常',   'color': '#05ffa1', 'icon': '✅'},
+    {'key': 'frozen', 'label': '已冻结', 'color': '#ff2a6d', 'icon': '❄️'},
+]
+
+# 单笔充值赠送比例（取满足条件的最高档）
+RECHARGE_BONUS_TIERS = [
+    {'threshold': 20000, 'rate': 0.12, 'label': '满 20000 赠 12%'},
+    {'threshold': 10000, 'rate': 0.08, 'label': '满 10000 赠 8%'},
+    {'threshold': 5000,  'rate': 0.05, 'label': '满 5000 赠 5%'},
+    {'threshold': 1000,  'rate': 0.03, 'label': '满 1000 赠 3%'},
+]
+
+# 会员流水类型
+MEMBER_TRANSACTION_TYPES = [
+    {'key': 'recharge', 'label': '充值', 'color': '#05ffa1', 'icon': '💰', 'sign': 1},
+    {'key': 'consume',  'label': '消费', 'color': '#ff2a6d', 'icon': '🛒', 'sign': -1},
+    {'key': 'refund',   'label': '退款', 'color': '#00f0ff', 'icon': '↩️', 'sign': 1},
+    {'key': 'adjust',   'label': '调整', 'color': '#b967ff', 'icon': '🔧', 'sign': 0},
+]
+
+# 每消费 1 元累计的积分
+MEMBER_POINTS_PER_YUAN = 1
+
+
+def get_member_level(key):
+    """按 key 取会员等级配置"""
+    for level in MEMBER_LEVELS:
+        if level['key'] == key:
+            return level
+    return MEMBER_LEVELS[0]
+
+
+def get_member_level_by_recharge(total_recharge):
+    """按累计充值额推算会员等级"""
+    level = MEMBER_LEVELS[0]
+    for item in MEMBER_LEVELS:
+        if (total_recharge or 0) >= item['threshold']:
+            level = item
+    return level
+
+
+def get_next_member_level(key):
+    """取下一个等级配置，已是最高级返回 None"""
+    keys = [l['key'] for l in MEMBER_LEVELS]
+    if key not in keys:
+        return None
+    idx = keys.index(key)
+    if idx + 1 < len(MEMBER_LEVELS):
+        return MEMBER_LEVELS[idx + 1]
+    return None
+
+
+def calc_recharge_bonus(amount):
+    """计算充值赠送金额与对应档位"""
+    amount = float(amount or 0)
+    for tier in RECHARGE_BONUS_TIERS:
+        if amount >= tier['threshold']:
+            return round(amount * tier['rate'], 2), tier
+    return 0.0, None
+
+
+def get_member_transaction_type(key):
+    for t in MEMBER_TRANSACTION_TYPES:
+        if t['key'] == key:
+            return t
+    return MEMBER_TRANSACTION_TYPES[0]
+
+
+class Member(db.Model):
+    """会员卡：与客户一对一，含储值余额、等级、积分"""
+    __tablename__ = 'member'
+
+    id = db.Column(db.Integer, primary_key=True)
+    member_no = db.Column(db.String(40), unique=True, nullable=False, index=True)
+    customer_id = db.Column(db.Integer, db.ForeignKey('customer.id'), unique=True,
+                            nullable=False, index=True)
+
+    level = db.Column(db.String(20), default='normal', index=True)   # normal/silver/gold/diamond
+    status = db.Column(db.String(20), default='active', index=True)  # active/frozen
+
+    balance = db.Column(db.Float, default=0)          # 可用余额
+    total_recharge = db.Column(db.Float, default=0)   # 累计充值（决定等级）
+    total_bonus = db.Column(db.Float, default=0)      # 累计赠送
+    total_consumed = db.Column(db.Float, default=0)   # 累计消费
+    points = db.Column(db.Integer, default=0)         # 积分（消费 1 元 = 1 分）
+
+    joined_at = db.Column(db.DateTime, default=datetime.utcnow)
+    expires_at = db.Column(db.Date)                   # 有效期（空=长期有效）
+    remark = db.Column(db.Text)
+
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    # 关联
+    customer = db.relationship(
+        'Customer',
+        backref=db.backref('member_card', uselist=False, cascade='all, delete-orphan'),
+    )
+    transactions = db.relationship(
+        'MemberTransaction', backref='member', lazy='dynamic',
+        cascade='all, delete-orphan', order_by='MemberTransaction.id.desc()',
+    )
+
+    # ---------- 业务方法 ----------
+
+    def get_level_info(self):
+        return get_member_level(self.level)
+
+    def get_status_info(self):
+        for s in MEMBER_STATUS:
+            if s['key'] == self.status:
+                return s
+        return MEMBER_STATUS[0]
+
+    @property
+    def discount_rate(self):
+        """会员折扣率，1.0 表示无折扣"""
+        return float(self.get_level_info().get('discount', 1.0))
+
+    def get_level_progress(self):
+        """距离下一等级的进度（0-100）"""
+        current = self.get_level_info()
+        nxt = get_next_member_level(self.level)
+        if not nxt:
+            return {'next_level': None, 'percent': 100, 'need': 0}
+        span = float(nxt['threshold']) - float(current['threshold'])
+        done = float(self.total_recharge or 0) - float(current['threshold'])
+        percent = 0 if span <= 0 else max(0, min(100, round(done / span * 100)))
+        need = max(0, round(float(nxt['threshold']) - float(self.total_recharge or 0), 2))
+        return {'next_level': nxt, 'percent': percent, 'need': need}
+
+    def recalculate_level(self):
+        """按累计充值额自动升级（只升不降，避免覆盖手动设置的等级）"""
+        target = get_member_level_by_recharge(self.total_recharge)
+        current = self.get_level_info()
+        if float(target['threshold']) > float(current['threshold']):
+            self.level = target['key']
+            return True
+        return False
+
+    def to_dict(self, include_customer=False, include_transactions=False, tx_limit=20):
+        level = self.get_level_info()
+        status = self.get_status_info()
+        progress = self.get_level_progress()
+        data = {
+            'id': self.id,
+            'member_no': self.member_no,
+            'customer_id': self.customer_id,
+            'level': self.level,
+            'level_info': level,
+            'status': self.status,
+            'status_info': status,
+            'balance': round(self.balance or 0, 2),
+            'total_recharge': round(self.total_recharge or 0, 2),
+            'total_bonus': round(self.total_bonus or 0, 2),
+            'total_consumed': round(self.total_consumed or 0, 2),
+            'points': self.points or 0,
+            'discount_rate': self.discount_rate,
+            'level_progress': {
+                'next_level': progress['next_level'],
+                'percent': progress['percent'],
+                'need': progress['need'],
+            },
+            'joined_at': self.joined_at.isoformat() if self.joined_at else None,
+            'expires_at': self.expires_at.isoformat() if self.expires_at else None,
+            'remark': self.remark,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+        }
+        if include_customer and self.customer:
+            data['customer'] = {
+                'id': self.customer.id,
+                'name': self.customer.name,
+                'phone': self.customer.phone,
+                'company': self.customer.company,
+                'sales_stage': self.customer.sales_stage,
+            }
+        if include_transactions:
+            data['transactions'] = [
+                t.to_dict() for t in self.transactions.limit(tx_limit).all()
+            ]
+        return data
+
+
+class MemberTransaction(db.Model):
+    """会员资金流水：充值 / 消费 / 退款 / 人工调整"""
+    __tablename__ = 'member_transaction'
+
+    id = db.Column(db.Integer, primary_key=True)
+    member_id = db.Column(db.Integer, db.ForeignKey('member.id'), nullable=False, index=True)
+
+    type = db.Column(db.String(20), default='recharge', index=True)
+    amount = db.Column(db.Float, default=0)        # 余额变动（已含符号，正加负减）
+    bonus = db.Column(db.Float, default=0)         # 本次赠送金额（充值时）
+    balance_after = db.Column(db.Float, default=0) # 变动后余额
+    points_delta = db.Column(db.Integer, default=0)
+    points_after = db.Column(db.Integer, default=0)
+
+    order_id = db.Column(db.Integer, db.ForeignKey('orders.id'), nullable=True, index=True)
+    order_no = db.Column(db.String(50))            # 冗余单号，便于展示
+    note = db.Column(db.String(500))
+    operator = db.Column(db.String(100), default='系统')
+
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+
+    order = db.relationship('Order', backref=db.backref('member_transactions', lazy='dynamic'))
+
+    def get_type_info(self):
+        return get_member_transaction_type(self.type)
+
+    def to_dict(self):
+        t = self.get_type_info()
+        return {
+            'id': self.id,
+            'member_id': self.member_id,
+            'type': self.type,
+            'type_info': t,
+            'amount': round(self.amount or 0, 2),
+            'bonus': round(self.bonus or 0, 2),
+            'balance_after': round(self.balance_after or 0, 2),
+            'points_delta': self.points_delta or 0,
+            'points_after': self.points_after or 0,
+            'order_id': self.order_id,
+            'order_no': self.order_no,
+            'note': self.note,
+            'operator': self.operator,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }

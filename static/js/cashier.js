@@ -6,6 +6,8 @@ window._posAllCustomers = [];
 window._posCart = [];
 window._posCurrentCategory = '';
 window._posPayMethod = 'cash';
+window._posMember = null;
+window._posTotals = { subtotal: 0, discountAmt: 0, memberDiscount: 0, total: 0, memberPay: 0, cashDue: 0 };
 
 function initCashierPage() {
     loadPosProducts();
@@ -37,6 +39,66 @@ async function loadPosCustomers() {
         renderPosCustomerSelect();
     } catch(e) {
         console.error('加载客户失败', e);
+    }
+}
+
+async function onPosCustomerChange() {
+    const customerId = document.getElementById('pos-customer-select')?.value || '';
+    if (!customerId) {
+        window._posMember = null;
+        renderPosMemberPanel();
+        calculatePosTotal();
+        return;
+    }
+    try {
+        const res = await api(`/api/customers/${customerId}/member`);
+        window._posMember = (res && res.member) ? res.member : null;
+    } catch (e) {
+        window._posMember = null;
+    }
+    renderPosMemberPanel();
+    calculatePosTotal();
+}
+
+// 会员信息面板
+function renderPosMemberPanel() {
+    const panel = document.getElementById('pos-member-panel');
+    const wrap = document.getElementById('pos-use-balance-wrap');
+    if (!panel) return;
+    const m = window._posMember;
+
+    if (!m) {
+        panel.classList.add('hidden');
+        panel.innerHTML = '';
+        if (wrap) wrap.classList.add('hidden');
+        return;
+    }
+
+    const lv = m.level_info || { name: '会员', icon: '💳', color: '#00f0ff', discount: 1 };
+    const frozen = m.status === 'frozen';
+    const rate = Number(m.discount_rate || 1);
+    const offText = rate < 1 ? `${(rate * 10).toFixed(1)} 折` : '无折扣';
+
+    panel.classList.remove('hidden');
+    panel.innerHTML = `
+        <div class="pos-member-head">
+            <span class="member-level-badge" style="color: ${lv.color}; border-color: ${lv.color}66; background: ${lv.color}14;">
+                ${lv.icon} ${lv.name}
+            </span>
+            <span class="pos-member-no">${escapeHtml(m.member_no)}</span>
+        </div>
+        <div class="pos-member-body">
+            <div>余额 <strong style="color: var(--neon-green);">¥${formatPosNumber(m.balance)}</strong></div>
+            <div>积分 <strong>${m.points || 0}</strong></div>
+            <div>折扣 <strong style="color: ${lv.color};">${offText}</strong></div>
+        </div>
+        ${frozen ? '<div class="pos-member-frozen">❄️ 该会员卡已冻结，无法享受折扣与余额支付</div>' : ''}
+    `;
+
+    if (wrap) {
+        wrap.classList.toggle('hidden', frozen);
+        const cb = document.getElementById('pos-use-balance');
+        if (cb) cb.checked = !frozen;
     }
 }
 
@@ -199,16 +261,44 @@ function renderPosCart() {
     if (checkoutBtn) checkoutBtn.disabled = window._posCart.length === 0;
 }
 
-// 计算总金额
+// 计算总金额（整单折扣 + 会员等级折扣 + 会员余额抵扣）
 function calculatePosTotal() {
     const subtotal = window._posCart.reduce((sum, i) => sum + i.price * i.quantity, 0);
     const discountPct = parseFloat(document.getElementById('pos-discount')?.value || 0) || 0;
     const discountAmt = Math.round(subtotal * discountPct / 100 * 100) / 100;
-    const total = Math.round((subtotal - discountAmt) * 100) / 100;
+    const afterManual = Math.round((subtotal - discountAmt) * 100) / 100;
 
+    const member = window._posMember;
+    const memberActive = member && member.status === 'active';
+    const rate = memberActive ? (member.discount_rate || 1) : 1;
+    const memberDiscount = Math.round(afterManual * (1 - rate) * 100) / 100;
+    const total = Math.round((afterManual - memberDiscount) * 100) / 100;
+
+    const useBalance = !!(document.getElementById('pos-use-balance')?.checked && memberActive);
+    const balance = memberActive ? Number(member.balance || 0) : 0;
+    const memberPay = useBalance ? Math.round(Math.min(balance, total) * 100) / 100 : 0;
+    const cashDue = Math.round((total - memberPay) * 100) / 100;
+
+    // 展示
     document.getElementById('pos-subtotal').textContent = `¥${formatPosNumber(subtotal)}`;
     document.getElementById('pos-total').textContent = `¥${formatPosNumber(total)}`;
 
+    const discRow = document.getElementById('pos-member-discount-row');
+    const payRow = document.getElementById('pos-member-pay-row');
+    if (discRow) {
+        discRow.style.display = memberActive ? 'flex' : 'none';
+        const tag = document.getElementById('pos-member-level-tag');
+        if (tag && member) tag.textContent = `${member.level_info?.icon || ''}${member.level_info?.name || ''}`;
+        document.getElementById('pos-member-discount').textContent = `-¥${formatPosNumber(memberDiscount)}`;
+    }
+    if (payRow) {
+        payRow.style.display = memberPay > 0 ? 'flex' : 'none';
+        document.getElementById('pos-member-pay').textContent = `¥${formatPosNumber(memberPay)}`;
+    }
+    const cashLabel = document.getElementById('pos-cash-label');
+    if (cashLabel) cashLabel.textContent = memberPay > 0 ? '还需收现金' : '实收金额';
+
+    window._posTotals = { subtotal, discountAmt, memberDiscount, total, memberPay, cashDue };
     calculatePosChange();
 }
 
@@ -228,8 +318,7 @@ function selectPosPayMethod(method) {
 // 计算找零
 function calculatePosChange() {
     if (window._posPayMethod !== 'cash') return;
-    const totalText = document.getElementById('pos-total')?.textContent || '0';
-    const total = parseFloat(totalText.replace(/[^\d.]/g, '')) || 0;
+    const total = (window._posTotals && window._posTotals.cashDue) || 0;
     const received = parseFloat(document.getElementById('pos-cash-received')?.value || 0) || 0;
     const change = Math.round((received - total) * 100) / 100;
 
@@ -244,13 +333,14 @@ function calculatePosChange() {
 async function posCheckout() {
     if (window._posCart.length === 0) return;
 
-    const totalText = document.getElementById('pos-total')?.textContent || '0';
-    const total = parseFloat(totalText.replace(/[^\d.]/g, '')) || 0;
+    const totals = window._posTotals || {};
+    const total = totals.total || 0;
+    const cashDue = totals.cashDue !== undefined ? totals.cashDue : total;
 
     if (window._posPayMethod === 'cash') {
         const received = parseFloat(document.getElementById('pos-cash-received')?.value || 0) || 0;
-        if (received < total) {
-            showToast('实收金额不足', 'error');
+        if (received < cashDue) {
+            showToast(`实收金额不足，还需收取 ¥${formatPosNumber(cashDue - received)}`, 'error');
             return;
         }
     }
@@ -263,7 +353,8 @@ async function posCheckout() {
     const customerId = document.getElementById('pos-customer-select')?.value || null;
     const cashReceived = window._posPayMethod === 'cash'
         ? parseFloat(document.getElementById('pos-cash-received')?.value || 0)
-        : total;
+        : cashDue;
+    const useMemberBalance = !!(document.getElementById('pos-use-balance')?.checked && window._posMember);
 
     try {
         const result = await api('/api/cashier/checkout', {
@@ -278,12 +369,23 @@ async function posCheckout() {
                 discount_percent: discountPct,
                 pay_method: window._posPayMethod,
                 cash_received: cashReceived,
+                use_member_balance: useMemberBalance,
             }
         });
 
         // 显示成功弹窗
         document.getElementById('pos-success-order-no').textContent = result.order_no;
         document.getElementById('pos-success-amount').textContent = `¥${formatPosNumber(result.total_amount)}`;
+        const memberRow = document.getElementById('pos-success-member-row');
+        if (memberRow) {
+            if (result.member_paid > 0) {
+                document.getElementById('pos-success-member').textContent = `¥${formatPosNumber(result.member_paid)}`;
+                document.getElementById('pos-success-balance').textContent = `¥${formatPosNumber(result.member_balance_after)}`;
+                memberRow.classList.remove('hidden');
+            } else {
+                memberRow.classList.add('hidden');
+            }
+        }
         document.getElementById('pos-success-modal').classList.remove('hidden');
 
     } catch(err) {
@@ -305,6 +407,9 @@ function closePosSuccess() {
     if (cashEl) cashEl.value = 0;
     const custSel = document.getElementById('pos-customer-select');
     if (custSel) custSel.value = '';
+    window._posMember = null;
+    renderPosMemberPanel();
+    // 会员余额可能已变化，刷新客户会员数据
     renderPosCart();
     // 刷新产品库存
     loadPosProducts();
@@ -335,5 +440,6 @@ window.calculateChange = calculatePosChange;
 window.checkout = posCheckout;
 window.closePosSuccess = closePosSuccess;
 window.initCashierPage = initCashierPage;
+window.onPosCustomerChange = onPosCustomerChange;
 
 document.addEventListener('DOMContentLoaded', initCashierPage);

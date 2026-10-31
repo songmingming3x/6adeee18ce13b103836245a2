@@ -114,7 +114,7 @@
 
 {% block scripts %}
 <script>
-    const currentOrderId = {{ order_id }};
+    window.currentOrderId = {{ order_id }};
 </script>
-<script src="/static/js/order_detail.js?v=finalfix80"></script>
+<script src="/static/js/order_detail.js?v=finalfix81"></script>
 {% endblock %}

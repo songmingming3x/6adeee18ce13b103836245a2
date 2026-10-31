@@ -1,8 +1,11 @@
 import os
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, date
 from flask import Flask, render_template, request, jsonify, redirect, url_for
 from config import Config
 from models import db, Customer, Relationship, Tag, Interaction, RELATIONSHIP_TYPES, CustomerProfile, RADAR_METRICS, Shipment, TrackingEvent, SHIPMENT_STATUS, Product, StockMovement, PRODUCT_STATUS, STOCK_MOVEMENT_TYPES, Career, Order, OrderItem, ORDER_STATUS, Contract, CONTRACT_STATUS
+from models import (Member, MemberTransaction, MEMBER_LEVELS, MEMBER_STATUS,
+                    MEMBER_TRANSACTION_TYPES, RECHARGE_BONUS_TIERS, MEMBER_POINTS_PER_YUAN,
+                    calc_recharge_bonus, get_member_level)
 
 try:
     from pypinyin import pinyin, Style
@@ -106,6 +109,14 @@ def create_app():
             db.session.execute(db.text("CREATE INDEX IF NOT EXISTS ix_shipment_order_id ON shipment(order_id)"))
         db.session.commit()
 
+        # orders 表添加支付相关字段（会员余额支付 / 支付方式留痕）
+        order_columns = [c['name'] for c in inspector.get_columns('orders')]
+        if 'pay_method' not in order_columns:
+            db.session.execute(db.text("ALTER TABLE orders ADD COLUMN pay_method VARCHAR(20) DEFAULT 'cash'"))
+        if 'member_paid' not in order_columns:
+            db.session.execute(db.text("ALTER TABLE orders ADD COLUMN member_paid FLOAT DEFAULT 0"))
+        db.session.commit()
+
         # 如果没有标签，创建一些默认标签
         if Tag.query.count() == 0:
             default_tags = [
@@ -124,23 +135,31 @@ def create_app():
 
     @app.route('/')
     def index():
-        return redirect(url_for('customers_page'))
+        return redirect(url_for('dashboard_page'))
+
+    @app.route('/dashboard')
+    def dashboard_page():
+        return render_template('dashboard.html', active_page='dashboard')
 
     @app.route('/customers')
     def customers_page():
-        return render_template('customers.html')
+        return render_template('customers.html', active_page='customers')
+
+    @app.route('/members')
+    def members_page():
+        return render_template('members.html', active_page='members')
 
     @app.route('/customers/<int:customer_id>')
     def customer_detail_page(customer_id):
-        return render_template('customer_detail.html', customer_id=customer_id)
+        return render_template('customer_detail.html', active_page='customers', customer_id=customer_id)
 
     @app.route('/graph')
     def graph_page():
-        return render_template('graph.html')
+        return render_template('graph.html', active_page='graph')
 
     @app.route('/tags')
     def tags_page():
-        return render_template('tags.html')
+        return render_template('tags.html', active_page='tags')
 
     @app.route('/funnel')
     def funnel_page():
@@ -1706,7 +1725,7 @@ def create_app():
 
     @app.route('/api/cashier/checkout', methods=['POST'])
     def cashier_checkout():
-        """收银台快速收款：创建订单 + 直接完成 + 扣减库存"""
+        """收银台快速收款：创建订单 + 直接完成 + 扣减库存（支持会员折扣与余额支付）"""
         data = request.get_json()
         if not data:
             return jsonify({'error': '请求数据不能为空'}), 400
@@ -1734,6 +1753,14 @@ def create_app():
                 )
                 db.session.add(customer)
                 db.session.flush()
+
+        # 会员卡：有卡自动享受等级折扣，可选余额支付
+        member = customer.member_card if customer else None
+        if member and member.status != 'active':
+            member = None  # 冻结/失效卡不享受折扣，也不能用余额
+        use_member_balance = bool(data.get('use_member_balance'))
+        if use_member_balance and not member:
+            return jsonify({'error': '该客户没有可用的会员卡，无法使用余额支付'}), 400
 
         # 生成订单号
         today_str = datetime.utcnow().strftime('%Y%m%d')
@@ -1814,13 +1841,40 @@ def create_app():
             )
             db.session.add(movement)
 
-        # 计算折扣金额和总金额
+        # 计算折扣金额和总金额（手动整单折扣 + 会员等级折扣）
         discount_amount = round(subtotal * discount_percent / 100, 2)
-        total_amount = round(subtotal - discount_amount, 2)
+        after_manual = round(subtotal - discount_amount, 2)
+        member_discount_rate = member.discount_rate if member else 1.0
+        member_discount_amount = round(after_manual * (1 - member_discount_rate), 2)
+        total_amount = round(after_manual - member_discount_amount, 2)
+
+        # 会员余额支付（余额不足的部分由所选支付方式补足）
+        member_paid = 0.0
+        if use_member_balance and member:
+            member_paid = round(min(float(member.balance or 0), total_amount), 2)
+
+        cash_due = round(total_amount - member_paid, 2)
+        pay_method = data.get('pay_method', 'cash')
+        cash_received = float(data.get('cash_received', 0) or 0)
+
+        if pay_method == 'cash' and cash_received + 0.001 < cash_due:
+            db.session.rollback()
+            return jsonify({'error': f'实收金额不足，本单还需收取 ¥{cash_due:.2f}'}), 400
 
         order.subtotal = subtotal
-        order.discount = discount_amount
+        order.discount = round(discount_amount + member_discount_amount, 2)
         order.total_amount = total_amount
+        order.pay_method = pay_method
+        order.member_paid = member_paid
+
+        # 会员扣款流水 + 累计消费积分
+        if member_paid > 0 and member:
+            points = int(member_paid * MEMBER_POINTS_PER_YUAN)
+            member.total_consumed = round((member.total_consumed or 0) + member_paid, 2)
+            _member_add_transaction(
+                member, 'consume', -member_paid, points_delta=points,
+                note=f'收银台消费 - 订单 {order_no}', operator='收银台', order=order,
+            )
 
         db.session.commit()
 
@@ -1829,10 +1883,15 @@ def create_app():
             'order_id': order.id,
             'total_amount': total_amount,
             'subtotal': subtotal,
-            'discount_amount': discount_amount,
-            'pay_method': data.get('pay_method', 'cash'),
-            'cash_received': float(data.get('cash_received', 0) or 0),
-            'change': round(float(data.get('cash_received', 0) or 0) - total_amount, 2),
+            'discount_amount': round(discount_amount + member_discount_amount, 2),
+            'member_discount': member_discount_amount,
+            'member_paid': member_paid,
+            'member_balance_after': round(member.balance or 0, 2) if member else None,
+            'member_level': member.get_level_info() if member else None,
+            'cash_due': cash_due,
+            'pay_method': pay_method,
+            'cash_received': cash_received,
+            'change': round(cash_received - cash_due, 2),
         }), 201
 
     # ========== 合同管理 API ==========
@@ -1903,8 +1962,7 @@ def create_app():
         seq = int(last.contract_no[-4:]) + 1 if last else 1
         contract_no = f'{prefix}{seq:04d}'
 
-        # 默认期限：一年
-        from dateutil.relativedelta import relativedelta
+        # 默认期限：一年（不依赖 python-dateutil，避免环境缺包时创建合同直接 500）
         start_str = data.get('start_date')
         if start_str:
             start_date = datetime.strptime(start_str, '%Y-%m-%d').date()
@@ -1915,7 +1973,11 @@ def create_app():
         if end_str:
             end_date = datetime.strptime(end_str, '%Y-%m-%d').date()
         else:
-            end_date = start_date + relativedelta(years=1)
+            try:
+                end_date = start_date.replace(year=start_date.year + 1)
+            except ValueError:
+                # 闰年 2 月 29 日 +1 年没有对应日期，退到 2 月 28 日
+                end_date = start_date.replace(year=start_date.year + 1, day=28)
 
         # 商品明细
         items = data.get('items', [])
@@ -2721,6 +2783,8 @@ def create_app():
         try:
             # 清空所有表（注意顺序：先删有外键的子表）
             TrackingEvent.query.delete()
+            MemberTransaction.query.delete()
+            Member.query.delete()
             OrderItem.query.delete()
             Shipment.query.delete()
             StockMovement.query.delete()
@@ -3554,6 +3618,36 @@ def create_app():
                         )
                         db.session.add(movement)
 
+            # ========== 会员示例数据 ==========
+            member_seeds = [
+                ('张伟', 12000.0),
+                ('李娜', 6000.0),
+                ('陈静', 30000.0),
+            ]
+            for name, amount in member_seeds:
+                cust = customer_map.get(name)
+                if not cust:
+                    continue
+                member = Member(
+                    member_no=_gen_member_no(),
+                    customer_id=cust.id,
+                    level='normal',
+                    status='active',
+                    joined_at=datetime.utcnow() - timedelta(days=60),
+                )
+                db.session.add(member)
+                db.session.flush()
+
+                bonus, _tier = calc_recharge_bonus(amount)
+                member.total_recharge = amount
+                member.recalculate_level()
+                _member_add_transaction(member, 'recharge', amount, bonus=bonus,
+                                        note='示例数据：会员开卡充值', operator='系统')
+                spend = round(amount * 0.25, 2)
+                member.total_consumed = spend
+                _member_add_transaction(member, 'consume', -spend, points_delta=int(spend),
+                                        note='示例数据：会员消费', operator='系统')
+
             db.session.commit()
 
             return jsonify({
@@ -3568,9 +3662,756 @@ def create_app():
             db.session.rollback()
             return jsonify({'error': str(e)}), 500
 
+    # ==========================================================
+    # ========== API: 会员体系 ==================================
+    # ==========================================================
+
+    def _gen_member_no():
+        """生成会员卡号：HY + 年月日 + 4 位序号"""
+        today_str = datetime.utcnow().strftime('%Y%m%d')
+        prefix = f'HY{today_str}'
+        last = Member.query.filter(Member.member_no.like(f'{prefix}%')) \
+            .order_by(Member.member_no.desc()).first()
+        try:
+            seq = int(last.member_no[-4:]) + 1 if last else 1
+        except (ValueError, IndexError):
+            seq = (Member.query.filter(Member.member_no.like(f'{prefix}%')).count() or 0) + 1
+        return f'{prefix}{seq:04d}'
+
+    def _member_add_transaction(member, tx_type, amount, bonus=0.0, points_delta=0,
+                                note=None, operator='系统', order=None):
+        """更新会员余额/积分并写入流水（调用方负责 commit）。
+
+        amount 为本金变动（正加负减），bonus 为充值时额外赠送的金额。
+        """
+        member.balance = round((member.balance or 0) + amount + bonus, 2)
+        member.total_bonus = round((member.total_bonus or 0) + bonus, 2)
+        member.points = max(0, (member.points or 0) + points_delta)
+        tx = MemberTransaction(
+            member_id=member.id,
+            type=tx_type,
+            amount=round(amount, 2),
+            bonus=round(bonus, 2),
+            balance_after=member.balance,
+            points_delta=points_delta,
+            points_after=member.points,
+            order_id=order.id if order else None,
+            order_no=order.order_no if order else None,
+            note=note,
+            operator=operator,
+        )
+        db.session.add(tx)
+        return tx
+
+    def _parse_amount(value):
+        try:
+            return round(float(value), 2)
+        except (TypeError, ValueError):
+            return None
+
+    @app.route('/api/member-levels', methods=['GET'])
+    def get_member_levels():
+        """会员等级 / 状态 / 充值赠送档位 / 流水类型（元数据）"""
+        return jsonify({
+            'levels': MEMBER_LEVELS,
+            'statuses': MEMBER_STATUS,
+            'bonus_tiers': RECHARGE_BONUS_TIERS,
+            'transaction_types': MEMBER_TRANSACTION_TYPES,
+            'points_per_yuan': MEMBER_POINTS_PER_YUAN,
+        })
+
+    @app.route('/api/members', methods=['GET'])
+    def list_members():
+        """会员列表：搜索 / 等级 / 状态筛选 + 分页"""
+        page = request.args.get('page', 1, type=int)
+        per_page = request.args.get('per_page', 12, type=int)
+        keyword = (request.args.get('keyword') or '').strip()
+        level = (request.args.get('level') or '').strip()
+        status = (request.args.get('status') or '').strip()
+        sort = (request.args.get('sort') or 'recent').strip()
+
+        query = Member.query.join(Customer, Member.customer_id == Customer.id)
+
+        if keyword:
+            like = f'%{keyword}%'
+            query = query.filter(db.or_(
+                Member.member_no.like(like),
+                Customer.name.like(like),
+                Customer.phone.like(like),
+                Customer.company.like(like),
+            ))
+        if level:
+            query = query.filter(Member.level == level)
+        if status:
+            query = query.filter(Member.status == status)
+
+        if sort == 'balance':
+            query = query.order_by(Member.balance.desc())
+        elif sort == 'recharge':
+            query = query.order_by(Member.total_recharge.desc())
+        else:
+            query = query.order_by(Member.created_at.desc())
+
+        pagination = query.paginate(page=page, per_page=per_page, error_out=False)
+
+        return jsonify({
+            'members': [m.to_dict(include_customer=True) for m in pagination.items],
+            'total': pagination.total,
+            'page': page,
+            'per_page': per_page,
+            'pages': pagination.pages,
+        })
+
+    @app.route('/api/members', methods=['POST'])
+    def create_member():
+        """为客户开通会员卡"""
+        data = request.get_json(silent=True) or {}
+        customer_id = data.get('customer_id')
+        if not customer_id:
+            return jsonify({'error': '请选择要开卡的客户'}), 400
+
+        customer = Customer.query.get(customer_id)
+        if not customer:
+            return jsonify({'error': '客户不存在'}), 404
+        if customer.member_card:
+            return jsonify({'error': f'客户「{customer.name}」已经是会员了'}), 400
+
+        level = (data.get('level') or 'normal').strip()
+        if level not in [l['key'] for l in MEMBER_LEVELS]:
+            level = 'normal'
+
+        member = Member(
+            member_no=_gen_member_no(),
+            customer_id=customer.id,
+            level=level,
+            status='active',
+            balance=0,
+            total_recharge=0,
+            total_consumed=0,
+            points=0,
+            remark=(data.get('remark') or '').strip() or None,
+        )
+        db.session.add(member)
+        db.session.commit()
+
+        return jsonify(member.to_dict(include_customer=True, include_transactions=True)), 201
+
+    @app.route('/api/members/<int:member_id>', methods=['GET'])
+    def get_member(member_id):
+        """会员详情（含最近流水）"""
+        member = Member.query.get_or_404(member_id)
+        return jsonify(member.to_dict(include_customer=True, include_transactions=True, tx_limit=30))
+
+    @app.route('/api/members/<int:member_id>', methods=['PUT'])
+    def update_member(member_id):
+        """修改会员：等级（手动调整）/ 状态（冻结解冻）/ 有效期 / 备注"""
+        member = Member.query.get_or_404(member_id)
+        data = request.get_json(silent=True) or {}
+
+        if 'level' in data:
+            if data['level'] not in [l['key'] for l in MEMBER_LEVELS]:
+                return jsonify({'error': '无效的会员等级'}), 400
+            member.level = data['level']
+        if 'status' in data:
+            if data['status'] not in [s['key'] for s in MEMBER_STATUS]:
+                return jsonify({'error': '无效的会员状态'}), 400
+            member.status = data['status']
+        if 'expires_at' in data:
+            if data['expires_at']:
+                try:
+                    member.expires_at = datetime.strptime(data['expires_at'], '%Y-%m-%d').date()
+                except ValueError:
+                    return jsonify({'error': '有效期格式应为 YYYY-MM-DD'}), 400
+            else:
+                member.expires_at = None
+        if 'remark' in data:
+            member.remark = (data['remark'] or '').strip() or None
+
+        db.session.commit()
+        return jsonify(member.to_dict(include_customer=True, include_transactions=True))
+
+    @app.route('/api/members/<int:member_id>', methods=['DELETE'])
+    def delete_member(member_id):
+        """注销会员卡（有余额时不允许直接删除）"""
+        member = Member.query.get_or_404(member_id)
+        if round(member.balance or 0, 2) != 0:
+            return jsonify({'error': f'该会员卡还有余额 ¥{member.balance:.2f}，请先退款清零后再注销'}), 400
+        db.session.delete(member)
+        db.session.commit()
+        return jsonify({'message': '会员卡已注销'})
+
+    @app.route('/api/members/<int:member_id>/recharge', methods=['POST'])
+    def recharge_member(member_id):
+        """会员充值：按档位自动赠送 + 累计充值决定等级"""
+        member = Member.query.get_or_404(member_id)
+        data = request.get_json(silent=True) or {}
+
+        if member.status != 'active':
+            return jsonify({'error': '会员卡已冻结，无法充值'}), 403
+
+        amount = _parse_amount(data.get('amount'))
+        if amount is None or amount <= 0:
+            return jsonify({'error': '充值金额必须大于 0'}), 400
+        if amount > 1000000:
+            return jsonify({'error': '单笔充值金额过大（上限 100 万）'}), 400
+
+        bonus, tier = calc_recharge_bonus(amount)
+        member.total_recharge = round((member.total_recharge or 0) + amount, 2)
+
+        note = (data.get('note') or '').strip()
+        if not note:
+            note = f'会员充值 ¥{amount:.2f}' + (f'，赠送 ¥{bonus:.2f}' if bonus else '')
+        _member_add_transaction(member, 'recharge', amount, bonus=bonus, note=note,
+                                operator=(data.get('operator') or '前台'))
+        level_up = member.recalculate_level()
+        db.session.commit()
+
+        return jsonify({
+            'success': True,
+            'message': f'充值成功，到账 ¥{amount + bonus:.2f}' + (f'（含赠送 ¥{bonus:.2f}）' if bonus else ''),
+            'bonus': bonus,
+            'bonus_tier': tier,
+            'level_up': level_up,
+            'member': member.to_dict(include_customer=True),
+            'transaction': member.transactions.first().to_dict() if member.transactions.first() else None,
+        }), 201
+
+    @app.route('/api/members/<int:member_id>/consume', methods=['POST'])
+    def consume_member(member_id):
+        """会员余额消费（记流水 + 累计积分）"""
+        member = Member.query.get_or_404(member_id)
+        data = request.get_json(silent=True) or {}
+
+        if member.status != 'active':
+            return jsonify({'error': '会员卡已冻结，无法消费'}), 403
+
+        amount = _parse_amount(data.get('amount'))
+        if amount is None or amount <= 0:
+            return jsonify({'error': '消费金额必须大于 0'}), 400
+        if round(member.balance or 0, 2) < amount:
+            return jsonify({'error': f'会员余额不足，当前余额 ¥{member.balance:.2f}，本次需要 ¥{amount:.2f}'}), 400
+
+        order = None
+        order_id = data.get('order_id')
+        if order_id:
+            order = Order.query.get(order_id)
+            if not order:
+                return jsonify({'error': '关联订单不存在'}), 404
+
+        points = int(amount * MEMBER_POINTS_PER_YUAN)
+        member.total_consumed = round((member.total_consumed or 0) + amount, 2)
+        note = (data.get('note') or '').strip() or f'会员消费 ¥{amount:.2f}'
+        _member_add_transaction(member, 'consume', -amount, points_delta=points, note=note,
+                                operator=(data.get('operator') or '前台'), order=order)
+        db.session.commit()
+
+        return jsonify({
+            'success': True,
+            'message': f'扣款成功 ¥{amount:.2f}，余额 ¥{member.balance:.2f}',
+            'points_earned': points,
+            'member': member.to_dict(include_customer=True),
+            'transaction': member.transactions.first().to_dict() if member.transactions.first() else None,
+        }), 201
+
+    @app.route('/api/members/<int:member_id>/refund', methods=['POST'])
+    def refund_member(member_id):
+        """消费退款：余额退回并扣减对应积分"""
+        member = Member.query.get_or_404(member_id)
+        data = request.get_json(silent=True) or {}
+
+        amount = _parse_amount(data.get('amount'))
+        if amount is None or amount <= 0:
+            return jsonify({'error': '退款金额必须大于 0'}), 400
+
+        points = -int(amount * MEMBER_POINTS_PER_YUAN)
+        member.total_consumed = round(max(0, (member.total_consumed or 0) - amount), 2)
+        note = (data.get('note') or '').strip() or f'退款 ¥{amount:.2f}'
+        _member_add_transaction(member, 'refund', amount, points_delta=points, note=note,
+                                operator=(data.get('operator') or '前台'))
+        db.session.commit()
+
+        return jsonify({
+            'success': True,
+            'message': f'退款成功 ¥{amount:.2f}，余额 ¥{member.balance:.2f}',
+            'member': member.to_dict(include_customer=True),
+        }), 201
+
+    @app.route('/api/members/<int:member_id>/adjust', methods=['POST'])
+    def adjust_member(member_id):
+        """人工调整余额（可正可负，用于纠错 / 赠送）"""
+        member = Member.query.get_or_404(member_id)
+        data = request.get_json(silent=True) or {}
+
+        amount = _parse_amount(data.get('amount'))
+        if amount is None or amount == 0:
+            return jsonify({'error': '调整金额不能为 0'}), 400
+        new_balance = round((member.balance or 0) + amount, 2)
+        if new_balance < 0:
+            return jsonify({'error': f'调整后余额会变成负数（当前 ¥{member.balance:.2f}），请调整金额'}), 400
+
+        note = (data.get('note') or '').strip()
+        if not note:
+            return jsonify({'error': '请填写调整原因'}), 400
+
+        _member_add_transaction(member, 'adjust', amount, note=note,
+                                operator=(data.get('operator') or '管理员'))
+        db.session.commit()
+
+        return jsonify({
+            'success': True,
+            'message': f'余额调整成功，当前余额 ¥{member.balance:.2f}',
+            'member': member.to_dict(include_customer=True),
+        }), 201
+
+    @app.route('/api/members/<int:member_id>/transactions', methods=['GET'])
+    def member_transactions(member_id):
+        """会员流水（分页）"""
+        Member.query.get_or_404(member_id)
+        page = request.args.get('page', 1, type=int)
+        per_page = request.args.get('per_page', 20, type=int)
+        tx_type = (request.args.get('type') or '').strip()
+
+        query = MemberTransaction.query.filter_by(member_id=member_id)
+        if tx_type:
+            query = query.filter(MemberTransaction.type == tx_type)
+        pagination = query.order_by(MemberTransaction.id.desc()) \
+            .paginate(page=page, per_page=per_page, error_out=False)
+
+        return jsonify({
+            'transactions': [t.to_dict() for t in pagination.items],
+            'total': pagination.total,
+            'page': page,
+            'per_page': per_page,
+            'pages': pagination.pages,
+        })
+
+    @app.route('/api/members/stats', methods=['GET'])
+    def member_stats():
+        """会员经营数据：总数 / 储值余额 / 本月充值消费 / 等级分布 / 排行榜"""
+        now = datetime.utcnow()
+        month_start = datetime(now.year, now.month, 1)
+
+        total = Member.query.count()
+        active = Member.query.filter(Member.status == 'active').count()
+        frozen = Member.query.filter(Member.status == 'frozen').count()
+
+        balance_total = db.session.query(
+            db.func.coalesce(db.func.sum(Member.balance), 0.0)).scalar() or 0.0
+        recharge_total = db.session.query(
+            db.func.coalesce(db.func.sum(Member.total_recharge), 0.0)).scalar() or 0.0
+        consumed_total = db.session.query(
+            db.func.coalesce(db.func.sum(Member.total_consumed), 0.0)).scalar() or 0.0
+
+        month_recharge = db.session.query(
+            db.func.coalesce(db.func.sum(MemberTransaction.amount), 0.0)
+        ).filter(
+            MemberTransaction.type == 'recharge',
+            MemberTransaction.created_at >= month_start,
+        ).scalar() or 0.0
+
+        month_bonus = db.session.query(
+            db.func.coalesce(db.func.sum(MemberTransaction.bonus), 0.0)
+        ).filter(
+            MemberTransaction.type == 'recharge',
+            MemberTransaction.created_at >= month_start,
+        ).scalar() or 0.0
+
+        month_consume = db.session.query(
+            db.func.coalesce(db.func.sum(MemberTransaction.amount), 0.0)
+        ).filter(
+            MemberTransaction.type == 'consume',
+            MemberTransaction.created_at >= month_start,
+        ).scalar() or 0.0
+        month_consume = abs(month_consume)
+
+        by_level = []
+        for level in MEMBER_LEVELS:
+            count = Member.query.filter(Member.level == level['key']).count()
+            balance = db.session.query(
+                db.func.coalesce(db.func.sum(Member.balance), 0.0)
+            ).filter(Member.level == level['key']).scalar() or 0.0
+            by_level.append({
+                'level': level,
+                'count': count,
+                'balance': round(balance, 2),
+            })
+
+        top_members = Member.query.order_by(Member.total_recharge.desc()).limit(5).all()
+        recent = MemberTransaction.query.order_by(MemberTransaction.id.desc()).limit(8).all()
+
+        return jsonify({
+            'total': total,
+            'active': active,
+            'frozen': frozen,
+            'balance_total': round(balance_total, 2),
+            'recharge_total': round(recharge_total, 2),
+            'consumed_total': round(consumed_total, 2),
+            'month_recharge': round(month_recharge, 2),
+            'month_bonus': round(month_bonus, 2),
+            'month_consume': round(month_consume, 2),
+            'by_level': by_level,
+            'top_members': [m.to_dict(include_customer=True) for m in top_members],
+            'recent_transactions': [
+                dict(t.to_dict(), member={
+                    'id': t.member.id,
+                    'member_no': t.member.member_no,
+                    'customer_name': t.member.customer.name if t.member and t.member.customer else None,
+                }) for t in recent
+            ],
+        })
+
+    @app.route('/api/customers/<int:customer_id>/member', methods=['GET'])
+    def get_customer_member(customer_id):
+        """按客户查会员卡（客户详情页 / 收银台用），无卡返回 member=null"""
+        customer = Customer.query.get_or_404(customer_id)
+        if not customer.member_card:
+            return jsonify({'member': None})
+        return jsonify({'member': customer.member_card.to_dict(include_customer=True)})
+
+    # ==========================================================
+    # ========== API: 合同 → 订单 & 到期提醒 ====================
+    # ==========================================================
+
+    @app.route('/api/contracts/expiring', methods=['GET'])
+    def expiring_contracts():
+        """即将到期 / 已到期的合同（状态为已签署或执行中）"""
+        days = request.args.get('days', 30, type=int)
+        if days < 0:
+            days = 30
+        today = datetime.utcnow().date()
+        deadline = today + timedelta(days=days)
+
+        base = Contract.query.filter(
+            Contract.status.in_(['signed', 'executing']),
+            Contract.end_date.isnot(None),
+        )
+        expiring = base.filter(
+            Contract.end_date >= today,
+            Contract.end_date <= deadline,
+        ).order_by(Contract.end_date.asc()).all()
+
+        expired = base.filter(Contract.end_date < today) \
+            .order_by(Contract.end_date.desc()).limit(20).all()
+
+        def _brief(c):
+            remain = (c.end_date - today).days
+            data = c.to_dict(include_items=False, include_customer=True)
+            data['days_left'] = remain
+            return data
+
+        return jsonify({
+            'days': days,
+            'today': today.isoformat(),
+            'expiring': [_brief(c) for c in expiring],
+            'expired': [_brief(c) for c in expired],
+            'expiring_count': len(expiring),
+            'expired_count': len(expired),
+        })
+
+    @app.route('/api/contracts/<int:contract_id>/generate-order', methods=['POST'])
+    def generate_order_from_contract(contract_id):
+        """按合同商品明细一键生成订单（不扣库存，发货时才扣）"""
+        contract = Contract.query.get_or_404(contract_id)
+
+        if contract.status not in ('signed', 'executing'):
+            return jsonify({'error': '只有「已签署」或「执行中」的合同才能生成订单，请先更新合同状态'}), 400
+
+        items = contract.items or []
+        if not items:
+            return jsonify({'error': '合同没有商品明细，无法生成订单'}), 400
+
+        data = request.get_json(silent=True) or {}
+        resolved = []
+        missing = []
+        for item in items:
+            product = None
+            if item.get('product_id'):
+                product = Product.query.get(item.get('product_id'))
+            if not product and item.get('name'):
+                product = Product.query.filter_by(name=item.get('name')).first()
+            if not product:
+                missing.append(item.get('name') or '未命名商品')
+                continue
+
+            quantity = int(item.get('quantity') or 1)
+            if quantity <= 0:
+                continue
+            price = item.get('price')
+            price = float(price) if price not in (None, '') else float(product.selling_price or 0)
+            resolved.append((product, quantity, price))
+
+        if missing:
+            return jsonify({
+                'error': '以下商品在商品库中找不到对应记录，请先在合同里重新选择商品：' + '、'.join(missing)
+            }), 400
+        if not resolved:
+            return jsonify({'error': '合同商品明细为空或数量不合法'}), 400
+
+        customer = contract.customer
+        now = datetime.utcnow()
+        prefix = f'ORD{now.strftime("%Y%m%d")}'
+        last_order = Order.query.filter(Order.order_no.like(f'{prefix}%')) \
+            .order_by(Order.order_no.desc()).first()
+        try:
+            seq = int(last_order.order_no[-4:]) + 1 if last_order else 1
+        except (ValueError, IndexError):
+            seq = 1
+        order_no = f'{prefix}{seq:04d}'
+
+        order = Order(
+            order_no=order_no,
+            customer_id=customer.id,
+            contract_id=contract.id,
+            contact_name=customer.name,
+            contact_phone=customer.phone or '',
+            shipping_address=data.get('shipping_address') or customer.address or '',
+            status='pending',
+            notes=(data.get('notes') or f'由合同 {contract.contract_no} 自动生成'),
+            order_date=now,
+        )
+        db.session.add(order)
+        db.session.flush()
+
+        subtotal = 0.0
+        for product, quantity, price in resolved:
+            item_subtotal = round(price * quantity, 2)
+            subtotal = round(subtotal + item_subtotal, 2)
+            db.session.add(OrderItem(
+                order_id=order.id,
+                product_id=product.id,
+                product_name=product.name,
+                product_sku=product.sku,
+                product_spec=product.spec,
+                quantity=quantity,
+                unit_price=price,
+                subtotal=item_subtotal,
+            ))
+
+        order.subtotal = subtotal
+        order.discount = 0
+        order.total_amount = subtotal
+
+        # 合同状态推进到执行中
+        contract.status = 'executing'
+        contract.updated_at = now
+
+        db.session.commit()
+
+        return jsonify({
+            'success': True,
+            'message': f'已生成订单 {order_no}，合同状态更新为「执行中」',
+            'order': order.to_dict(include_items=True),
+            'contract': contract.to_dict(include_items=False, include_customer=True),
+        }), 201
+
+    # ==========================================================
+    # ========== API: 仪表盘 ====================================
+    # ==========================================================
+
+    @app.route('/api/dashboard/summary', methods=['GET'])
+    def dashboard_summary():
+        """首页总览：客户 / 营收 / 订单 / 合同 / 物流 / 会员 / 待跟进 / 最近动态"""
+        now = datetime.utcnow()
+        today = now.date()
+        month_start = datetime(now.year, now.month, 1)
+
+        # ----- 客户 -----
+        customer_total = Customer.query.count()
+        customer_active = Customer.query.filter(Customer.status == 'active').count()
+        customer_new_month = Customer.query.filter(Customer.created_at >= month_start).count()
+
+        stage_map = {s['key']: s for s in SALES_STAGES}
+        by_stage = []
+        for key, info in stage_map.items():
+            count = Customer.query.filter(Customer.sales_stage == key).count()
+            by_stage.append({
+                'key': key,
+                'label': info['label'],
+                'color': info['color'],
+                'icon': info['icon'],
+                'count': count,
+            })
+
+        # ----- 营收（排除已取消订单）-----
+        valid_orders = Order.query.filter(Order.status != 'cancelled')
+        revenue_total = db.session.query(
+            db.func.coalesce(db.func.sum(Order.total_amount), 0.0)
+        ).filter(Order.status != 'cancelled').scalar() or 0.0
+        revenue_month = db.session.query(
+            db.func.coalesce(db.func.sum(Order.total_amount), 0.0)
+        ).filter(Order.status != 'cancelled', Order.order_date >= month_start).scalar() or 0.0
+
+        # 近 6 个月趋势
+        trend = []
+        cursor_year, cursor_month = now.year, now.month
+        for _ in range(6):
+            start = datetime(cursor_year, cursor_month, 1)
+            if cursor_month == 12:
+                end = datetime(cursor_year + 1, 1, 1)
+            else:
+                end = datetime(cursor_year, cursor_month + 1, 1)
+            amount = db.session.query(
+                db.func.coalesce(db.func.sum(Order.total_amount), 0.0)
+            ).filter(
+                Order.status != 'cancelled',
+                Order.order_date >= start,
+                Order.order_date < end,
+            ).scalar() or 0.0
+            trend.append({'label': f'{start.month}月', 'key': start.strftime('%Y-%m'), 'amount': round(amount, 2)})
+            cursor_month -= 1
+            if cursor_month == 0:
+                cursor_month = 12
+                cursor_year -= 1
+        trend.reverse()
+
+        # ----- 订单 -----
+        order_total = Order.query.count()
+        order_pending = Order.query.filter(Order.status.in_(['pending', 'confirmed'])).count()
+        order_today = Order.query.filter(Order.order_date >= datetime.combine(today, datetime.min.time())).count()
+        order_month = Order.query.filter(Order.order_date >= month_start).count()
+
+        # ----- 合同 -----
+        contract_total = Contract.query.count()
+        contract_active = Contract.query.filter(Contract.status.in_(['signed', 'executing'])).count()
+        expire_deadline = today + timedelta(days=30)
+        expiring = Contract.query.filter(
+            Contract.status.in_(['signed', 'executing']),
+            Contract.end_date.isnot(None),
+            Contract.end_date >= today,
+            Contract.end_date <= expire_deadline,
+        ).order_by(Contract.end_date.asc()).all()
+
+        # ----- 物流 -----
+        shipment_in_transit = Shipment.query.filter(
+            Shipment.status.in_(['pending', 'picked', 'shipped', 'in_transit', 'out_for_delivery'])
+        ).count()
+        shipment_exception = Shipment.query.filter(Shipment.status.in_(['exception', 'returned'])).count()
+
+        # ----- 会员 -----
+        member_total = Member.query.count()
+        member_balance = db.session.query(
+            db.func.coalesce(db.func.sum(Member.balance), 0.0)).scalar() or 0.0
+        member_month_recharge = db.session.query(
+            db.func.coalesce(db.func.sum(MemberTransaction.amount), 0.0)
+        ).filter(
+            MemberTransaction.type == 'recharge',
+            MemberTransaction.created_at >= month_start,
+        ).scalar() or 0.0
+
+        # ----- 待跟进：销售阶段未成交且超过 14 天没互动 -----
+        followup_deadline = now - timedelta(days=14)
+        followups = []
+        candidates = Customer.query.filter(
+            Customer.sales_stage.in_(['lead', 'interest', 'proposal', 'quotation']),
+            Customer.status == 'active',
+        ).all()
+        for c in candidates:
+            last = c.interactions.order_by(Interaction.interaction_date.desc()).first()
+            last_time = last.interaction_date if last else None
+            if last_time is None or last_time < followup_deadline:
+                days_since = (now - last_time).days if last_time else None
+                followups.append({
+                    'id': c.id,
+                    'name': c.name,
+                    'company': c.company,
+                    'stage': stage_map.get(c.sales_stage, {}).get('label', c.sales_stage),
+                    'stage_color': stage_map.get(c.sales_stage, {}).get('color', '#8892b0'),
+                    'estimated_value': c.estimated_value or 0,
+                    'last_contact': last_time.isoformat() if last_time else None,
+                    'days_since': days_since,
+                })
+        # 按“越久没联系越靠前”，从未联系过的排最前
+        followups.sort(key=lambda x: (x['days_since'] if x['days_since'] is not None else 9999), reverse=True)
+
+        # ----- 最近动态（订单 / 合同 / 互动 混合）-----
+        activity = []
+        for o in Order.query.order_by(Order.created_at.desc()).limit(5).all():
+            activity.append({
+                'type': 'order',
+                'icon': '🧾',
+                'color': '#00f0ff',
+                'title': f'新订单 {o.order_no} · ¥{o.total_amount or 0:.2f}',
+                'subtitle': o.customer.name if o.customer else '',
+                'time': o.created_at.isoformat() if o.created_at else None,
+                'link': f'/orders/{o.id}',
+            })
+        for c in Contract.query.order_by(Contract.created_at.desc()).limit(5).all():
+            activity.append({
+                'type': 'contract',
+                'icon': '📄',
+                'color': '#b967ff',
+                'title': f'合同 {c.contract_no}',
+                'subtitle': c.title,
+                'time': c.created_at.isoformat() if c.created_at else None,
+                'link': f'/contracts/{c.id}',
+            })
+        for i in Interaction.query.order_by(Interaction.created_at.desc()).limit(5).all():
+            activity.append({
+                'type': 'interaction',
+                'icon': '💬',
+                'color': '#05ffa1',
+                'title': f'跟进记录：{i.title or "互动"}',
+                'subtitle': i.customer.name if i.customer else '',
+                'time': i.created_at.isoformat() if i.created_at else None,
+                'link': f'/customers/{i.customer_id}',
+            })
+        activity.sort(key=lambda x: x['time'] or '', reverse=True)
+
+        return jsonify({
+            'customers': {
+                'total': customer_total,
+                'active': customer_active,
+                'new_this_month': customer_new_month,
+                'by_stage': by_stage,
+            },
+            'revenue': {
+                'total': round(revenue_total, 2),
+                'this_month': round(revenue_month, 2),
+                'trend': trend,
+            },
+            'orders': {
+                'total': order_total,
+                'pending': order_pending,
+                'today': order_today,
+                'this_month': order_month,
+                'valid_total': valid_orders.count(),
+            },
+            'contracts': {
+                'total': contract_total,
+                'active': contract_active,
+                'expiring_count': len(expiring),
+                'expiring': [
+                    {
+                        'id': c.id,
+                        'contract_no': c.contract_no,
+                        'title': c.title,
+                        'customer_name': c.customer.name if c.customer else '',
+                        'end_date': c.end_date.isoformat() if c.end_date else None,
+                        'days_left': (c.end_date - today).days,
+                        'total_amount': c.total_amount or 0,
+                    } for c in expiring[:5]
+                ],
+            },
+            'shipments': {
+                'in_transit': shipment_in_transit,
+                'exception': shipment_exception,
+            },
+            'members': {
+                'total': member_total,
+                'balance_total': round(member_balance, 2),
+                'month_recharge': round(member_month_recharge, 2),
+            },
+            'followups': followups[:6],
+            'followup_total': len(followups),
+            'activity': activity[:8],
+        })
+
     return app
 
 
 if __name__ == '__main__':
     app = create_app()
-    app.run(debug=True, host='0.0.0.0', port=5001)
+    # 端口/调试可通过环境变量覆盖，默认保持原来的 5001 + debug
+    port = int(os.environ.get('PORT', 5001))
+    debug = os.environ.get('FLASK_DEBUG', '1') != '0'
+    app.run(debug=debug, host=os.environ.get('HOST', '0.0.0.0'), port=port)

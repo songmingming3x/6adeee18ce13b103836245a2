@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% block title %}工作台 - CRM{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">🏠 工作台</h1>
+        <p class="page-subtitle" id="dash-greeting">正在加载经营数据...</p>
+    </div>
+    <div class="flex gap-2">
+        <button class="btn" onclick="refreshDashboard()">🔄 刷新</button>
+        <button class="btn btn-primary" onclick="spaNavigate('/cashier')">💰 去收银</button>
+    </div>
+</div>
+
+<!-- 核心指标 -->
+<div class="dash-kpi-grid">
+    <div class="kpi-card">
+        <div class="kpi-icon" style="color: var(--neon-green);">💵</div>
+        <div class="kpi-value" id="dash-revenue" style="color: var(--neon-green);">¥0.00</div>
+        <div class="kpi-label">本月营收</div>
+        <div class="kpi-sub" id="dash-revenue-total">累计 ¥0.00</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-icon" style="color: var(--neon-cyan);">👥</div>
+        <div class="kpi-value" id="dash-customers">0</div>
+        <div class="kpi-label">客户总数</div>
+        <div class="kpi-sub" id="dash-customers-new">本月新增 0</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-icon" style="color: var(--neon-yellow);">🧾</div>
+        <div class="kpi-value" id="dash-orders-pending" style="color: var(--neon-yellow);">0</div>
+        <div class="kpi-label">待处理订单</div>
+        <div class="kpi-sub" id="dash-orders-today">今日 0 单 · 本月 0 单</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-icon" style="color: var(--neon-pink);">📄</div>
+        <div class="kpi-value" id="dash-contracts-expiring" style="color: var(--neon-pink);">0</div>
+        <div class="kpi-label">30 天内到期合同</div>
+        <div class="kpi-sub" id="dash-contracts-total">执行中 0 份</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-icon" style="color: var(--neon-purple);">📦</div>
+        <div class="kpi-value" id="dash-shipments" style="color: var(--neon-purple);">0</div>
+        <div class="kpi-label">在途运单</div>
+        <div class="kpi-sub" id="dash-shipments-exception">异常 0 单</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-icon" style="color: #00f0ff;">💳</div>
+        <div class="kpi-value" id="dash-member-balance" style="color: #00f0ff;">¥0.00</div>
+        <div class="kpi-label">会员储值池</div>
+        <div class="kpi-sub" id="dash-member-recharge">本月充值 ¥0.00</div>
+    </div>
+</div>
+
+<div class="dash-columns">
+    <!-- 左侧主区 -->
+    <div class="dash-main">
+        <div class="card">
+            <div class="card-header">
+                <span class="card-title">📈 近 6 个月营收</span>
+                <span class="card-sub" id="dash-trend-sum">合计 ¥0.00</span>
+            </div>
+            <div class="trend-chart" id="dash-trend"></div>
+        </div>
+
+        <div class="card" style="margin-top: 16px;">
+            <div class="card-header">
+                <span class="card-title">🎯 客户阶段分布</span>
+                <button class="btn btn-sm" onclick="spaNavigate('/funnel')">查看漏斗 →</button>
+            </div>
+            <div class="stage-dist" id="dash-stages"></div>
+        </div>
+
+        <div class="card" style="margin-top: 16px;">
+            <div class="card-header">
+                <span class="card-title">⏰ 待跟进客户</span>
+                <span class="card-sub" id="dash-followup-sub">超过 14 天未联系</span>
+            </div>
+            <div class="dash-list" id="dash-followups"></div>
+        </div>
+    </div>
+
+    <!-- 右侧栏 -->
+    <div class="dash-side">
+        <div class="card">
+            <div class="card-header">
+                <span class="card-title">📄 合同到期提醒</span>
+                <button class="btn btn-sm" onclick="spaNavigate('/contracts')">全部 →</button>
+            </div>
+            <div class="dash-list" id="dash-expiring"></div>
+        </div>
+
+        <div class="card" style="margin-top: 16px;">
+            <div class="card-header">
+                <span class="card-title">🕒 最近动态</span>
+            </div>
+            <div class="dash-list" id="dash-activity"></div>
+        </div>
+
+        <div class="card" style="margin-top: 16px;">
+            <div class="card-header">
+                <span class="card-title">⚡ 快捷操作</span>
+            </div>
+            <div class="quick-links">
+                <button class="quick-link" onclick="spaNavigate('/customers')">📋 客户列表</button>
+                <button class="quick-link" onclick="spaNavigate('/members')">💳 会员开卡</button>
+                <button class="quick-link" onclick="spaNavigate('/orders')">🧾 新建订单</button>
+                <button class="quick-link" onclick="spaNavigate('/contracts')">📄 合同管理</button>
+                <button class="quick-link" onclick="spaNavigate('/products')">🛒 产品库存</button>
+                <button class="quick-link" onclick="spaNavigate('/shipments')">📦 物流跟踪</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/dashboard.js?v=dash1"></script>
+{% endblock %}

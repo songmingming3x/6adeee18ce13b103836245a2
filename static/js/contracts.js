@@ -13,6 +13,45 @@ function initContractsPage() {
     loadContracts(1);
     loadProductsForContract();
     loadCustomersForContract();
+    loadExpiringBanner();
+}
+
+// 到期提醒横幅
+async function loadExpiringBanner() {
+    const el = document.getElementById('contract-expiring-banner');
+    if (!el) return;
+    let data;
+    try {
+        data = await api('/api/contracts/expiring?days=30');
+    } catch (e) {
+        return;
+    }
+    const expiring = data.expiring || [];
+    const expired = data.expired || [];
+    if (!expiring.length && !expired.length) {
+        el.classList.add('hidden');
+        el.innerHTML = '';
+        return;
+    }
+
+    const expiredHtml = expired.slice(0, 3).map(c => `
+        <span class="expire-chip danger" onclick="goToContractDetail(${c.id})" title="${escapeHtml(c.title)}">
+            ${escapeHtml(c.contract_no)} 已到期
+        </span>`).join('');
+    const expiringHtml = expiring.slice(0, 5).map(c => `
+        <span class="expire-chip ${c.days_left <= 7 ? 'danger' : 'warning'}" onclick="goToContractDetail(${c.id})" title="${escapeHtml(c.title)} · ${c.end_date}">
+            ${escapeHtml(c.contract_no)} · ${c.days_left} 天
+        </span>`).join('');
+
+    el.className = 'notice-bar ' + (expired.length ? 'notice-danger' : 'notice-warning');
+    el.innerHTML = `
+        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <strong>${expired.length ? '⚠️ 有合同已到期' : '⏰ 合同到期提醒'}</strong>
+            ${expiredHtml}
+            ${expiringHtml}
+            <span style="font-size: 12px; opacity: .75;">共 ${expired.length} 份已到期 / ${expiring.length} 份 30 天内到期</span>
+        </div>
+    `;
 }
 
 async function loadContracts(page) {
@@ -61,6 +100,7 @@ function renderContracts() {
         return `
         <div class="contract-card" onclick="goToContractDetail(${c.id})">
             <div class="contract-card-actions" onclick="event.stopPropagation()">
+                ${['signed', 'executing'].includes(c.status) ? `<button class="contract-action-btn" title="生成订单" onclick="generateOrderFromContract(${c.id})">🧾</button>` : ''}
                 <button class="contract-action-btn" title="导出Word" onclick="exportContract(${c.id})">📄</button>
                 <button class="contract-action-btn" title="编辑" onclick="editContract(${c.id})">✏️</button>
                 <button class="contract-action-btn delete" title="删除" onclick="deleteContract(${c.id})">🗑️</button>
@@ -348,6 +388,18 @@ async function saveContract() {
     }
 }
 
+async function generateOrderFromContract(id) {
+    if (!confirm('按合同商品明细生成一张待确认订单吗？\n生成后可在「订单管理」里确认并发货。')) return;
+    try {
+        const res = await api(`/api/contracts/${id}/generate-order`, { method: 'POST', body: {} });
+        showToast(res.message || '已生成订单', 'success');
+        loadContracts(_contractsPage);
+        loadExpiringBanner();
+    } catch (e) {
+        // api() 已弹 toast
+    }
+}
+
 async function deleteContract(id) {
     if (!confirm('确定要删除这份合同吗？')) return;
     try {
@@ -390,4 +442,6 @@ window.updateContractItem = updateContractItem;
 window.saveContract = saveContract;
 window.deleteContract = deleteContract;
 window.exportContract = exportContract;
+window.generateOrderFromContract = generateOrderFromContract;
+window.loadExpiringBanner = loadExpiringBanner;
 window.goToContractDetail = goToContractDetail;

@@ -106,6 +106,17 @@
 
     <!-- 右侧栏 -->
     <div>
+        <!-- 会员卡 -->
+        <div class="detail-section">
+            <div class="detail-section-header">
+                <span class="detail-section-title">💳 会员卡</span>
+                <button class="btn btn-sm btn-primary hidden" id="member-open-btn" onclick="openMemberCardModal()">开通会员</button>
+            </div>
+            <div class="detail-section-body" id="member-card-section">
+                <div style="font-size: 12px; color: var(--text-muted);">加载中...</div>
+            </div>
+        </div>
+
         <!-- 物流快览 -->
         <div class="detail-section">
             <div class="detail-section-header">
@@ -173,11 +184,46 @@
         </div>
     </div>
 </div>
+<!-- 客户会员充值弹窗 -->
+<div id="customer-recharge-modal" class="modal-overlay hidden" onclick="if(event.target===this) closeCustomerRecharge()">
+    <div class="modal" style="max-width: 440px;">
+        <div class="modal-header">
+            <h3>💰 会员充值</h3>
+            <button class="btn-close" onclick="closeCustomerRecharge()">×</button>
+        </div>
+        <div class="modal-body">
+            <div class="recharge-head">
+                <div class="recharge-name" id="cr-member-name">-</div>
+                <div class="recharge-balance">当前余额 <strong id="cr-member-balance">¥0.00</strong></div>
+            </div>
+            <div class="form-group">
+                <label>充值金额 <span class="required">*</span></label>
+                <input type="number" class="form-input" id="cr-amount" min="0" step="0.01" placeholder="请输入充值金额" oninput="updateCustomerRechargePreview()">
+                <div class="quick-amounts">
+                    <button class="quick-amount" data-amount="500" onclick="setCustomerRechargeAmount(500)">¥500</button>
+                    <button class="quick-amount" data-amount="1000" onclick="setCustomerRechargeAmount(1000)">¥1000</button>
+                    <button class="quick-amount" data-amount="2000" onclick="setCustomerRechargeAmount(2000)">¥2000</button>
+                    <button class="quick-amount" data-amount="5000" onclick="setCustomerRechargeAmount(5000)">¥5000</button>
+                    <button class="quick-amount" data-amount="10000" onclick="setCustomerRechargeAmount(10000)">¥10000</button>
+                    <button class="quick-amount" data-amount="20000" onclick="setCustomerRechargeAmount(20000)">¥20000</button>
+                </div>
+            </div>
+            <div class="recharge-preview">
+                <div class="recharge-preview-row"><span>赠送金额</span><span id="cr-bonus">¥0.00</span></div>
+                <div class="recharge-preview-row total"><span>实际到账</span><span id="cr-total">¥0.00</span></div>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn" onclick="closeCustomerRecharge()">取消</button>
+            <button class="btn btn-primary" id="cr-submit-btn" onclick="submitCustomerRecharge()">💰 确认充值</button>
+        </div>
+    </div>
+</div>
 {% endblock %}
 
 {% block scripts %}
 <script>
-    const currentCustomerId = {{ customer_id }};
+    window.currentCustomerId = {{ customer_id }};
 </script>
-<script src="/static/js/customer_detail.js?v=finalfix80"></script>
+<script src="/static/js/customer_detail.js?v=finalfix81"></script>
 {% endblock %}

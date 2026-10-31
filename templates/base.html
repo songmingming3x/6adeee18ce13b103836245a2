@@ -17,9 +17,17 @@
                 </div>
             </div>
             <nav class="sidebar-nav">
+                <a href="/dashboard" data-spa-link class="nav-item {% if active_page == 'dashboard' %}active{% endif %}">
+                    <span class="nav-icon">🏠</span>
+                    <span>工作台</span>
+                </a>
                 <a href="/customers" data-spa-link class="nav-item {% if active_page == 'customers' %}active{% endif %}">
                     <span class="nav-icon">📋</span>
                     <span>客户列表</span>
+                </a>
+                <a href="/members" data-spa-link class="nav-item {% if active_page == 'members' %}active{% endif %}">
+                    <span class="nav-icon">💳</span>
+                    <span>会员管理</span>
                 </a>
                 <a href="/funnel" data-spa-link class="nav-item {% if active_page == 'funnel' %}active{% endif %}">
                     <span class="nav-icon">📊</span>
@@ -132,8 +140,8 @@
     <!-- Toast 提示 -->
     <div id="toast-container" class="toast-container"></div>
 
-    <script src="/static/js/app.js?v=finalfix80"></script>
-    <script src="/static/js/spa-router.js?v=finalfix80"></script>
+    <script src="/static/js/app.js?v=finalfix81"></script>
+    <script src="/static/js/spa-router.js?v=finalfix81"></script>
     {% block scripts %}{% endblock %}
 </body>
 </html>
