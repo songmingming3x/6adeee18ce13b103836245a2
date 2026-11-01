@@ -1082,13 +1082,15 @@ def create_app():
     def get_product_stats():
         """产品统计概览"""
         products = Product.query.all()
+        # 服务类没有实物库存，不计入库存数量/货值/低库存预警
+        stock_products = [p for p in products if (p.category or '') != '服务']
         total_products = len(products)
-        total_stock = sum(p.stock for p in products)
-        total_stock_value = sum(p.stock_value for p in products)
-        total_stock_sales_value = sum(p.stock_sales_value for p in products)
+        total_stock = sum(p.stock for p in stock_products)
+        total_stock_value = sum(p.stock_value for p in stock_products)
+        total_stock_sales_value = sum(p.stock_sales_value for p in stock_products)
         total_shipped_qty = sum(p.shipped_quantity for p in products)
         total_shipped_amount = sum(p.shipped_amount for p in products)
-        low_stock_count = sum(1 for p in products if p.safety_stock > 0 and p.stock <= p.safety_stock and p.status == 'active')
+        low_stock_count = sum(1 for p in stock_products if p.safety_stock > 0 and p.stock <= p.safety_stock and p.status == 'active')
         active_count = sum(1 for p in products if p.status == 'active')
         out_of_stock_count = sum(1 for p in products if p.status == 'out_of_stock')
         discontinued_count = sum(1 for p in products if p.status == 'discontinued')
@@ -1100,8 +1102,9 @@ def create_app():
                 if p.category not in categories:
                     categories[p.category] = {'count': 0, 'stock': 0, 'value': 0}
                 categories[p.category]['count'] += 1
-                categories[p.category]['stock'] += p.stock
-                categories[p.category]['value'] += p.stock_value
+                if (p.category or '') != '服务':
+                    categories[p.category]['stock'] += p.stock
+                    categories[p.category]['value'] += p.stock_value
 
         # 平均毛利率
         avg_margin = 0
@@ -1574,6 +1577,8 @@ def create_app():
         sold_ids = set(product_stats.keys())
         zero_sales = []
         for p in all_products:
+            if (p.category or '') == '服务':
+                continue  # 服务没有库存概念，不参与滞销分析
             if p.id not in sold_ids:
                 # 库存高但零销量的是重点滞销品
                 inventory_value = p.stock * p.cost_price
