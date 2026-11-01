@@ -4,7 +4,7 @@ from flask import (Flask, render_template, request, jsonify, redirect, url_for,
                    Response, send_file, after_this_request)
 from config import Config
 from models import db, Customer, Relationship, Tag, Interaction, RELATIONSHIP_TYPES, CustomerProfile, RADAR_METRICS, Shipment, TrackingEvent, SHIPMENT_STATUS, Product, StockMovement, PRODUCT_STATUS, STOCK_MOVEMENT_TYPES, Career, Order, OrderItem, ORDER_STATUS, Contract, CONTRACT_STATUS
-from models import (Member, MemberTransaction, MEMBER_LEVELS, MEMBER_STATUS,
+from models import (now_cn, from_timestamp_cn, Member, MemberTransaction, MEMBER_LEVELS, MEMBER_STATUS,
                     MEMBER_TRANSACTION_TYPES, RECHARGE_BONUS_TIERS, MEMBER_POINTS_PER_YUAN,
                     calc_recharge_bonus, get_member_level)
 
@@ -117,6 +117,35 @@ def create_app():
         if 'member_paid' not in order_columns:
             db.session.execute(db.text("ALTER TABLE orders ADD COLUMN member_paid FLOAT DEFAULT 0"))
         db.session.commit()
+
+        # ===== 一次性数据迁移：历史数据从 UTC 平移到北京时间（+8 小时）=====
+        # 老版本所有时间都用 datetime.utcnow() 写入；改成北京时间后，
+        # 需要把已有记录整体 +8 小时，否则「今日/本月」统计会错 8 小时。
+        # 用 SQLite 的 user_version 做标记，保证只执行一次。
+        try:
+            db_version = db.session.execute(db.text('PRAGMA user_version')).scalar() or 0
+            if db_version < 1:
+                shifted = 0
+                for table_name in inspector.get_table_names():
+                    if table_name.startswith('sqlite_'):
+                        continue
+                    dt_columns = [
+                        c['name'] for c in inspector.get_columns(table_name)
+                        if 'DATETIME' in str(c['type']).upper()
+                    ]
+                    for col in dt_columns:
+                        result = db.session.execute(db.text(
+                            f'UPDATE "{table_name}" SET "{col}" = datetime("{col}", \'+8 hours\') '
+                            f'WHERE "{col}" IS NOT NULL'
+                        ))
+                        shifted += result.rowcount or 0
+                db.session.execute(db.text('PRAGMA user_version = 1'))
+                db.session.commit()
+                if shifted:
+                    print(f'[迁移] 已将 {shifted} 个历史时间字段从 UTC 平移为北京时间')
+        except Exception as exc:  # 迁移失败不阻塞启动
+            db.session.rollback()
+            print(f'[迁移] 时区迁移跳过: {exc}')
 
         # 如果没有标签，创建一些默认标签
         if Tag.query.count() == 0:
@@ -374,7 +403,7 @@ def create_app():
         # 销售阶段变更
         if 'sales_stage' in data and data['sales_stage'] != customer.sales_stage:
             customer.sales_stage = data['sales_stage']
-            customer.stage_changed_at = datetime.utcnow()
+            customer.stage_changed_at = now_cn()
 
         # 处理标签
         if 'tag_ids' in data:
@@ -382,7 +411,7 @@ def create_app():
             tags = Tag.query.filter(Tag.id.in_(tag_ids)).all() if tag_ids else []
             customer.tags = tags
 
-        customer.updated_at = datetime.utcnow()
+        customer.updated_at = now_cn()
         db.session.commit()
         return jsonify(customer.to_dict())
 
@@ -521,7 +550,7 @@ def create_app():
         rel.direction = data.get('direction', rel.direction)
         rel.strength = data.get('strength', rel.strength)
         rel.notes = data.get('notes', rel.notes)
-        rel.updated_at = datetime.utcnow()
+        rel.updated_at = now_cn()
 
         db.session.commit()
         return jsonify(rel.to_dict())
@@ -582,7 +611,7 @@ def create_app():
         if 'weaknesses' in data:
             profile.weaknesses = data.get('weaknesses', '')
 
-        profile.updated_at = datetime.utcnow()
+        profile.updated_at = now_cn()
         db.session.commit()
         return jsonify(profile.to_dict())
 
@@ -678,8 +707,8 @@ def create_app():
 
         old_stage = customer.sales_stage
         customer.sales_stage = new_stage
-        customer.stage_changed_at = datetime.utcnow()
-        customer.updated_at = datetime.utcnow()
+        customer.stage_changed_at = now_cn()
+        customer.updated_at = now_cn()
         db.session.commit()
 
         return jsonify({
@@ -854,7 +883,7 @@ def create_app():
                 else:
                     setattr(shipment, field, None)
 
-        shipment.updated_at = datetime.utcnow()
+        shipment.updated_at = now_cn()
         db.session.commit()
         return jsonify(shipment.to_dict())
 
@@ -889,9 +918,9 @@ def create_app():
         if new_status:
             shipment.status = new_status
             if new_status == 'delivered' and not shipment.delivered_at:
-                shipment.delivered_at = datetime.utcnow()
+                shipment.delivered_at = now_cn()
 
-        shipment.updated_at = datetime.utcnow()
+        shipment.updated_at = now_cn()
         db.session.commit()
         return jsonify(event.to_dict()), 201
 
@@ -931,7 +960,7 @@ def create_app():
         shipment.status = next_status['key']
 
         # 根据状态自动设置时间
-        now = datetime.utcnow()
+        now = now_cn()
         if next_status['key'] == 'shipped':
             shipment.shipped_at = now
             event_desc = '快件已揽收，正在发往下一站'
@@ -1188,7 +1217,7 @@ def create_app():
                 return jsonify({'error': '产品编号已存在'}), 400
             product.sku = data['sku']
 
-        product.updated_at = datetime.utcnow()
+        product.updated_at = now_cn()
         db.session.commit()
         return jsonify(product.to_dict())
 
@@ -1284,7 +1313,7 @@ def create_app():
             batch_no=data.get('batch_no', ''),
         )
         db.session.add(movement)
-        product.updated_at = datetime.utcnow()
+        product.updated_at = now_cn()
         db.session.commit()
 
         return jsonify(movement.to_dict()), 201
@@ -1344,7 +1373,7 @@ def create_app():
             batch_no=batch_no,
         )
         db.session.add(movement)
-        product.updated_at = datetime.utcnow()
+        product.updated_at = now_cn()
         return movement
 
     @app.route('/api/products/batch-in', methods=['POST'])
@@ -1361,7 +1390,7 @@ def create_app():
             return jsonify({'error': '请提供入库商品列表'}), 400
 
         # 生成批量单号
-        today_str = datetime.utcnow().strftime('%Y%m%d')
+        today_str = now_cn().strftime('%Y%m%d')
         prefix = f'BATCH-IN-{today_str}-'
         # 查今天的最后一个批次号
         last_batch = StockMovement.query.filter(
@@ -1466,7 +1495,7 @@ def create_app():
         from datetime import timedelta
 
         period = request.args.get('period', 'month')
-        now = datetime.utcnow()
+        now = now_cn()
 
         if period == 'week':
             start_date = now - timedelta(days=7)
@@ -1663,7 +1692,7 @@ def create_app():
             return jsonify({'error': '订单商品不能为空'}), 400
 
         # 生成订单号：ORD + 年月日 + 4位序号
-        today_str = datetime.utcnow().strftime('%Y%m%d')
+        today_str = now_cn().strftime('%Y%m%d')
         prefix = f'ORD{today_str}'
         last_order = Order.query.filter(Order.order_no.like(f'{prefix}%')).order_by(Order.order_no.desc()).first()
         if last_order:
@@ -1686,7 +1715,7 @@ def create_app():
             shipping_fee=float(data.get('shipping_fee', 0) or 0),
             notes=data.get('notes', ''),
             status='pending',
-            order_date=datetime.utcnow(),
+            order_date=now_cn(),
         )
         db.session.add(order)
         db.session.flush()  # 获取订单ID
@@ -1768,7 +1797,7 @@ def create_app():
             return jsonify({'error': '该客户没有可用的会员卡，无法使用余额支付'}), 400
 
         # 生成订单号
-        today_str = datetime.utcnow().strftime('%Y%m%d')
+        today_str = now_cn().strftime('%Y%m%d')
         prefix = f'ORD{today_str}'
         last_order = Order.query.filter(Order.order_no.like(f'{prefix}%')).order_by(Order.order_no.desc()).first()
         seq = int(last_order.order_no[-4:]) + 1 if last_order else 1
@@ -1788,9 +1817,9 @@ def create_app():
             shipping_fee=0,
             notes=data.get('notes', ''),
             status='completed',
-            order_date=datetime.utcnow(),
-            confirmed_at=datetime.utcnow(),
-            completed_at=datetime.utcnow(),
+            order_date=now_cn(),
+            confirmed_at=now_cn(),
+            completed_at=now_cn(),
         )
         db.session.add(order)
         db.session.flush()
@@ -1961,7 +1990,7 @@ def create_app():
             return jsonify({'error': '合同标题不能为空'}), 400
 
         # 生成合同编号：HT + 年月日 + 4位序号
-        today_str = datetime.utcnow().strftime('%Y%m%d')
+        today_str = now_cn().strftime('%Y%m%d')
         prefix = f'HT{today_str}'
         last = Contract.query.filter(Contract.contract_no.like(f'{prefix}%')).order_by(Contract.contract_no.desc()).first()
         seq = int(last.contract_no[-4:]) + 1 if last else 1
@@ -1972,7 +2001,7 @@ def create_app():
         if start_str:
             start_date = datetime.strptime(start_str, '%Y-%m-%d').date()
         else:
-            start_date = datetime.utcnow().date()
+            start_date = now_cn().date()
 
         end_str = data.get('end_date')
         if end_str:
@@ -2309,7 +2338,7 @@ def create_app():
             # 没有修改明细，重新计算总金额
             order.total_amount = round(order.subtotal - order.discount + order.shipping_fee, 2)
 
-        order.updated_at = datetime.utcnow()
+        order.updated_at = now_cn()
         db.session.commit()
         return jsonify(order.to_dict(include_items=True))
 
@@ -2342,7 +2371,7 @@ def create_app():
             return jsonify({'error': '当前状态无法推进'}), 400
 
         next_status = next_status_map[order.status]
-        now = datetime.utcnow()
+        now = now_cn()
 
         if next_status == 'confirmed':
             order.status = 'confirmed'
@@ -2447,8 +2476,8 @@ def create_app():
             return jsonify({'error': '只有待确认或已确认的订单可以取消'}), 400
 
         order.status = 'cancelled'
-        order.cancelled_at = datetime.utcnow()
-        order.updated_at = datetime.utcnow()
+        order.cancelled_at = now_cn()
+        order.updated_at = now_cn()
 
         db.session.commit()
         return jsonify(order.to_dict(include_items=False))
@@ -2456,7 +2485,7 @@ def create_app():
     @app.route('/api/orders/stats', methods=['GET'])
     def get_order_stats():
         """订单统计：各状态订单数量、总金额、今日订单数等"""
-        today = datetime.utcnow().date()
+        today = now_cn().date()
 
         # 各状态订单数
         status_counts = {}
@@ -2519,7 +2548,7 @@ def create_app():
         else:
             customer.manager_id = None  # 清除上级
 
-        customer.updated_at = datetime.utcnow()
+        customer.updated_at = now_cn()
         db.session.commit()
         return jsonify(customer.to_dict(include_org=True))
 
@@ -2623,7 +2652,7 @@ def create_app():
             if career.department:
                 customer.department = career.department
 
-        customer.updated_at = datetime.utcnow()
+        customer.updated_at = now_cn()
         db.session.commit()
         return jsonify(career.to_dict()), 201
 
@@ -2671,7 +2700,7 @@ def create_app():
         elif 'end_date' in data:
             career.end_date = parse_date(data['end_date'])
 
-        career.updated_at = datetime.utcnow()
+        career.updated_at = now_cn()
         db.session.commit()
         return jsonify(career.to_dict())
 
@@ -3162,7 +3191,7 @@ def create_app():
 
             # ========== 5. 创建产品数据 ==========
             from datetime import timedelta
-            base_time = datetime.utcnow()
+            base_time = now_cn()
 
             products_data = [
                 {'name': '智能CRM系统', 'sku': 'PROD-CRM-001', 'category': '软件',
@@ -3638,7 +3667,7 @@ def create_app():
                     customer_id=cust.id,
                     level='normal',
                     status='active',
-                    joined_at=datetime.utcnow() - timedelta(days=60),
+                    joined_at=now_cn() - timedelta(days=60),
                 )
                 db.session.add(member)
                 db.session.flush()
@@ -3673,7 +3702,7 @@ def create_app():
 
     def _gen_member_no():
         """生成会员卡号：HY + 年月日 + 4 位序号"""
-        today_str = datetime.utcnow().strftime('%Y%m%d')
+        today_str = now_cn().strftime('%Y%m%d')
         prefix = f'HY{today_str}'
         last = Member.query.filter(Member.member_no.like(f'{prefix}%')) \
             .order_by(Member.member_no.desc()).first()
@@ -3993,7 +4022,7 @@ def create_app():
     @app.route('/api/members/stats', methods=['GET'])
     def member_stats():
         """会员经营数据：总数 / 储值余额 / 本月充值消费 / 等级分布 / 排行榜"""
-        now = datetime.utcnow()
+        now = now_cn()
         month_start = datetime(now.year, now.month, 1)
 
         total = Member.query.count()
@@ -4083,7 +4112,7 @@ def create_app():
         days = request.args.get('days', 30, type=int)
         if days < 0:
             days = 30
-        today = datetime.utcnow().date()
+        today = now_cn().date()
         deadline = today + timedelta(days=days)
 
         base = Contract.query.filter(
@@ -4153,7 +4182,7 @@ def create_app():
             return jsonify({'error': '合同商品明细为空或数量不合法'}), 400
 
         customer = contract.customer
-        now = datetime.utcnow()
+        now = now_cn()
         prefix = f'ORD{now.strftime("%Y%m%d")}'
         last_order = Order.query.filter(Order.order_no.like(f'{prefix}%')) \
             .order_by(Order.order_no.desc()).first()
@@ -4216,7 +4245,7 @@ def create_app():
     @app.route('/api/dashboard/summary', methods=['GET'])
     def dashboard_summary():
         """首页总览：客户 / 营收 / 订单 / 合同 / 物流 / 会员 / 待跟进 / 最近动态"""
-        now = datetime.utcnow()
+        now = now_cn()
         today = now.date()
         month_start = datetime(now.year, now.month, 1)
 
@@ -4442,7 +4471,7 @@ def create_app():
         """数据概览：各表条数 + 数据库文件大小"""
         db_path = db.engine.url.database
         size = os.path.getsize(db_path) if db_path and os.path.exists(db_path) else 0
-        updated = datetime.fromtimestamp(os.path.getmtime(db_path)) if size else None
+        updated = from_timestamp_cn(os.path.getmtime(db_path)) if size else None
         return jsonify({
             'counts': {
                 'customers': Customer.query.count(),

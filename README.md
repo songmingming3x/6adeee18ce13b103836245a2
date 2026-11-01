@@ -84,6 +84,13 @@ static/css/style.css   全局样式（赛博朋克主题）
 instance/crm.db        SQLite 数据库
 ```
 
+## 时间与统计口径
+
+- 全站统一使用**北京时间**（`models.now_cn()`，显式 `Asia/Shanghai` 时区，不依赖本机时区设置）
+- 「今日 / 本月 / 近 6 个月」等统计、订单号/合同号里的日期，都以北京时间为准
+- 老版本用 UTC 写入的数据，首次启动时会自动 +8 小时平移一次（SQLite `user_version` 标记，只执行一次）
+- 时间以 naive datetime 存 SQLite，前端直接按本地时间展示
+
 ## 开发约定
 
 - 前端无构建：原生 JS + fetch，`api()` 统一封装请求与错误 toast
@@ -92,6 +99,11 @@ instance/crm.db        SQLite 数据库
 - 版本控制：`git log` 查看改动；`instance/*.db` 已忽略，不会误提交数据
 
 ## 变更记录
+
+- **2026-11-01（北京时间）**
+  - 全站时间从 UTC 改为北京时间：新增 `now_cn()`，替换 77 处 `datetime.utcnow()`
+  - 历史数据自动 +8 小时平移（`PRAGMA user_version` 幂等标记，重复启动不会二次偏移）
+  - 修复「今日 0 单 / 本月营收 0」的月末月初错位问题
 
 - **2026-11-01（数据管理）**
   - 新增 `/data` 数据管理页：数据库备份、四类 CSV 导出、客户/产品 CSV 导入（含预览、判重、错误行提示）

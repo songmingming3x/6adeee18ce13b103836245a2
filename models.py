@@ -2,6 +2,30 @@ import json
 from datetime import datetime
 from flask_sqlalchemy import SQLAlchemy
 
+try:
+    from zoneinfo import ZoneInfo
+    CN_TZ = ZoneInfo('Asia/Shanghai')
+except Exception:  # 极老版本 Python / 缺少 tzdata 时退回系统本地时间
+    CN_TZ = None
+
+
+def now_cn():
+    """全站统一使用北京时间（naive datetime，便于 SQLite 存储和前端直接展示）。
+
+    使用显式时区而不是 datetime.now()，这样即使系统时区被改成别的地区，
+    统计口径仍然是北京时间。
+    """
+    if CN_TZ is not None:
+        return datetime.now(CN_TZ).replace(tzinfo=None)
+    return datetime.now()
+
+
+def from_timestamp_cn(ts):
+    """把 unix 时间戳转成北京时间（naive）"""
+    if CN_TZ is not None:
+        return datetime.fromtimestamp(ts, CN_TZ).replace(tzinfo=None)
+    return datetime.fromtimestamp(ts)
+
 db = SQLAlchemy()
 
 # 客户-标签 多对多关联表
@@ -30,8 +54,8 @@ class Customer(db.Model):
     sales_stage = db.Column(db.String(20), default='lead')  # 销售阶段：lead, interest, proposal, quotation, won, lost
     stage_changed_at = db.Column(db.DateTime)  # 最近一次阶段变更时间
     estimated_value = db.Column(db.Float, default=0)  # 预计成交金额
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=now_cn)
+    updated_at = db.Column(db.DateTime, default=now_cn, onupdate=now_cn)
 
     # 组织架构：上级
     manager_id = db.Column(db.Integer, db.ForeignKey('customer.id'))
@@ -173,8 +197,8 @@ class Relationship(db.Model):
     strength = db.Column(db.Integer, default=3)
 
     notes = db.Column(db.Text)  # 关系说明
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=now_cn)
+    updated_at = db.Column(db.DateTime, default=now_cn, onupdate=now_cn)
 
     __table_args__ = (
         db.Index('idx_relationship_pair', 'from_customer_id', 'to_customer_id'),
@@ -203,7 +227,7 @@ class Tag(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(50), nullable=False, unique=True, index=True)
     color = db.Column(db.String(20), default='#3b82f6')  # 标签颜色
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=now_cn)
 
     def to_dict(self):
         return {
@@ -236,8 +260,8 @@ class CustomerProfile(db.Model):
     strengths = db.Column(db.Text, default='')  # 这个人的优势/特点
     weaknesses = db.Column(db.Text, default='') # 这个人的弱势/注意点
 
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=now_cn)
+    updated_at = db.Column(db.DateTime, default=now_cn, onupdate=now_cn)
 
     # 关联
     customer = db.relationship('Customer', backref=db.backref('profile', uselist=False, lazy='joined'))
@@ -314,8 +338,8 @@ class Shipment(db.Model):
     # 备注
     notes = db.Column(db.Text)
 
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=now_cn)
+    updated_at = db.Column(db.DateTime, default=now_cn, onupdate=now_cn)
 
     # 关联
     customer = db.relationship('Customer', backref=db.backref('shipments', lazy='dynamic', cascade='all, delete-orphan'))
@@ -374,10 +398,10 @@ class TrackingEvent(db.Model):
 
     location = db.Column(db.String(200))  # 地点
     description = db.Column(db.String(500))  # 描述
-    event_time = db.Column(db.DateTime, default=datetime.utcnow)  # 时间
+    event_time = db.Column(db.DateTime, default=now_cn)  # 时间
     event_type = db.Column(db.String(50))  # 类型：pickup, transit, out_for_delivery, delivery, exception
 
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=now_cn)
 
     def to_dict(self):
         return {
@@ -401,8 +425,8 @@ class Interaction(db.Model):
     type = db.Column(db.String(20), default='note')
     title = db.Column(db.String(200))
     content = db.Column(db.Text)
-    interaction_date = db.Column(db.DateTime, default=datetime.utcnow)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    interaction_date = db.Column(db.DateTime, default=now_cn)
+    created_at = db.Column(db.DateTime, default=now_cn)
 
     def to_dict(self):
         return {
@@ -438,13 +462,13 @@ class Career(db.Model):
     manager_name = db.Column(db.String(100))  # 当时的上级姓名
     manager_contact = db.Column(db.String(200))  # 上级联系方式
     colleague_names = db.Column(db.String(500))  # 重要同事（逗号分隔）
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=now_cn)
+    updated_at = db.Column(db.DateTime, default=now_cn, onupdate=now_cn)
 
     @property
     def duration_years(self):
         """工作年限（年）"""
-        end = self.end_date or datetime.utcnow().date()
+        end = self.end_date or now_cn().date()
         if not self.start_date:
             return 0
         delta = end - self.start_date
@@ -453,7 +477,7 @@ class Career(db.Model):
     @property
     def duration_months(self):
         """工作年限（月）"""
-        end = self.end_date or datetime.utcnow().date()
+        end = self.end_date or now_cn().date()
         if not self.start_date:
             return 0
         months = (end.year - self.start_date.year) * 12 + (end.month - self.start_date.month)
@@ -541,8 +565,8 @@ class Product(db.Model):
     notes = db.Column(db.Text)  # 备注
     image_url = db.Column(db.String(500))  # 产品图片
 
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=now_cn)
+    updated_at = db.Column(db.DateTime, default=now_cn, onupdate=now_cn)
 
     # 关联的库存变动记录
     stock_movements = db.relationship('StockMovement', backref='product', lazy='dynamic',
@@ -635,7 +659,7 @@ class StockMovement(db.Model):
     reference_no = db.Column(db.String(100))  # 关联单号（运单号/采购单号等）
     batch_no = db.Column(db.String(50), index=True)  # 批量操作单号
 
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=now_cn)
 
     def to_dict(self):
         type_labels = {
@@ -716,8 +740,8 @@ class Contract(db.Model):
 
     notes = db.Column(db.Text)  # 备注/合同条款
 
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=now_cn)
+    updated_at = db.Column(db.DateTime, default=now_cn, onupdate=now_cn)
 
     # 关联
     customer = db.relationship('Customer', backref=db.backref('contracts', lazy='dynamic', cascade='all, delete-orphan'))
@@ -807,7 +831,7 @@ class Order(db.Model):
     status = db.Column(db.String(30), default='pending')  # pending, confirmed, shipped, completed, cancelled
     
     # 时间节点
-    order_date = db.Column(db.DateTime, default=datetime.utcnow)  # 下单时间
+    order_date = db.Column(db.DateTime, default=now_cn)  # 下单时间
     confirmed_at = db.Column(db.DateTime)  # 确认时间
     shipped_at = db.Column(db.DateTime)  # 发货时间
     completed_at = db.Column(db.DateTime)  # 完成时间
@@ -819,8 +843,8 @@ class Order(db.Model):
     pay_method = db.Column(db.String(20), default='cash')  # cash/wechat/alipay/card/member
     member_paid = db.Column(db.Float, default=0)  # 其中会员余额支付金额
 
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=now_cn)
+    updated_at = db.Column(db.DateTime, default=now_cn, onupdate=now_cn)
     
     # 关联
     customer = db.relationship('Customer', backref=db.backref('orders', lazy='dynamic', cascade='all, delete-orphan'))
@@ -902,7 +926,7 @@ class OrderItem(db.Model):
     unit_price = db.Column(db.Float, default=0)  # 单价
     subtotal = db.Column(db.Float, default=0)  # 小计
     
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=now_cn)
     
     # 关联
     product = db.relationship('Product', backref='order_items')
@@ -1041,12 +1065,12 @@ class Member(db.Model):
     total_consumed = db.Column(db.Float, default=0)   # 累计消费
     points = db.Column(db.Integer, default=0)         # 积分（消费 1 元 = 1 分）
 
-    joined_at = db.Column(db.DateTime, default=datetime.utcnow)
+    joined_at = db.Column(db.DateTime, default=now_cn)
     expires_at = db.Column(db.Date)                   # 有效期（空=长期有效）
     remark = db.Column(db.Text)
 
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=now_cn)
+    updated_at = db.Column(db.DateTime, default=now_cn, onupdate=now_cn)
 
     # 关联
     customer = db.relationship(
@@ -1158,7 +1182,7 @@ class MemberTransaction(db.Model):
     note = db.Column(db.String(500))
     operator = db.Column(db.String(100), default='系统')
 
-    created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+    created_at = db.Column(db.DateTime, default=now_cn, index=True)
 
     order = db.relationship('Order', backref=db.backref('member_transactions', lazy='dynamic'))
 
