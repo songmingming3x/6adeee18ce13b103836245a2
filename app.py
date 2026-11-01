@@ -5,6 +5,7 @@ from flask import (Flask, render_template, request, jsonify, redirect, url_for,
 from config import Config
 from models import db, Customer, Relationship, Tag, Interaction, RELATIONSHIP_TYPES, CustomerProfile, RADAR_METRICS, Shipment, TrackingEvent, SHIPMENT_STATUS, Product, StockMovement, PRODUCT_STATUS, STOCK_MOVEMENT_TYPES, Career, Order, OrderItem, ORDER_STATUS, Contract, CONTRACT_STATUS
 from models import (now_cn, from_timestamp_cn, Member, MemberTransaction, MEMBER_LEVELS, MEMBER_STATUS,
+                    Payment, FollowUp, ContractAttachment, PAYMENT_STATUS, PAYMENT_METHODS, FOLLOWUP_STATUS,
                     MEMBER_TRANSACTION_TYPES, RECHARGE_BONUS_TIERS, MEMBER_POINTS_PER_YUAN,
                     MEMBER_POINTS_TO_CASH, MEMBER_MAX_POINTS_RATIO, MEMBER_GROWTH_WINDOW_DAYS,
                     MEMBER_SEGMENTS, get_member_segment, get_member_level_by_amount,
@@ -118,6 +119,11 @@ def create_app():
             db.session.execute(db.text("ALTER TABLE orders ADD COLUMN pay_method VARCHAR(20) DEFAULT 'cash'"))
         if 'member_paid' not in order_columns:
             db.session.execute(db.text("ALTER TABLE orders ADD COLUMN member_paid FLOAT DEFAULT 0"))
+        # 应收管理：已收金额 / 账期到期日
+        if 'received_amount' not in order_columns:
+            db.session.execute(db.text("ALTER TABLE orders ADD COLUMN received_amount FLOAT DEFAULT 0"))
+        if 'due_date' not in order_columns:
+            db.session.execute(db.text("ALTER TABLE orders ADD COLUMN due_date DATETIME"))
         db.session.commit()
 
         # member 表：B2B 等级体系升级（v1~v5）+ 等级锁定字段
@@ -1611,6 +1617,11 @@ def create_app():
 
     # ========== API: 订单管理 ==========
 
+    @app.route('/api/payment-methods', methods=['GET'])
+    def get_payment_methods():
+        """收款方式 / 收款状态（元数据）"""
+        return jsonify({'methods': PAYMENT_METHODS, 'statuses': PAYMENT_STATUS})
+
     @app.route('/api/order-status', methods=['GET'])
     def get_order_statuses():
         """获取订单状态定义"""
@@ -1632,6 +1643,21 @@ def create_app():
         # 状态筛选
         if status:
             query = query.filter(Order.status == status)
+
+        # 收款状态筛选
+        payment = (request.args.get('payment') or '').strip()
+        receivable_expr = Order.total_amount - db.func.coalesce(Order.received_amount, 0)
+        if payment == 'unpaid':
+            query = query.filter(receivable_expr > 0.01)
+        elif payment == 'paid':
+            query = query.filter(receivable_expr <= 0.01)
+        elif payment == 'overdue':
+            query = query.filter(
+                Order.due_date.isnot(None),
+                Order.due_date < now_cn(),
+                receivable_expr > 0.01,
+                Order.status != 'cancelled',
+            )
 
         # 客户筛选
         if customer_id:
@@ -1725,6 +1751,7 @@ def create_app():
             notes=data.get('notes', ''),
             status='pending',
             order_date=now_cn(),
+            due_date=_credit_due_date(customer, now_cn()),
         )
         db.session.add(order)
         db.session.flush()  # 获取订单ID
@@ -1937,6 +1964,20 @@ def create_app():
                 note=f'收银台消费 - 订单 {order_no}', operator='收银台', order=order,
             )
 
+        # 收款单：预付款抵扣 + 差额收款，分开记账便于对账
+        if member_paid > 0:
+            db.session.add(Payment(
+                customer_id=customer.id, order_id=order.id, amount=member_paid,
+                method='prepaid', note=f'收银台预付款抵扣 - {order_no}', operator='收银台',
+            ))
+        if cash_due > 0:
+            db.session.add(Payment(
+                customer_id=customer.id, order_id=order.id, amount=cash_due,
+                method=pay_method, note=f'收银台结算 - {order_no}', operator='收银台',
+            ))
+        order.received_amount = round(member_paid + cash_due, 2)
+        order.due_date = now_cn()
+
         # 订单完成：按等级倍率返积分 + 重算等级
         points_earned = _award_order_points(order, member)
         level_result = member.recalculate_level() if member else {'changed': False}
@@ -2002,9 +2043,13 @@ def create_app():
 
     @app.route('/api/contracts/<int:contract_id>', methods=['GET'])
     def get_contract(contract_id):
-        """合同详情"""
+        """合同详情（含附件与回款进度）"""
         contract = Contract.query.get_or_404(contract_id)
-        return jsonify(contract.to_dict(include_items=True, include_customer=True, include_orders=True))
+        data = contract.to_dict(include_items=True, include_customer=True, include_orders=True)
+        data['attachments'] = [a.to_dict() for a in
+                               contract.attachments.order_by(ContractAttachment.id.desc()).all()]
+        data['payment_summary'] = _contract_payment_summary(contract)
+        return jsonify(data)
 
     @app.route('/api/contracts', methods=['POST'])
     def create_contract():
@@ -3551,6 +3596,21 @@ def create_app():
                 db.session.add(order)
                 db.session.flush()
 
+                # 示例数据：已完成的订单视为已收款，其余保留应收
+                if status == 'completed':
+                    db.session.add(Payment(
+                        customer_id=customer.id,
+                        order_id=order.id,
+                        amount=total_amount,
+                        method='transfer',
+                        paid_at=completed_at or order_date,
+                        note='示例数据：订单完成并已收款',
+                        operator='系统',
+                    ))
+                    order.received_amount = total_amount
+                elif status in ('shipped', 'confirmed'):
+                    order.due_date = order_date + timedelta(days=15)
+
                 order_map[o_data['order_no']] = order
 
                 # 添加订单项
@@ -4311,6 +4371,7 @@ def create_app():
             status='pending',
             notes=(data.get('notes') or f'由合同 {contract.contract_no} 自动生成'),
             order_date=now,
+            due_date=_credit_due_date(customer, now),
         )
         db.session.add(order)
         db.session.flush()
@@ -4996,6 +5057,437 @@ def create_app():
             'error_count': len(errors),
             'message': f'导入完成：新增 {created} 个产品，跳过重复 {skipped} 个，失败 {len(errors)} 个',
         })
+
+    # ==========================================================
+    # ========== 收款 / 应收 / 对账 ============================
+    # ==========================================================
+
+    def _parse_dt(value, default=None):
+        """解析前端传来的时间字符串（YYYY-MM-DD 或 YYYY-MM-DDTHH:MM）"""
+        if not value:
+            return default
+        text = str(value).strip().replace('Z', '')
+        for fmt in ('%Y-%m-%dT%H:%M:%S', '%Y-%m-%dT%H:%M', '%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M', '%Y-%m-%d'):
+            try:
+                return datetime.strptime(text[:19], fmt)
+            except ValueError:
+                continue
+        return default
+
+    def _recalc_order_received(order):
+        total = db.session.query(
+            db.func.coalesce(db.func.sum(Payment.amount), 0.0)
+        ).filter(Payment.order_id == order.id).scalar() or 0.0
+        order.received_amount = round(float(total), 2)
+        return order.received_amount
+
+    def _credit_due_date(customer, base=None):
+        """按会员等级账期计算应收到期日；无账期返回 None"""
+        member = customer.member_card if customer else None
+        if not member or member.status != 'active':
+            return None
+        days = int(member.get_level_info().get('payment_days') or 0)
+        if days <= 0:
+            return None
+        return (base or now_cn()) + timedelta(days=days)
+
+    @app.route('/api/orders/<int:order_id>/payments', methods=['GET'])
+    def list_order_payments(order_id):
+        order = Order.query.get_or_404(order_id)
+        payments = Payment.query.filter_by(order_id=order.id).order_by(Payment.paid_at.asc(), Payment.id.asc()).all()
+        return jsonify({
+            'payments': [p.to_dict() for p in payments],
+            'order': {
+                'id': order.id,
+                'order_no': order.order_no,
+                'total_amount': round(order.total_amount or 0, 2),
+                'received_amount': round(order.received_amount or 0, 2),
+                'receivable': round((order.total_amount or 0) - (order.received_amount or 0), 2),
+                'payment_status': order.payment_status,
+                'payment_status_info': order.payment_status_info,
+                'due_date': order.due_date.isoformat() if order.due_date else None,
+                'overdue_days': order.overdue_days,
+            },
+        })
+
+    @app.route('/api/orders/<int:order_id>/payments', methods=['POST'])
+    def create_order_payment(order_id):
+        order = Order.query.get_or_404(order_id)
+        data = request.get_json(silent=True) or {}
+
+        if order.status == 'cancelled':
+            return jsonify({'error': '已取消的订单不能登记收款'}), 400
+
+        amount = _parse_amount(data.get('amount'))
+        if amount is None or amount <= 0:
+            return jsonify({'error': '收款金额必须大于 0'}), 400
+
+        receivable = round((order.total_amount or 0) - (order.received_amount or 0), 2)
+        if amount > receivable + 0.01:
+            return jsonify({'error': f'收款金额超过未收金额（未收 ¥{receivable:.2f}）'}), 400
+
+        method = (data.get('method') or 'transfer').strip()
+        if method not in [m['key'] for m in PAYMENT_METHODS]:
+            method = 'transfer'
+
+        payment = Payment(
+            customer_id=order.customer_id,
+            order_id=order.id,
+            contract_id=order.contract_id,
+            amount=amount,
+            method=method,
+            paid_at=_parse_dt(data.get('paid_at'), now_cn()),
+            note=(data.get('note') or '').strip() or None,
+            operator=(data.get('operator') or '财务').strip(),
+        )
+        db.session.add(payment)
+        db.session.flush()
+        _recalc_order_received(order)
+        db.session.commit()
+
+        order = Order.query.get(order_id)
+        return jsonify({
+            'success': True,
+            'message': f'已登记收款 ¥{amount:.2f}' + ('，已收清 🎉' if order.payment_status == 'paid' else ''),
+            'payment': payment.to_dict(),
+            'order': {
+                'id': order.id,
+                'total_amount': round(order.total_amount or 0, 2),
+                'received_amount': round(order.received_amount or 0, 2),
+                'receivable': round((order.total_amount or 0) - (order.received_amount or 0), 2),
+                'payment_status': order.payment_status,
+                'payment_status_info': order.payment_status_info,
+            },
+        }), 201
+
+    @app.route('/api/payments/<int:payment_id>', methods=['DELETE'])
+    def delete_payment(payment_id):
+        payment = Payment.query.get_or_404(payment_id)
+        order = payment.order
+        db.session.delete(payment)
+        db.session.flush()
+        if order:
+            _recalc_order_received(order)
+        db.session.commit()
+        return jsonify({'message': '收款记录已撤销'})
+
+    @app.route('/api/customers/<int:customer_id>/statement', methods=['GET'])
+    def customer_statement(customer_id):
+        """客户对账单：应收 / 已收 / 逾期 + 订单与收款明细"""
+        customer = Customer.query.get_or_404(customer_id)
+
+        orders = Order.query.filter(
+            Order.customer_id == customer.id,
+            Order.status != 'cancelled',
+        ).order_by(Order.order_date.desc()).all()
+
+        payments = Payment.query.filter_by(customer_id=customer.id) \
+            .order_by(Payment.paid_at.desc(), Payment.id.desc()).limit(50).all()
+
+        contracts = Contract.query.filter_by(customer_id=customer.id) \
+            .order_by(Contract.created_at.desc()).all()
+
+        order_total = round(sum(o.total_amount or 0 for o in orders), 2)
+        received = round(sum(o.received_amount or 0 for o in orders), 2)
+        overdue = round(sum(
+            (o.total_amount or 0) - (o.received_amount or 0)
+            for o in orders if o.overdue_days > 0
+        ), 2)
+
+        member = customer.member_card
+        return jsonify({
+            'customer': {
+                'id': customer.id,
+                'name': customer.name,
+                'company': customer.company,
+                'phone': customer.phone,
+            },
+            'summary': {
+                'order_total': order_total,
+                'contract_total': round(sum(c.total_amount or 0 for c in contracts), 2),
+                'received': received,
+                'receivable': round(order_total - received, 2),
+                'overdue': overdue,
+                'order_count': len(orders),
+                'unpaid_count': len([o for o in orders if o.payment_status != 'paid']),
+                'credit_limit': member.get_level_info().get('credit_limit', 0) if member else 0,
+                'payment_days': member.get_level_info().get('payment_days', 0) if member else 0,
+            },
+            'orders': [{
+                'id': o.id,
+                'order_no': o.order_no,
+                'order_date': o.order_date.isoformat() if o.order_date else None,
+                'status': o.status,
+                'status_info': o.get_status_info(),
+                'total_amount': round(o.total_amount or 0, 2),
+                'received_amount': round(o.received_amount or 0, 2),
+                'receivable': round((o.total_amount or 0) - (o.received_amount or 0), 2),
+                'payment_status': o.payment_status,
+                'payment_status_info': o.payment_status_info,
+                'due_date': o.due_date.isoformat() if o.due_date else None,
+                'overdue_days': o.overdue_days,
+            } for o in orders],
+            'payments': [p.to_dict() for p in payments],
+            'contracts': [{
+                'id': c.id,
+                'contract_no': c.contract_no,
+                'title': c.title,
+                'total_amount': round(c.total_amount or 0, 2),
+                'status': c.status,
+                'status_info': c.get_status_info(),
+                'end_date': c.end_date.isoformat() if c.end_date else None,
+            } for c in contracts],
+        })
+
+    @app.route('/api/finance/summary', methods=['GET'])
+    def finance_summary():
+        """回款看板：本月回款 / 应收总额 / 逾期应收 / 欠款排行"""
+        now = now_cn()
+        month_start = datetime(now.year, now.month, 1)
+
+        month_received = db.session.query(
+            db.func.coalesce(db.func.sum(Payment.amount), 0.0)
+        ).filter(Payment.paid_at >= month_start).scalar() or 0.0
+
+        active_orders = Order.query.filter(Order.status != 'cancelled').all()
+        receivable_total = round(sum(
+            (o.total_amount or 0) - (o.received_amount or 0) for o in active_orders
+        ), 2)
+        overdue_orders = [o for o in active_orders if o.overdue_days > 0]
+        overdue_total = round(sum(
+            (o.total_amount or 0) - (o.received_amount or 0) for o in overdue_orders
+        ), 2)
+
+        by_customer = {}
+        for o in active_orders:
+            rest = round((o.total_amount or 0) - (o.received_amount or 0), 2)
+            if rest <= 0.01:
+                continue
+            item = by_customer.setdefault(o.customer_id, {
+                'customer_id': o.customer_id,
+                'customer_name': o.customer.name if o.customer else '未知',
+                'company': o.customer.company if o.customer else '',
+                'amount': 0.0,
+                'overdue': 0.0,
+                'orders': 0,
+            })
+            item['amount'] = round(item['amount'] + rest, 2)
+            item['orders'] += 1
+            if o.overdue_days > 0:
+                item['overdue'] = round(item['overdue'] + rest, 2)
+
+        debtors = sorted(by_customer.values(), key=lambda x: x['amount'], reverse=True)[:8]
+        recent_payments = Payment.query.order_by(Payment.paid_at.desc(), Payment.id.desc()).limit(8).all()
+
+        return jsonify({
+            'month_received': round(month_received, 2),
+            'receivable_total': receivable_total,
+            'overdue_total': overdue_total,
+            'overdue_count': len(overdue_orders),
+            'unpaid_order_count': len([o for o in active_orders if o.payment_status != 'paid']),
+            'debtors': debtors,
+            'recent_payments': [p.to_dict() for p in recent_payments],
+            'overdue_orders': [{
+                'id': o.id,
+                'order_no': o.order_no,
+                'customer_name': o.customer.name if o.customer else '',
+                'receivable': round((o.total_amount or 0) - (o.received_amount or 0), 2),
+                'overdue_days': o.overdue_days,
+            } for o in sorted(overdue_orders, key=lambda x: x.overdue_days, reverse=True)[:6]],
+        })
+
+    # ==========================================================
+    # ========== 跟进待办 ======================================
+    # ==========================================================
+
+    @app.route('/api/followups', methods=['GET'])
+    def list_followups():
+        scope = (request.args.get('scope') or 'pending').strip()
+        status = (request.args.get('status') or '').strip()
+        customer_id = request.args.get('customer_id', type=int)
+        limit = request.args.get('limit', 50, type=int)
+
+        query = FollowUp.query
+        if customer_id:
+            query = query.filter(FollowUp.customer_id == customer_id)
+        if status:
+            query = query.filter(FollowUp.status == status)
+        elif scope != 'all':
+            query = query.filter(FollowUp.status == 'pending')
+
+        now = now_cn()
+        today_end = datetime(now.year, now.month, now.day, 23, 59, 59)
+        if scope == 'today':
+            query = query.filter(FollowUp.due_at.isnot(None), FollowUp.due_at <= today_end)
+        elif scope == 'overdue':
+            query = query.filter(FollowUp.due_at.isnot(None), FollowUp.due_at < now)
+        elif scope == 'week':
+            query = query.filter(FollowUp.due_at.isnot(None),
+                                 FollowUp.due_at >= now,
+                                 FollowUp.due_at <= now + timedelta(days=7))
+
+        if scope in ('overdue', 'today'):
+            query = query.order_by(FollowUp.due_at.asc())
+        elif scope == 'week':
+            query = query.order_by(FollowUp.due_at.asc())
+        else:
+            query = query.order_by(FollowUp.due_at.is_(None), FollowUp.due_at.asc())
+
+        items = query.limit(limit).all()
+        return jsonify({
+            'followups': [f.to_dict() for f in items],
+            'summary': _followup_summary(),
+        })
+
+    def _followup_summary():
+        now = now_cn()
+        today_end = datetime(now.year, now.month, now.day, 23, 59, 59)
+        pending = FollowUp.query.filter(FollowUp.status == 'pending')
+        return {
+            'pending': pending.count(),
+            'overdue': pending.filter(FollowUp.due_at.isnot(None), FollowUp.due_at < now).count(),
+            'today': pending.filter(FollowUp.due_at.isnot(None), FollowUp.due_at <= today_end).count(),
+        }
+
+    @app.route('/api/followups', methods=['POST'])
+    def create_followup():
+        data = request.get_json(silent=True) or {}
+        customer_id = data.get('customer_id')
+        if not customer_id:
+            return jsonify({'error': '请选择客户'}), 400
+        customer = Customer.query.get(customer_id)
+        if not customer:
+            return jsonify({'error': '客户不存在'}), 404
+
+        title = (data.get('title') or '').strip()
+        if not title:
+            title = f'跟进 {customer.name}'
+
+        followup = FollowUp(
+            customer_id=customer.id,
+            title=title,
+            content=(data.get('content') or '').strip() or None,
+            due_at=_parse_dt(data.get('due_at'), now_cn()),
+            status='pending',
+            source=(data.get('source') or 'manual').strip(),
+        )
+        db.session.add(followup)
+        db.session.commit()
+        return jsonify(followup.to_dict()), 201
+
+    @app.route('/api/followups/<int:followup_id>', methods=['PUT'])
+    def update_followup(followup_id):
+        followup = FollowUp.query.get_or_404(followup_id)
+        data = request.get_json(silent=True) or {}
+
+        if 'title' in data and (data['title'] or '').strip():
+            followup.title = data['title'].strip()
+        if 'content' in data:
+            followup.content = (data['content'] or '').strip() or None
+        if 'due_at' in data:
+            followup.due_at = _parse_dt(data['due_at'], followup.due_at)
+        if 'status' in data:
+            if data['status'] not in [s['key'] for s in FOLLOWUP_STATUS]:
+                return jsonify({'error': '无效的状态'}), 400
+            followup.status = data['status']
+            followup.done_at = now_cn() if data['status'] == 'done' else None
+
+        db.session.commit()
+        return jsonify(followup.to_dict())
+
+    @app.route('/api/followups/<int:followup_id>', methods=['DELETE'])
+    def delete_followup(followup_id):
+        followup = FollowUp.query.get_or_404(followup_id)
+        db.session.delete(followup)
+        db.session.commit()
+        return jsonify({'message': '已删除'})
+
+    # ==========================================================
+    # ========== 合同附件 ======================================
+    # ==========================================================
+
+    def _contract_upload_dir():
+        path = os.path.join(app.root_path, 'instance', 'uploads', 'contracts')
+        os.makedirs(path, exist_ok=True)
+        return path
+
+    @app.route('/api/contracts/<int:contract_id>/attachments', methods=['GET'])
+    def list_contract_attachments(contract_id):
+        Contract.query.get_or_404(contract_id)
+        items = ContractAttachment.query.filter_by(contract_id=contract_id) \
+            .order_by(ContractAttachment.id.desc()).all()
+        return jsonify({'attachments': [a.to_dict() for a in items]})
+
+    @app.route('/api/contracts/<int:contract_id>/attachments', methods=['POST'])
+    def upload_contract_attachment(contract_id):
+        contract = Contract.query.get_or_404(contract_id)
+        upload = request.files.get('file')
+        if not upload or not upload.filename:
+            return jsonify({'error': '请选择文件'}), 400
+
+        filename = upload.filename
+        ext = os.path.splitext(filename)[1].lower()
+        allowed = {'.pdf', '.png', '.jpg', '.jpeg', '.doc', '.docx', '.xls', '.xlsx', '.zip'}
+        if ext not in allowed:
+            return jsonify({'error': f'不支持的文件类型 {ext}（支持 PDF/图片/Office/zip）'}), 400
+
+        upload.seek(0, os.SEEK_END)
+        size = upload.tell()
+        upload.seek(0)
+        if size > 20 * 1024 * 1024:
+            return jsonify({'error': '文件超过 20MB'}), 400
+
+        import uuid
+        stored_name = f"{uuid.uuid4().hex}{ext}"
+        upload.save(os.path.join(_contract_upload_dir(), stored_name))
+
+        attachment = ContractAttachment(
+            contract_id=contract.id,
+            filename=filename,
+            stored_name=stored_name,
+            size=size,
+            content_type=upload.content_type,
+        )
+        db.session.add(attachment)
+        db.session.commit()
+        return jsonify(attachment.to_dict()), 201
+
+    @app.route('/api/contracts/attachments/<int:attachment_id>/download', methods=['GET'])
+    def download_contract_attachment(attachment_id):
+        attachment = ContractAttachment.query.get_or_404(attachment_id)
+        path = os.path.join(_contract_upload_dir(), attachment.stored_name)
+        if not os.path.exists(path):
+            return jsonify({'error': '文件已丢失'}), 404
+        return send_file(path, as_attachment=True, download_name=attachment.filename or 'attachment')
+
+    @app.route('/api/contracts/attachments/<int:attachment_id>', methods=['DELETE'])
+    def delete_contract_attachment(attachment_id):
+        attachment = ContractAttachment.query.get_or_404(attachment_id)
+        path = os.path.join(_contract_upload_dir(), attachment.stored_name)
+        try:
+            if os.path.exists(path):
+                os.remove(path)
+        except OSError:
+            pass
+        db.session.delete(attachment)
+        db.session.commit()
+        return jsonify({'message': '附件已删除'})
+
+    def _contract_payment_summary(contract):
+        orders = contract.orders.all() if contract.orders else []
+        total = round(sum(o.total_amount or 0 for o in orders), 2)
+        received = round(sum(o.received_amount or 0 for o in orders), 2)
+        contract_total = round(contract.total_amount or 0, 2)
+        return {
+            'order_count': len(orders),
+            'order_total': total,
+            'received': received,
+            'receivable': round(total - received, 2),
+            'contract_total': contract_total,
+            'progress': round(received / contract_total * 100, 1) if contract_total > 0 else 0,
+            'overdue': round(sum((o.total_amount or 0) - (o.received_amount or 0)
+                                 for o in orders if o.overdue_days > 0), 2),
+        }
 
     return app
 

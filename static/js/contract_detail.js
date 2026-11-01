@@ -207,12 +207,96 @@ function renderContractDetail() {
                 </div>
 
                 <div class="card" style="margin-top: 16px;">
+                    <div class="card-title">💰 回款进度</div>
+                    ${renderPaymentSummary(c)}
+                </div>
+
+                <div class="card" style="margin-top: 16px;">
+                    <div class="card-title">📎 附件 (${(c.attachments || []).length})</div>
+                    <div class="attachment-list">
+                        ${(c.attachments || []).map(a => `
+                            <div class="attachment-item">
+                                <div class="attachment-info">
+                                    <span class="attachment-name" title="${escapeHtml(a.filename)}">${escapeHtml(a.filename)}</span>
+                                    <span class="attachment-meta">${a.size_text} · ${String(a.uploaded_at || '').substring(0, 10)}</span>
+                                </div>
+                                <div class="attachment-actions">
+                                    <button class="btn btn-xs" onclick="downloadAttachment(${a.id})">下载</button>
+                                    <button class="btn btn-xs btn-danger" onclick="deleteAttachment(${a.id}, '${escapeHtml(a.filename).replace(/'/g, '')}')">删除</button>
+                                </div>
+                            </div>
+                        `).join('') || '<div class="attachment-empty">还没有附件，可上传合同扫描件 / 补充协议</div>'}
+                    </div>
+                    <input type="file" id="attachment-input" class="hidden" onchange="uploadAttachment(this)">
+                    <button class="btn btn-sm" style="margin-top: 10px;" onclick="document.getElementById('attachment-input').click()">＋ 上传附件</button>
+                </div>
+
+                <div class="card" style="margin-top: 16px;">
                     <div class="card-title">关联订单 (${(c.orders || []).length})</div>
                     ${ordersHtml}
                 </div>
             </div>
         </div>
     `;
+}
+
+function renderPaymentSummary(c) {
+    const p = c.payment_summary || {};
+    const pct = p.progress || 0;
+    return `
+        <div class="payment-summary" style="grid-template-columns: repeat(2, 1fr);">
+            <div><span>合同金额</span><strong>¥${formatMoney(p.contract_total)}</strong></div>
+            <div><span>已回款</span><strong style="color: var(--neon-green);">¥${formatMoney(p.received)}</strong></div>
+            <div><span>未回款</span><strong style="color: ${p.receivable > 0 ? 'var(--neon-yellow)' : 'var(--text-muted)'};">¥${formatMoney(p.receivable)}</strong></div>
+            <div><span>订单数</span><strong>${p.order_count || 0} 单</strong></div>
+        </div>
+        <div class="payment-bar" style="margin: 10px 0 6px;"><div style="width: ${pct}%; background: var(--neon-green);"></div></div>
+        <div class="payment-meta" style="margin: 0;">
+            <span>回款进度 ${pct}%</span>
+            ${p.overdue > 0 ? `<span style="color: var(--neon-pink);">逾期 ¥${formatMoney(p.overdue)}</span>` : '<span>无逾期</span>'}
+        </div>
+    `;
+}
+
+function downloadAttachment(id) {
+    window.open(`/api/contracts/attachments/${id}/download`, '_blank');
+}
+
+function uploadAttachment(input) {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    if (file.size > 20 * 1024 * 1024) {
+        showToast('文件超过 20MB', 'error');
+        input.value = '';
+        return;
+    }
+    const form = new FormData();
+    form.append('file', file);
+    const cid = _contractData ? _contractData.id : window._contractDetailId;
+    showToast('上传中...', 'info');
+    fetch(`/api/contracts/${cid}/attachments`, { method: 'POST', body: form })
+        .then(async res => {
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || '上传失败');
+            showToast('附件已上传', 'success');
+            input.value = '';
+            loadContractDetail(cid);
+        })
+        .catch(err => {
+            showToast(err.message || '上传失败', 'error');
+            input.value = '';
+        });
+}
+
+function deleteAttachment(id, name) {
+    if (!confirm(`删除附件「${name}」？`)) return;
+    api(`/api/contracts/attachments/${id}`, { method: 'DELETE' })
+        .then(() => {
+            showToast('附件已删除', 'success');
+            const cid = _contractData ? _contractData.id : window._contractDetailId;
+            loadContractDetail(cid);
+        })
+        .catch(() => {});
 }
 
 function editContractFromDetail(id) {
@@ -236,3 +320,6 @@ function formatMoney(num) {
 
 document.addEventListener('DOMContentLoaded', initContractDetailPage);
 window.initContractDetailPage = initContractDetailPage;
+window.downloadAttachment = downloadAttachment;
+window.uploadAttachment = uploadAttachment;
+window.deleteAttachment = deleteAttachment;

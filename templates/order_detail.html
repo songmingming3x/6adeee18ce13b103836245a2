@@ -27,6 +27,17 @@
             </div>
         </div>
 
+        <!-- 收款 / 应收 -->
+        <div class="detail-section">
+            <div class="detail-section-header">
+                <span class="detail-section-title">💰 收款</span>
+                <button class="btn btn-sm btn-primary" id="add-payment-btn" onclick="openPaymentModal()">＋ 登记收款</button>
+            </div>
+            <div class="detail-section-body" id="payment-section">
+                <!-- 动态生成 -->
+            </div>
+        </div>
+
         <!-- 收货信息 -->
         <div class="detail-section">
             <div class="detail-section-header">
@@ -109,6 +120,38 @@
 <!-- 底部操作区 -->
 <div style="margin-top: 24px; display: flex; gap: 12px; justify-content: flex-end;" id="bottom-actions">
     <!-- 动态生成操作按钮 -->
+</div>
+<!-- 登记收款弹窗 -->
+<div id="payment-modal" class="modal-overlay hidden" onclick="if(event.target===this) closePaymentModal()">
+    <div class="modal" style="max-width: 480px;">
+        <div class="modal-header">
+            <h3>💰 登记收款</h3>
+            <button class="btn-close" onclick="closePaymentModal()">×</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label>收款金额 <span class="required">*</span></label>
+                <input type="number" class="form-input" id="payment-amount" step="0.01" min="0" placeholder="0.00">
+                <div class="form-hint" id="payment-remain-hint">未收金额：—</div>
+            </div>
+            <div class="form-group">
+                <label>收款方式</label>
+                <select class="form-select" id="payment-method"></select>
+            </div>
+            <div class="form-group">
+                <label>收款时间</label>
+                <input type="datetime-local" class="form-input" id="payment-time">
+            </div>
+            <div class="form-group">
+                <label>备注</label>
+                <input type="text" class="form-input" id="payment-note" placeholder="如：首付款 / 尾款 / 银行流水号">
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn" onclick="closePaymentModal()">取消</button>
+            <button class="btn btn-primary" id="payment-submit-btn" onclick="submitPayment()">确认收款</button>
+        </div>
+    </div>
 </div>
 {% endblock %}
 

@@ -53,6 +53,24 @@
     </div>
 </div>
 
+<div class="dash-columns" style="margin-bottom: 16px;">
+    <div class="card">
+        <div class="card-header">
+            <span class="card-title">💰 回款看板</span>
+            <button class="btn btn-sm" onclick="spaNavigate('/orders')">全部订单 →</button>
+        </div>
+        <div class="finance-grid" id="dash-finance"></div>
+        <div class="dash-list" id="dash-debtors" style="margin-top: 10px;"></div>
+    </div>
+    <div class="card">
+        <div class="card-header">
+            <span class="card-title">⏰ 今日待办</span>
+            <span class="card-sub" id="dash-todo-count">-</span>
+        </div>
+        <div class="dash-list" id="dash-todos"></div>
+    </div>
+</div>
+
 <div class="dash-columns">
     <!-- 左侧主区 -->
     <div class="dash-main">
@@ -116,5 +134,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/dashboard.js?v=dash1"></script>
+<script src="/static/js/dashboard.js?v=dash2"></script>
 {% endblock %}

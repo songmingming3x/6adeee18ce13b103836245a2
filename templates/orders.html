@@ -25,6 +25,13 @@
     <select class="filter-select" id="status-filter" onchange="loadOrders()">
         <option value="">全部状态</option>
     </select>
+    <select class="filter-select" id="payment-filter" onchange="loadOrders()">
+        <option value="">全部收款状态</option>
+        <option value="unpaid">🔴 未收款</option>
+        <option value="partial">🟡 部分收款</option>
+        <option value="overdue">⚠️ 已逾期</option>
+        <option value="paid">🟢 已收清</option>
+    </select>
     <select class="filter-select" id="customer-filter" onchange="loadOrders()">
         <option value="">全部客户</option>
     </select>

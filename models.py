@@ -696,6 +696,31 @@ ORDER_STATUS = [
 ]
 
 
+# 收款状态（应收）
+PAYMENT_STATUS = [
+    {'key': 'unpaid',  'label': '未收款', 'icon': '🔴', 'color': '#ef4444'},
+    {'key': 'partial', 'label': '部分收款', 'icon': '🟡', 'color': '#f59e0b'},
+    {'key': 'paid',    'label': '已收清', 'icon': '🟢', 'color': '#10b981'},
+]
+
+# 收款方式
+PAYMENT_METHODS = [
+    {'key': 'transfer', 'label': '银行转账', 'icon': '🏦'},
+    {'key': 'cash',     'label': '现金',     'icon': '💵'},
+    {'key': 'wechat',   'label': '微信',     'icon': '💚'},
+    {'key': 'alipay',   'label': '支付宝',   'icon': '💙'},
+    {'key': 'card',     'label': '刷卡',     'icon': '💳'},
+    {'key': 'prepaid',  'label': '预付款抵扣', 'icon': '💰'},
+]
+
+# 跟进待办状态
+FOLLOWUP_STATUS = [
+    {'key': 'pending',   'label': '待跟进', 'icon': '⏳', 'color': '#f59e0b'},
+    {'key': 'done',      'label': '已完成', 'icon': '✅', 'color': '#10b981'},
+    {'key': 'cancelled', 'label': '已取消', 'icon': '🚫', 'color': '#6b7280'},
+]
+
+
 CONTRACT_STATUS = [
     {'key': 'draft', 'label': '草拟中', 'icon': '📝', 'color': '#6b7280'},
     {'key': 'signed', 'label': '已签署', 'icon': '✍️', 'color': '#3b82f6'},
@@ -843,6 +868,10 @@ class Order(db.Model):
     pay_method = db.Column(db.String(20), default='cash')  # cash/wechat/alipay/card/member
     member_paid = db.Column(db.Float, default=0)  # 其中会员余额支付金额
 
+    # 应收管理
+    received_amount = db.Column(db.Float, default=0)   # 已收金额（收款单累计）
+    due_date = db.Column(db.DateTime)                  # 应收到期日（按账期）
+
     created_at = db.Column(db.DateTime, default=now_cn)
     updated_at = db.Column(db.DateTime, default=now_cn, onupdate=now_cn)
     
@@ -852,6 +881,34 @@ class Order(db.Model):
                             cascade='all, delete-orphan', order_by='OrderItem.id.asc()')
     shipment = db.relationship('Shipment', backref=db.backref('order', uselist=False), uselist=False)
     
+    @property
+    def payment_status(self):
+        """收款状态：unpaid / partial / paid"""
+        total = round(self.total_amount or 0, 2)
+        received = round(self.received_amount or 0, 2)
+        if total <= 0:
+            return 'paid'
+        if received <= 0:
+            return 'unpaid'
+        if received + 0.01 >= total:
+            return 'paid'
+        return 'partial'
+
+    @property
+    def payment_status_info(self):
+        for item in PAYMENT_STATUS:
+            if item['key'] == self.payment_status:
+                return item
+        return PAYMENT_STATUS[0]
+
+    @property
+    def overdue_days(self):
+        """逾期天数（未收清且有到期日）"""
+        if self.payment_status == 'paid' or not self.due_date:
+            return 0
+        delta = (now_cn() - self.due_date).days
+        return delta if delta > 0 else 0
+
     def get_status_info(self):
         for s in ORDER_STATUS:
             if s['key'] == self.status:
@@ -895,6 +952,12 @@ class Order(db.Model):
             'notes': self.notes,
             'pay_method': self.pay_method or 'cash',
             'member_paid': round(self.member_paid or 0, 2),
+            'received_amount': round(self.received_amount or 0, 2),
+            'receivable': round((self.total_amount or 0) - (self.received_amount or 0), 2),
+            'payment_status': self.payment_status,
+            'payment_status_info': self.payment_status_info,
+            'due_date': self.due_date.isoformat() if self.due_date else None,
+            'overdue_days': self.overdue_days,
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'updated_at': self.updated_at.isoformat() if self.updated_at else None,
             'customer_name': self.customer.name if self.customer else None,
@@ -1402,4 +1465,126 @@ class MemberTransaction(db.Model):
             'note': self.note,
             'operator': self.operator,
             'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+class Payment(db.Model):
+    """收款单：一笔订单可以分多次收款（预付 + 尾款）"""
+    __tablename__ = 'payment'
+
+    id = db.Column(db.Integer, primary_key=True)
+    customer_id = db.Column(db.Integer, db.ForeignKey('customer.id'), nullable=False, index=True)
+    order_id = db.Column(db.Integer, db.ForeignKey('orders.id'), nullable=True, index=True)
+    contract_id = db.Column(db.Integer, db.ForeignKey('contract.id'), nullable=True, index=True)
+
+    amount = db.Column(db.Float, default=0)
+    method = db.Column(db.String(20), default='transfer')
+    paid_at = db.Column(db.DateTime, default=now_cn, index=True)
+    note = db.Column(db.String(500))
+    operator = db.Column(db.String(100), default='财务')
+    created_at = db.Column(db.DateTime, default=now_cn)
+
+    customer = db.relationship('Customer', backref=db.backref('payments', lazy='dynamic'))
+    order = db.relationship('Order', backref=db.backref('payments', lazy='dynamic'))
+
+    def get_method_info(self):
+        for m in PAYMENT_METHODS:
+            if m['key'] == self.method:
+                return m
+        return PAYMENT_METHODS[0]
+
+    def to_dict(self, include_order=False):
+        data = {
+            'id': self.id,
+            'customer_id': self.customer_id,
+            'order_id': self.order_id,
+            'contract_id': self.contract_id,
+            'order_no': self.order.order_no if self.order else None,
+            'customer_name': self.customer.name if self.customer else None,
+            'amount': round(self.amount or 0, 2),
+            'method': self.method,
+            'method_info': self.get_method_info(),
+            'paid_at': self.paid_at.isoformat() if self.paid_at else None,
+            'note': self.note,
+            'operator': self.operator,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+        return data
+
+
+class FollowUp(db.Model):
+    """跟进待办：下次什么时候联系谁"""
+    __tablename__ = 'followup'
+
+    id = db.Column(db.Integer, primary_key=True)
+    customer_id = db.Column(db.Integer, db.ForeignKey('customer.id'), nullable=False, index=True)
+    title = db.Column(db.String(200), nullable=False)
+    content = db.Column(db.Text)
+    due_at = db.Column(db.DateTime, index=True)
+    status = db.Column(db.String(20), default='pending', index=True)
+    source = db.Column(db.String(20), default='manual')  # manual / interaction / contract / member
+    done_at = db.Column(db.DateTime)
+    created_at = db.Column(db.DateTime, default=now_cn)
+    updated_at = db.Column(db.DateTime, default=now_cn, onupdate=now_cn)
+
+    customer = db.relationship('Customer', backref=db.backref(
+        'followups', lazy='dynamic', cascade='all, delete-orphan'))
+
+    def get_status_info(self):
+        for s in FOLLOWUP_STATUS:
+            if s['key'] == self.status:
+                return s
+        return FOLLOWUP_STATUS[0]
+
+    def to_dict(self):
+        now = now_cn()
+        days_left = None
+        overdue = False
+        if self.due_at and self.status == 'pending':
+            delta = (self.due_at - now).total_seconds() / 86400
+            days_left = int(delta)
+            overdue = self.due_at < now
+        return {
+            'id': self.id,
+            'customer_id': self.customer_id,
+            'customer_name': self.customer.name if self.customer else None,
+            'customer_company': self.customer.company if self.customer else None,
+            'title': self.title,
+            'content': self.content,
+            'due_at': self.due_at.isoformat() if self.due_at else None,
+            'status': self.status,
+            'status_info': self.get_status_info(),
+            'source': self.source,
+            'done_at': self.done_at.isoformat() if self.done_at else None,
+            'days_left': days_left,
+            'overdue': overdue,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+class ContractAttachment(db.Model):
+    """合同附件（扫描件 / 补充协议）"""
+    __tablename__ = 'contract_attachment'
+
+    id = db.Column(db.Integer, primary_key=True)
+    contract_id = db.Column(db.Integer, db.ForeignKey('contract.id'), nullable=False, index=True)
+    filename = db.Column(db.String(300))
+    stored_name = db.Column(db.String(300))
+    size = db.Column(db.Integer, default=0)
+    content_type = db.Column(db.String(100))
+    uploaded_at = db.Column(db.DateTime, default=now_cn)
+
+    contract = db.relationship('Contract', backref=db.backref(
+        'attachments', lazy='dynamic', cascade='all, delete-orphan'))
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'contract_id': self.contract_id,
+            'filename': self.filename,
+            'size': self.size,
+            'size_text': f'{(self.size or 0) / 1024:.0f} KB' if (self.size or 0) < 1024 * 1024
+                         else f'{(self.size or 0) / 1024 / 1024:.1f} MB',
+            'content_type': self.content_type,
+            'uploaded_at': self.uploaded_at.isoformat() if self.uploaded_at else None,
         }

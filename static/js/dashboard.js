@@ -52,11 +52,110 @@ async function loadDashboard() {
     set('dash-member-balance', `¥${fmtMoney(d.members.balance_total)}`);
     set('dash-member-recharge', `本月充值 ¥${fmtMoney(d.members.month_recharge)} · ${d.members.total} 位会员`);
 
+    loadFinance();
+    loadTodos();
     renderTrend(d.revenue.trend || []);
     renderStages(d.customers.by_stage || []);
     renderFollowups(d.followups || [], d.followup_total || 0);
     renderExpiring(d.contracts.expiring || []);
     renderActivity(d.activity || []);
+}
+
+// ---------- 回款看板 ----------
+
+async function loadFinance() {
+    let d;
+    try {
+        d = await api('/api/finance/summary');
+    } catch (e) {
+        return;
+    }
+    const box = document.getElementById('dash-finance');
+    if (box) {
+        box.innerHTML = `
+            <div class="finance-metric">
+                <span>本月回款</span>
+                <strong style="color: var(--neon-green);">¥${fmtMoney(d.month_received)}</strong>
+            </div>
+            <div class="finance-metric">
+                <span>应收总额</span>
+                <strong style="color: var(--neon-yellow);">¥${fmtMoney(d.receivable_total)}</strong>
+            </div>
+            <div class="finance-metric">
+                <span>逾期应收</span>
+                <strong style="color: ${d.overdue_total > 0 ? 'var(--neon-pink)' : 'var(--text-muted)'};">¥${fmtMoney(d.overdue_total)}</strong>
+                <span class="finance-sub">${d.overdue_count} 单逾期</span>
+            </div>
+        `;
+    }
+
+    const list = document.getElementById('dash-debtors');
+    if (!list) return;
+    const debtors = d.debtors || [];
+    if (!debtors.length) {
+        list.innerHTML = '<div class="dash-empty">🎉 没有未收款项</div>';
+        return;
+    }
+    list.innerHTML = `
+        <div class="dash-section-label">欠款 TOP</div>
+        ${debtors.slice(0, 4).map(x => `
+            <div class="dash-list-item" onclick="spaNavigate('/customers/${x.customer_id}')">
+                <div class="dash-item-main">
+                    <span class="dash-item-title">${escapeHtml(x.customer_name)}</span>
+                    <span class="dash-item-tag ${x.overdue > 0 ? 'danger' : 'warning'}">¥${fmtMoney(x.amount)}</span>
+                </div>
+                <div class="dash-item-sub">${escapeHtml(x.company || '')} · ${x.orders} 单${x.overdue > 0 ? ' · 逾期 ¥' + fmtMoney(x.overdue) : ''}</div>
+            </div>
+        `).join('')}
+    `;
+}
+
+// ---------- 今日待办 ----------
+
+async function loadTodos() {
+    let d;
+    try {
+        d = await api('/api/followups?scope=today&limit=8');
+    } catch (e) {
+        return;
+    }
+    const list = document.getElementById('dash-todos');
+    const countEl = document.getElementById('dash-todo-count');
+    const summary = d.summary || {};
+    if (countEl) {
+        countEl.textContent = summary.overdue > 0
+            ? `${summary.pending} 待办 · ${summary.overdue} 逾期`
+            : `${summary.pending} 待办`;
+        countEl.style.color = summary.overdue > 0 ? 'var(--neon-pink)' : '';
+    }
+    if (!list) return;
+
+    const items = d.followups || [];
+    if (!items.length) {
+        list.innerHTML = '<div class="dash-empty">今天没有待办，去客户页安排下次跟进吧</div>';
+        return;
+    }
+    list.innerHTML = items.map(f => `
+        <div class="todo-item ${f.overdue ? 'todo-overdue' : ''}">
+            <input type="checkbox" class="todo-check" onclick="completeTodo(event, ${f.id})" title="标记完成">
+            <div class="todo-main" onclick="spaNavigate('/customers/${f.customer_id}')" style="cursor: pointer;">
+                <div class="todo-title">${escapeHtml(f.title)}</div>
+                <div class="todo-sub">
+                    ${escapeHtml(f.customer_name || '')} · ${f.due_at ? String(f.due_at).replace('T', ' ').substring(5, 16) : '无期限'}
+                    ${f.overdue ? ' · 已逾期' : ''}
+                </div>
+            </div>
+        </div>
+    `).join('');
+}
+
+async function completeTodo(event, id) {
+    event.stopPropagation();
+    try {
+        await api(`/api/followups/${id}`, { method: 'PUT', body: { status: 'done' } });
+        showToast('已完成 ✅', 'success');
+        loadTodos();
+    } catch (e) {}
 }
 
 function fmtMoney(n) {

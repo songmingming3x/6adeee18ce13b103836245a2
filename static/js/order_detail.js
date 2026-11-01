@@ -5,6 +5,8 @@ let currentOrderId = window.currentOrderId || 0;
 let orderData = null;
 let allStatuses = [];
 let allProducts = [];
+let paymentData = null;
+let allPaymentMethods = [];
 
 // 状态样式映射
 const statusStyleMap = {
@@ -37,14 +39,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
 async function loadAllData() {
     try {
-        const [order, statuses, products] = await Promise.all([
+        const [order, statuses, products, payments, payMeta] = await Promise.all([
             api(`/api/orders/${currentOrderId}`),
             api('/api/order-status'),
             api('/api/products?per_page=100'),
+            api(`/api/orders/${currentOrderId}/payments`),
+            api('/api/payment-methods'),
         ]);
         orderData = order;
         allStatuses = statuses;
         allProducts = Array.isArray(products) ? products : (products.products || products || []);
+        paymentData = payments;
+        allPaymentMethods = (payMeta && payMeta.methods) || [];
 
         renderAll();
     } catch (e) {
@@ -55,6 +61,7 @@ async function loadAllData() {
 function renderAll() {
     renderHeader();
     renderProgress();
+    renderPayment();
     renderShippingInfo();
     renderItems();
     renderShipment();
@@ -1339,6 +1346,142 @@ style.textContent = `
 `;
 document.head.appendChild(style);
 
+// ========== 收款 ==========
+
+function payMoney(n) {
+    return Number(n || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function renderPayment() {
+    const box = document.getElementById('payment-section');
+    if (!box || !paymentData) return;
+
+    const o = paymentData.order || {};
+    const total = Number(o.total_amount || 0);
+    const received = Number(o.received_amount || 0);
+    const rest = Math.max(0, Math.round((total - received) * 100) / 100);
+    const pct = total > 0 ? Math.min(100, Math.round(received / total * 100)) : 0;
+    const status = o.payment_status_info || { label: '未收款', color: '#ef4444', icon: '🔴' };
+    const overdue = Number(o.overdue_days || 0);
+    const dueText = o.due_date ? `账期至 ${String(o.due_date).substring(0, 10)}` : '未设账期';
+    const canPay = total > 0 && rest > 0.01;
+
+    const list = (paymentData.payments || []).map(p => `
+        <div class="payment-item">
+            <div class="payment-item-main">
+                <span class="payment-item-amount">+¥${payMoney(p.amount)}</span>
+                <span class="payment-item-method">${p.method_info ? p.method_info.icon + ' ' + p.method_info.label : p.method}</span>
+                <span class="payment-item-time">${String(p.paid_at || '').replace('T', ' ').substring(0, 16)}</span>
+                ${p.note ? `<span class="payment-item-note">${escapeHtml(p.note)}</span>` : ''}
+            </div>
+            <button class="btn btn-xs" onclick="deletePayment(${p.id})" title="撤销这笔收款">撤销</button>
+        </div>
+    `).join('') || '<div class="payment-empty">还没有收款记录</div>';
+
+    box.innerHTML = `
+        <div class="payment-summary">
+            <div><span>订单金额</span><strong>¥${payMoney(total)}</strong></div>
+            <div><span>已收</span><strong style="color: var(--neon-green);">¥${payMoney(received)}</strong></div>
+            <div><span>未收</span><strong style="color: ${rest > 0 ? 'var(--neon-pink)' : 'var(--text-muted)'};">¥${payMoney(rest)}</strong></div>
+            <div>
+                <span>状态</span>
+                <strong style="color: ${status.color};">${status.icon} ${status.label}</strong>
+            </div>
+        </div>
+        <div class="payment-bar"><div style="width: ${pct}%; background: ${rest > 0 ? 'var(--neon-yellow)' : 'var(--neon-green)'};"></div></div>
+        <div class="payment-meta">
+            <span>${dueText}</span>
+            ${overdue > 0 ? `<span style="color: var(--neon-pink);">⚠️ 已逾期 ${overdue} 天</span>` : ''}
+        </div>
+        ${canPay ? '' : '<div class="payment-meta" style="color: var(--neon-green);">✅ 已收清，无需再收款</div>'}
+        <div class="payment-list">${list}</div>
+    `;
+
+    const btn = document.getElementById('add-payment-btn');
+    if (btn) btn.disabled = !canPay;
+}
+
+function openPaymentModal() {
+    if (!paymentData) return;
+    const o = paymentData.order || {};
+    const rest = Math.max(0, Math.round(((o.total_amount || 0) - (o.received_amount || 0)) * 100) / 100);
+    if (rest <= 0.01) {
+        showToast('该订单已收清', 'info');
+        return;
+    }
+    document.getElementById('payment-amount').value = rest;
+    document.getElementById('payment-remain-hint').textContent = `未收金额：¥${payMoney(rest)}`;
+    document.getElementById('payment-note').value = '';
+    document.getElementById('payment-time').value = localDateTimeValue();
+
+    const sel = document.getElementById('payment-method');
+    sel.innerHTML = allPaymentMethods
+        .filter(m => m.key !== 'prepaid')
+        .map(m => `<option value="${m.key}">${m.icon} ${m.label}</option>`).join('');
+
+    document.getElementById('payment-modal').classList.remove('hidden');
+    setTimeout(() => document.getElementById('payment-amount').select(), 50);
+}
+
+function closePaymentModal() {
+    document.getElementById('payment-modal').classList.add('hidden');
+}
+
+function localDateTimeValue() {
+    const d = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+async function submitPayment() {
+    const amount = parseFloat(document.getElementById('payment-amount').value || 0) || 0;
+    if (amount <= 0) { showToast('请输入收款金额', 'error'); return; }
+
+    const btn = document.getElementById('payment-submit-btn');
+    btn.disabled = true;
+    btn.textContent = '提交中...';
+    try {
+        const res = await api(`/api/orders/${currentOrderId}/payments`, {
+            method: 'POST',
+            body: {
+                amount,
+                method: document.getElementById('payment-method').value,
+                paid_at: document.getElementById('payment-time').value,
+                note: document.getElementById('payment-note').value.trim(),
+            },
+        });
+        showToast(res.message || '收款已登记', 'success');
+        closePaymentModal();
+        await refreshPayments();
+    } catch (e) {
+    } finally {
+        btn.disabled = false;
+        btn.textContent = '确认收款';
+    }
+}
+
+async function deletePayment(paymentId) {
+    if (!confirm('确定撤销这笔收款记录吗？订单的已收金额会相应减少。')) return;
+    try {
+        await api(`/api/payments/${paymentId}`, { method: 'DELETE' });
+        showToast('收款记录已撤销', 'success');
+        await refreshPayments();
+    } catch (e) {}
+}
+
+async function refreshPayments() {
+    try {
+        const [order, payments] = await Promise.all([
+            api(`/api/orders/${currentOrderId}`),
+            api(`/api/orders/${currentOrderId}/payments`),
+        ]);
+        orderData = order;
+        paymentData = payments;
+        renderHeader();
+        renderPayment();
+    } catch (e) {}
+}
+
 // ========== 挂载到 window（供内联 onclick 调用） ==========
 window.initOrderDetailPage = initOrderDetailPage;
 window.advanceOrder = advanceOrder;
@@ -1360,4 +1503,8 @@ window.updateItemSubtotal = updateItemSubtotal;
 window.saveItemsEdit = saveItemsEdit;
 window.openNotesEditModal = openNotesEditModal;
 window.saveNotesEdit = saveNotesEdit;
+window.openPaymentModal = openPaymentModal;
+window.closePaymentModal = closePaymentModal;
+window.submitPayment = submitPayment;
+window.deletePayment = deletePayment;
 })();

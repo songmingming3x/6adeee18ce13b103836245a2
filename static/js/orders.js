@@ -210,6 +210,8 @@ async function loadOrders() {
     if (customerId) params.append('customer_id', customerId);
     if (sort_by) params.append('sort_by', sort_by);
     if (sort_order) params.append('sort_order', sort_order);
+    const payment = document.getElementById('payment-filter')?.value || '';
+    if (payment) params.append('payment', payment);
 
     try {
         const data = await api(`/api/orders?${params.toString()}`);
@@ -292,6 +294,10 @@ function renderOrderCard(order) {
                             <span class="tag" style="border-color: ${statusInfo.color}; color: ${statusInfo.color}; background: ${statusInfo.color}15; text-shadow: 0 0 4px ${statusInfo.color};">
                                 ${statusInfo.icon} ${statusInfo.label}
                             </span>
+                            ${order.payment_status && order.payment_status !== 'paid' ? `
+                            <span class="payment-badge" style="color: ${order.payment_status === 'unpaid' ? 'var(--neon-pink)' : 'var(--neon-yellow)'}; border-color: currentColor;">
+                                ${order.payment_status === 'unpaid' ? '未收款' : '部分收款'} ¥${Number((order.total_amount || 0) - (order.received_amount || 0)).toFixed(2)}
+                            </span>` : (order.payment_status === 'paid' ? '<span class="payment-badge" style="color: var(--neon-green); border-color: currentColor;">已收清</span>' : '')}
                         </div>
                         <div style="font-size: 13px; color: var(--text-secondary);">
                             <span style="color: var(--neon-magenta);">▸</span> ${escapeHtml(order.customer_name || '未知客户')}

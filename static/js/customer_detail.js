@@ -92,6 +92,8 @@ function renderAll() {
     renderOrgChart();
     renderCareerTimeline();
     loadMemberCard();
+    loadFollowups();
+    loadStatement();
 }
 
 // ========== 会员卡 ==========
@@ -2197,6 +2199,168 @@ function deleteCareer(careerId) {
 }
 
 // SPA 路由切换时重新初始化 / 内联 onclick/onchange 调用
+// ========== 跟进待办 ==========
+
+async function loadFollowups() {
+    const box = document.getElementById('followup-section');
+    if (!box) return;
+    let data;
+    try {
+        data = await api(`/api/followups?customer_id=${currentCustomerId}&status=pending&limit=20`);
+    } catch (e) {
+        box.innerHTML = '<div style="color: var(--text-muted); font-size: 12px;">加载失败</div>';
+        return;
+    }
+    const items = data.followups || [];
+    if (!items.length) {
+        box.innerHTML = '<div style="color: var(--text-muted); font-size: 12px; padding: 6px 0;">还没有待办，点右上角「添加待办」安排下次联系</div>';
+        return;
+    }
+    box.innerHTML = items.map(f => `
+        <div class="todo-item ${f.overdue ? 'todo-overdue' : ''}">
+            <input type="checkbox" class="todo-check" onclick="completeFollowup(event, ${f.id})" title="标记完成">
+            <div class="todo-main">
+                <div class="todo-title">${escapeHtml(f.title)}</div>
+                <div class="todo-sub">
+                    ${f.due_at ? String(f.due_at).replace('T', ' ').substring(0, 16) : '无期限'}
+                    ${f.overdue ? ' · 已逾期' : ''}
+                    ${f.content ? ' · ' + escapeHtml(f.content) : ''}
+                </div>
+            </div>
+            <button class="btn btn-xs" onclick="deleteFollowup(${f.id})" title="删除">✕</button>
+        </div>
+    `).join('');
+}
+
+function openFollowupModal() {
+    document.getElementById('followup-title').value = '';
+    document.getElementById('followup-content').value = '';
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    d.setHours(10, 0, 0, 0);
+    const pad = n => String(n).padStart(2, '0');
+    document.getElementById('followup-due').value =
+        `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    document.getElementById('followup-modal').classList.remove('hidden');
+    setTimeout(() => document.getElementById('followup-title').focus(), 50);
+}
+
+function closeFollowupModal() {
+    document.getElementById('followup-modal').classList.add('hidden');
+}
+
+async function submitFollowup() {
+    const title = document.getElementById('followup-title').value.trim();
+    const due = document.getElementById('followup-due').value;
+    if (!title) { showToast('请填写事项', 'error'); return; }
+    if (!due) { showToast('请选择跟进时间', 'error'); return; }
+
+    const btn = document.getElementById('followup-submit-btn');
+    btn.disabled = true;
+    btn.textContent = '保存中...';
+    try {
+        await api('/api/followups', {
+            method: 'POST',
+            body: {
+                customer_id: currentCustomerId,
+                title,
+                due_at: due,
+                content: document.getElementById('followup-content').value.trim(),
+                source: 'manual',
+            },
+        });
+        showToast('待办已添加', 'success');
+        closeFollowupModal();
+        loadFollowups();
+    } catch (e) {
+    } finally {
+        btn.disabled = false;
+        btn.textContent = '保存';
+    }
+}
+
+async function completeFollowup(event, id) {
+    event.stopPropagation();
+    try {
+        await api(`/api/followups/${id}`, { method: 'PUT', body: { status: 'done' } });
+        showToast('已完成 ✅', 'success');
+        loadFollowups();
+    } catch (e) {}
+}
+
+async function deleteFollowup(id) {
+    if (!confirm('删除这条待办？')) return;
+    try {
+        await api(`/api/followups/${id}`, { method: 'DELETE' });
+        loadFollowups();
+    } catch (e) {}
+}
+
+// ========== 对账单 ==========
+
+let _statement = null;
+
+async function loadStatement() {
+    const box = document.getElementById('statement-section');
+    if (!box) return;
+    try {
+        _statement = await api(`/api/customers/${currentCustomerId}/statement`);
+    } catch (e) {
+        box.innerHTML = '<div style="color: var(--text-muted); font-size: 12px;">加载失败</div>';
+        return;
+    }
+    const s = _statement.summary || {};
+    const overdue = s.overdue > 0;
+
+    box.innerHTML = `
+        <div class="payment-summary" style="grid-template-columns: repeat(4, 1fr); margin-bottom: 10px;">
+            <div><span>订单金额</span><strong>¥${cdMoney(s.order_total)}</strong></div>
+            <div><span>已收</span><strong style="color: var(--neon-green);">¥${cdMoney(s.received)}</strong></div>
+            <div><span>应收</span><strong style="color: ${s.receivable > 0 ? 'var(--neon-yellow)' : 'var(--text-muted)'};">¥${cdMoney(s.receivable)}</strong></div>
+            <div><span>逾期</span><strong style="color: ${overdue ? 'var(--neon-pink)' : 'var(--text-muted)'};">¥${cdMoney(s.overdue)}</strong></div>
+        </div>
+        <div class="payment-meta">
+            <span>${s.unpaid_count} 单未收清 / 共 ${s.order_count} 单</span>
+            <span>${s.payment_days ? '账期 ' + s.payment_days + ' 天' : '无账期'}${s.credit_limit ? ' · 额度 ¥' + cdMoney(s.credit_limit) : ''}</span>
+        </div>
+        <div class="payment-list">
+            ${(_statement.orders || []).filter(o => o.payment_status !== 'paid').slice(0, 4).map(o => `
+                <div class="payment-item" style="cursor: pointer;" onclick="spaNavigate('/orders/${o.id}')">
+                    <div class="payment-item-main">
+                        <span style="font-family: var(--font-mono); color: var(--neon-cyan); font-size: 12px;">${o.order_no}</span>
+                        <span class="payment-item-time">${String(o.order_date || '').substring(0, 10)}</span>
+                        ${o.overdue_days > 0 ? `<span style="color: var(--neon-pink); font-size: 11px;">逾期 ${o.overdue_days} 天</span>` : ''}
+                    </div>
+                    <div style="text-align: right; font-family: var(--font-mono);">
+                        <div style="color: var(--neon-yellow); font-size: 12px;">未收 ¥${cdMoney(o.receivable)}</div>
+                    </div>
+                </div>
+            `).join('') || '<div class="payment-empty">✅ 该客户没有未收款项</div>'}
+        </div>
+    `;
+}
+
+function exportStatement() {
+    if (!_statement) return;
+    const s = _statement.summary || {};
+    const rows = [
+        ['客户', _statement.customer.name],
+        ['公司', _statement.customer.company || ''],
+        ['订单金额', s.order_total],
+        ['已收款', s.received],
+        ['应收余额', s.receivable],
+        ['逾期金额', s.overdue],
+        ['账单生成时间', new Date().toLocaleString('zh-CN')],
+    ];
+    const csv = '\ufeff' + rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `对账单-${_statement.customer.name}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+}
+
 window.initCustomerDetailPage = initCustomerDetailPage;
 window.openMemberCardModal = openMemberCardModal;
 window.openCustomerRecharge = openCustomerRecharge;
@@ -2204,6 +2368,12 @@ window.closeCustomerRecharge = closeCustomerRecharge;
 window.setCustomerRechargeAmount = setCustomerRechargeAmount;
 window.updateCustomerRechargePreview = updateCustomerRechargePreview;
 window.submitCustomerRecharge = submitCustomerRecharge;
+window.openFollowupModal = openFollowupModal;
+window.closeFollowupModal = closeFollowupModal;
+window.submitFollowup = submitFollowup;
+window.completeFollowup = completeFollowup;
+window.deleteFollowup = deleteFollowup;
+window.exportStatement = exportStatement;
 window.openCustomerModal = openCustomerModal;
 window.saveCustomerEdit = saveCustomerEdit;
 window.deleteCustomerAction = deleteCustomerAction;

@@ -3728,3 +3728,147 @@ input[type="range"]::-webkit-slider-thumb {
     background: rgba(255, 107, 0, 0.08);
     font-family: var(--font-mono);
 }
+
+/* ==========================================================
+   收款 / 应收
+   ========================================================== */
+.payment-summary {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.payment-summary > div {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.payment-summary span { font-size: 11px; color: var(--text-muted); }
+.payment-summary strong { font-family: var(--font-mono); font-size: 15px; color: var(--text-primary); }
+
+.payment-bar {
+    height: 6px;
+    background: rgba(255, 255, 255, 0.07);
+    border-radius: 3px;
+    overflow: hidden;
+}
+
+.payment-bar > div { height: 100%; transition: width .5s; }
+
+.payment-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+    margin: 6px 0 12px;
+}
+
+.payment-list { display: flex; flex-direction: column; }
+
+.payment-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 4px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.payment-item:last-child { border-bottom: none; }
+.payment-item-main { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 12px; }
+.payment-item-amount { color: var(--neon-green); font-family: var(--font-mono); font-weight: 600; }
+.payment-item-method { color: var(--text-secondary); }
+.payment-item-time { color: var(--text-muted); font-family: var(--font-mono); font-size: 11px; }
+.payment-item-note { color: var(--text-muted); font-size: 11px; }
+.payment-empty { padding: 18px; text-align: center; color: var(--text-muted); font-size: 12px; }
+
+.payment-badge {
+    font-size: 10px;
+    padding: 2px 7px;
+    border: 1px solid;
+    font-family: var(--font-mono);
+    white-space: nowrap;
+}
+
+/* 待办 */
+.todo-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 8px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.todo-item:last-child { border-bottom: none; }
+.todo-check {
+    width: 16px; height: 16px; margin-top: 2px;
+    border: 1px solid rgba(0, 240, 255, 0.5);
+    background: transparent;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+.todo-main { flex: 1; min-width: 0; }
+.todo-title { font-size: 13px; color: var(--text-primary); }
+.todo-sub { font-size: 11px; color: var(--text-muted); font-family: var(--font-mono); margin-top: 2px; }
+.todo-overdue .todo-title { color: var(--neon-pink); }
+.todo-overdue .todo-sub { color: var(--neon-pink); opacity: .8; }
+
+.finance-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+}
+
+.finance-metric {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.finance-metric span { font-size: 11px; color: var(--text-muted); }
+.finance-metric strong { font-family: var(--font-mono); font-size: 16px; }
+.finance-sub { font-size: 10px !important; }
+
+.dash-section-label {
+    font-size: 10px;
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+    letter-spacing: 1px;
+    padding: 4px 8px 6px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+
+/* 合同附件 */
+.attachment-list { display: flex; flex-direction: column; gap: 8px; }
+.attachment-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.attachment-info { min-width: 0; }
+.attachment-name {
+    display: block;
+    font-size: 12px;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 220px;
+}
+.attachment-meta { font-size: 10px; color: var(--text-muted); font-family: var(--font-mono); }
+.attachment-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.attachment-empty { padding: 14px; text-align: center; color: var(--text-muted); font-size: 12px; }
