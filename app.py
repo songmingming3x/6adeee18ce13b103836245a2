@@ -5296,6 +5296,46 @@ def create_app():
             } for o in sorted(overdue_orders, key=lambda x: x.overdue_days, reverse=True)[:6]],
         })
 
+    @app.route('/api/finance/backfill-completed', methods=['POST'])
+    def backfill_completed_payments():
+        """迁移工具：把历史「已完成」订单补记为一笔已收款（只补差额）"""
+        data = request.get_json(silent=True) or {}
+        if not data.get('confirm'):
+            return jsonify({'error': '需要确认后执行'}), 400
+
+        orders = Order.query.filter(
+            Order.status == 'completed',
+            Order.received_amount < Order.total_amount,
+        ).all()
+
+        count = 0
+        amount_total = 0.0
+        for order in orders:
+            rest = round((order.total_amount or 0) - (order.received_amount or 0), 2)
+            if rest <= 0.01:
+                continue
+            db.session.add(Payment(
+                customer_id=order.customer_id,
+                order_id=order.id,
+                contract_id=order.contract_id,
+                amount=rest,
+                method='transfer',
+                paid_at=order.completed_at or order.order_date or now_cn(),
+                note='历史订单补记收款（迁移）',
+                operator='系统',
+            ))
+            order.received_amount = round((order.received_amount or 0) + rest, 2)
+            count += 1
+            amount_total += rest
+
+        db.session.commit()
+        return jsonify({
+            'success': True,
+            'message': f'已补记 {count} 笔收款，合计 ¥{amount_total:,.2f}',
+            'count': count,
+            'amount': round(amount_total, 2),
+        })
+
     # ==========================================================
     # ========== 跟进待办 ======================================
     # ==========================================================

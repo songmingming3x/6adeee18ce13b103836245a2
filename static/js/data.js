@@ -252,7 +252,17 @@ function renderImportResult(kind, data) {
     `;
 }
 
+async function backfillCompleted() {
+    if (!confirm('把历史上「已完成」但未收清的订单，按差额补记一笔收款？\n\n补记后这些订单会显示为已收清，可在订单详情撤销。')) return;
+    try {
+        const res = await api('/api/finance/backfill-completed', { method: 'POST', body: { confirm: true } });
+        showToast(res.message || '补记完成', 'success');
+        loadDataOverview();
+    } catch (e) {}
+}
+
 window.initDataPage = initDataPage;
+window.backfillCompleted = backfillCompleted;
 window.downloadBackup = downloadBackup;
 window.exportCsv = exportCsv;
 window.onPickFile = onPickFile;

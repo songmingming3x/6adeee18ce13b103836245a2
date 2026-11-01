@@ -167,6 +167,10 @@
         「重置所有数据」会清空全部业务数据并重新生成一套演示数据，<strong>不可撤销</strong>。
         操作前请先下载备份。
     </p>
+    <div class="data-actions" style="margin-bottom: 18px;">
+        <button class="btn" onclick="backfillCompleted()">💰 历史已完成订单补记为已收款</button>
+        <span class="data-hint">只补「已完成」且未收清的订单，按差额生成一笔转账收款单</span>
+    </div>
     <div class="data-actions">
         <button class="btn btn-danger" onclick="openResetModal()">🔄 重置所有数据</button>
     </div>
