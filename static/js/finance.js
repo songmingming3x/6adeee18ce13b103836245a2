@@ -82,7 +82,9 @@ async function loadFinance() {
     setText('fin-cash-sub', `现金净额 ¥${compactMoney(d.cash_net)}`);
 
     renderCostBreakdown(d);
+    renderArAp(d);
     renderPlan(d);
+    loadBudgets();
     loadTrend();
     loadExpenses();
 }
@@ -109,6 +111,80 @@ function renderCostBreakdown(d) {
             </div>
         `;
     }).join('');
+}
+
+function renderArAp(d) {
+    const ap = d.payable || {};
+    const ar = d.receivable || {};
+    setText('fin-receivable', `¥${fmtMoney(ar.total)}`);
+    setText('fin-receivable-count', `${ar.count || 0} 单未收清`);
+    setText('fin-payable', `¥${fmtMoney(ap.total)}`);
+    setText('fin-payable-count', `${ap.count || 0} 笔未付款`);
+
+    const box = document.getElementById('payable-list');
+    if (!box) return;
+    const items = ap.items || [];
+    if (!items.length) {
+        box.innerHTML = '<div class="payable-empty">没有未付的供应商款项 👍</div>';
+        return;
+    }
+    box.innerHTML = items.map(x => `
+        <div class="payable-item">
+            <div class="payable-main">
+                <div class="payable-title">${escapeHtml(x.supplier || x.category_info.label)} · ¥${fmtMoney(x.amount)}</div>
+                <div class="payable-sub">${String(x.expense_date || '').substring(0, 10)} ${escapeHtml(x.note || '')}</div>
+            </div>
+            <button class="btn btn-xs" onclick="payExpense(${x.id})">标记已付</button>
+        </div>
+    `).join('');
+}
+
+async function payExpense(id) {
+    try {
+        await api(`/api/expenses/${id}/pay`, { method: 'POST' });
+        showToast('已标记为已付款', 'success');
+        loadFinance();
+    } catch (e) {}
+}
+
+// ---------- 预算 ----------
+
+let _budgetData = null;
+
+async function loadBudgets() {
+    const box = document.getElementById('budget-list');
+    if (!box) return;
+    try {
+        _budgetData = await api(`/api/budgets/${currentMonth()}`);
+    } catch (e) {
+        return;
+    }
+    const items = _budgetData.items || [];
+    box.innerHTML = items.map(i => `
+        <div class="budget-row ${i.over ? 'is-over' : ''}">
+            <div class="budget-label" style="color: ${i.color};">${i.icon} ${i.label}</div>
+            <input type="number" class="budget-input" data-category="${i.key}" min="0" step="500"
+                   value="${i.budget || ''}" placeholder="预算">
+            <div class="budget-actual">
+                实际 ¥${compactMoney(i.actual)}
+                ${i.over ? `<span style="color: var(--neon-pink);">超支 ¥${compactMoney(i.actual - i.budget)}</span>`
+                         : (i.budget > 0 ? `<span style="color: var(--text-muted);">${i.percent}%</span>` : '')}
+            </div>
+        </div>
+    `).join('');
+}
+
+async function saveBudgets() {
+    const inputs = document.querySelectorAll('.budget-input');
+    const items = [...inputs].map(el => ({
+        category: el.dataset.category,
+        amount: parseFloat(el.value || 0) || 0,
+    }));
+    try {
+        await api(`/api/budgets/${currentMonth()}`, { method: 'PUT', body: { items } });
+        showToast('预算已保存', 'success');
+        loadFinance();
+    } catch (e) {}
 }
 
 function renderPlan(d) {
@@ -232,6 +308,7 @@ async function submitExpense() {
         expense_date: document.getElementById('exp-date').value || null,
         supplier: document.getElementById('exp-supplier').value.trim(),
         note: document.getElementById('exp-note').value.trim(),
+        paid: document.getElementById('exp-paid') ? document.getElementById('exp-paid').checked : true,
     };
     if (body.category === 'purchase') {
         const pid = document.getElementById('exp-product').value;
@@ -269,6 +346,8 @@ function exportExpenses() {
 }
 
 window.initFinancePage = initFinancePage;
+window.payExpense = payExpense;
+window.saveBudgets = saveBudgets;
 window.loadFinance = loadFinance;
 window.openExpenseModal = openExpenseModal;
 window.closeExpenseModal = closeExpenseModal;

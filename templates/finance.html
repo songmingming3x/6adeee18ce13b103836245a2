@@ -76,6 +76,38 @@
     </div>
 </div>
 
+<div class="data-grid" style="margin-top: 16px;">
+    <!-- 应收应付 -->
+    <div class="card data-card">
+        <div class="card-header">
+            <span class="card-title">💳 应收 / 应付</span>
+            <span class="card-sub">应收=客户欠款 · 应付=我们欠供应商</span>
+        </div>
+        <div class="ar-ap-grid">
+            <div class="ar-ap-cell">
+                <span>应收（客户欠我们）</span>
+                <strong id="fin-receivable" style="color: var(--neon-yellow);">¥0</strong>
+                <span class="ar-ap-sub" id="fin-receivable-count">0 单未收清</span>
+            </div>
+            <div class="ar-ap-cell">
+                <span>应付（我们欠供应商）</span>
+                <strong id="fin-payable" style="color: var(--neon-pink);">¥0</strong>
+                <span class="ar-ap-sub" id="fin-payable-count">0 笔未付款</span>
+            </div>
+        </div>
+        <div id="payable-list" class="payable-list"></div>
+    </div>
+
+    <!-- 预算 -->
+    <div class="card data-card">
+        <div class="card-header">
+            <span class="card-title">📊 月度预算 vs 实际</span>
+            <button class="btn btn-sm" onclick="saveBudgets()">保存预算</button>
+        </div>
+        <div class="budget-list" id="budget-list"></div>
+    </div>
+</div>
+
 <!-- 趋势 -->
 <div class="card" style="margin-top: 16px;">
     <div class="card-header">
@@ -130,6 +162,12 @@
                     </select>
                     <input type="number" class="form-input" id="exp-qty" min="0" placeholder="数量" style="width: 90px;">
                 </div>
+            </div>
+            <div class="form-group">
+                <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                    <input type="checkbox" id="exp-paid" checked style="accent-color: var(--neon-cyan);">
+                    <span>已付款（取消勾选 = 记为应付账款）</span>
+                </label>
             </div>
             <div class="form-group">
                 <label>供应商</label>

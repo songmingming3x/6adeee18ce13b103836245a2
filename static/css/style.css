@@ -4086,3 +4086,50 @@ input[type="range"]::-webkit-slider-thumb {
 .fin-bar.income { background: linear-gradient(90deg, var(--neon-green), rgba(5, 255, 161, 0.3)); }
 .fin-bar.cost { background: linear-gradient(90deg, var(--neon-pink), rgba(255, 42, 109, 0.3)); }
 .fin-trend-nums { display: flex; justify-content: flex-end; gap: 10px; font-size: 11px; font-family: var(--font-mono); }
+
+/* 应收应付 / 预算 */
+.ar-ap-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+.ar-ap-cell {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    padding: 10px 12px;
+    display: flex; flex-direction: column; gap: 4px;
+}
+
+.ar-ap-cell span { font-size: 11px; color: var(--text-muted); }
+.ar-ap-cell strong { font-family: var(--font-mono); font-size: 17px; }
+.ar-ap-sub { font-size: 10px !important; }
+
+.payable-list { margin-top: 10px; display: flex; flex-direction: column; }
+.payable-item {
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    padding: 8px 4px; border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+.payable-item:last-child { border-bottom: none; }
+.payable-title { font-size: 12px; color: var(--text-primary); }
+.payable-sub { font-size: 10px; color: var(--text-muted); font-family: var(--font-mono); margin-top: 2px; }
+.payable-empty { padding: 14px; text-align: center; color: var(--text-muted); font-size: 12px; }
+
+.budget-list { display: flex; flex-direction: column; }
+.budget-row {
+    display: grid;
+    grid-template-columns: 100px 90px 1fr;
+    gap: 10px;
+    align-items: center;
+    padding: 6px 2px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+.budget-row.is-over { background: rgba(255, 42, 109, 0.06); }
+.budget-label { font-size: 12px; white-space: nowrap; }
+.budget-input {
+    width: 100%;
+    background: rgba(0, 0, 0, 0.35);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: var(--text-primary);
+    padding: 5px 8px;
+    font-size: 12px;
+    font-family: var(--font-mono);
+    text-align: right;
+}
+.budget-actual { font-size: 11px; font-family: var(--font-mono); color: var(--text-secondary); text-align: right; display: flex; gap: 8px; justify-content: flex-end; }

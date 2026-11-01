@@ -1489,6 +1489,7 @@ class Payment(db.Model):
     contract_id = db.Column(db.Integer, db.ForeignKey('contract.id'), nullable=True, index=True)
 
     amount = db.Column(db.Float, default=0)
+    direction = db.Column(db.String(10), default='in')  # in=收款 out=退款
     method = db.Column(db.String(20), default='transfer')
     paid_at = db.Column(db.DateTime, default=now_cn, index=True)
     note = db.Column(db.String(500))
@@ -1513,6 +1514,7 @@ class Payment(db.Model):
             'order_no': self.order.order_no if self.order else None,
             'customer_name': self.customer.name if self.customer else None,
             'amount': round(self.amount or 0, 2),
+            'direction': self.direction or 'in',
             'method': self.method,
             'method_info': self.get_method_info(),
             'paid_at': self.paid_at.isoformat() if self.paid_at else None,
@@ -1735,6 +1737,7 @@ class Approval(db.Model):
 
 EXPENSE_CATEGORIES = [
     {'key': 'purchase',  'label': '进货采购', 'icon': '📦', 'color': '#00f0ff'},
+    {'key': 'purchase_refund', 'label': '进货退货', 'icon': '↩️', 'color': '#0ea5e9'},
     {'key': 'rent',      'label': '房租水电', 'icon': '🏠', 'color': '#fff200'},
     {'key': 'marketing', 'label': '推广获客', 'icon': '📣', 'color': '#ff2a6d'},
     {'key': 'travel',    'label': '差旅招待', 'icon': '🚗', 'color': '#b967ff'},
@@ -1759,6 +1762,9 @@ class Expense(db.Model):
     product_id = db.Column(db.Integer, db.ForeignKey('product.id'), nullable=True)
     quantity = db.Column(db.Integer, default=0)
 
+    paid = db.Column(db.Boolean, default=True)   # 是否已付款（False = 应付账款）
+    paid_at = db.Column(db.DateTime)
+
     created_at = db.Column(db.DateTime, default=now_cn)
 
     product = db.relationship('Product', backref=db.backref('expenses', lazy='dynamic'))
@@ -1782,6 +1788,8 @@ class Expense(db.Model):
             'product_id': self.product_id,
             'product_name': self.product.name if self.product else None,
             'quantity': self.quantity or 0,
+            'paid': bool(self.paid),
+            'paid_at': self.paid_at.isoformat() if self.paid_at else None,
             'created_at': self.created_at.isoformat() if self.created_at else None,
         }
 
@@ -1804,4 +1812,24 @@ class MonthlyPlan(db.Model):
             'planned_purchase': round(self.planned_purchase or 0, 2),
             'planned_revenue': round(self.planned_revenue or 0, 2),
             'note': self.note,
+        }
+
+
+class Budget(db.Model):
+    """月度预算：按支出类别设上限"""
+    __tablename__ = 'budget'
+    __table_args__ = (db.UniqueConstraint('month', 'category', name='uq_budget_month_category'),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    month = db.Column(db.String(7), nullable=False, index=True)
+    category = db.Column(db.String(20), nullable=False)
+    amount = db.Column(db.Float, default=0)
+    created_at = db.Column(db.DateTime, default=now_cn)
+    updated_at = db.Column(db.DateTime, default=now_cn, onupdate=now_cn)
+
+    def to_dict(self):
+        return {
+            'month': self.month,
+            'category': self.category,
+            'amount': round(self.amount or 0, 2),
         }

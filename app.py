@@ -7,7 +7,7 @@ from models import db, Customer, Relationship, Tag, Interaction, RELATIONSHIP_TY
 from models import (now_cn, from_timestamp_cn, Member, MemberTransaction, MEMBER_LEVELS, MEMBER_STATUS,
                     Payment, FollowUp, ContractAttachment, PAYMENT_STATUS, PAYMENT_METHODS, FOLLOWUP_STATUS,
                     Employee, Approval, EMPLOYEE_POSITIONS, EMPLOYEE_STATUS, APPROVAL_STATUS,
-                    Expense, MonthlyPlan, EXPENSE_CATEGORIES,
+                    Expense, MonthlyPlan, Budget, EXPENSE_CATEGORIES,
                     MEMBER_TRANSACTION_TYPES, RECHARGE_BONUS_TIERS, MEMBER_POINTS_PER_YUAN,
                     MEMBER_POINTS_TO_CASH, MEMBER_MAX_POINTS_RATIO, MEMBER_GROWTH_WINDOW_DAYS,
                     MEMBER_SEGMENTS, get_member_segment, get_member_level_by_amount,
@@ -129,6 +129,18 @@ def create_app():
         # 归属销售（负责人）
         if 'owner_id' not in order_columns:
             db.session.execute(db.text("ALTER TABLE orders ADD COLUMN owner_id INTEGER"))
+        db.session.commit()
+
+        # 收款方向（in=收款 / out=退款）
+        payment_columns = [c['name'] for c in inspector.get_columns('payment')]
+        if 'direction' not in payment_columns:
+            db.session.execute(db.text("ALTER TABLE payment ADD COLUMN direction VARCHAR(10) DEFAULT 'in'"))
+        # 支出付款状态（应付）
+        expense_columns = [c['name'] for c in inspector.get_columns('expense')]
+        if 'paid' not in expense_columns:
+            db.session.execute(db.text("ALTER TABLE expense ADD COLUMN paid BOOLEAN DEFAULT 1"))
+        if 'paid_at' not in expense_columns:
+            db.session.execute(db.text("ALTER TABLE expense ADD COLUMN paid_at DATETIME"))
         db.session.commit()
 
         # customer / contract 增加负责人
@@ -5130,10 +5142,14 @@ def create_app():
         return default
 
     def _recalc_order_received(order):
-        total = db.session.query(
+        """已收 = 收款合计 - 退款合计"""
+        cash_in = db.session.query(
             db.func.coalesce(db.func.sum(Payment.amount), 0.0)
-        ).filter(Payment.order_id == order.id).scalar() or 0.0
-        order.received_amount = round(float(total), 2)
+        ).filter(Payment.order_id == order.id, Payment.direction != 'out').scalar() or 0.0
+        cash_out = db.session.query(
+            db.func.coalesce(db.func.sum(Payment.amount), 0.0)
+        ).filter(Payment.order_id == order.id, Payment.direction == 'out').scalar() or 0.0
+        order.received_amount = round(float(cash_in) - float(cash_out), 2)
         return order.received_amount
 
     def _credit_due_date(customer, base=None):
@@ -5246,6 +5262,53 @@ def create_app():
             _recalc_order_received(order)
         db.session.commit()
         return jsonify({'message': '收款记录已撤销'})
+
+    @app.route('/api/orders/<int:order_id>/refunds', methods=['POST'])
+    def create_order_refund(order_id):
+        """订单退款（冲减营收与已收金额）"""
+        order = Order.query.get_or_404(order_id)
+        data = request.get_json(silent=True) or {}
+
+        amount = _parse_amount(data.get('amount'))
+        if amount is None or amount <= 0:
+            return jsonify({'error': '退款金额必须大于 0'}), 400
+        if amount > round(order.received_amount or 0, 2) + 0.01:
+            return jsonify({
+                'error': f'退款金额超过已收金额（已收 ¥{order.received_amount or 0:.2f}）'
+            }), 400
+
+        method = (data.get('method') or 'transfer').strip()
+        if method not in [m['key'] for m in PAYMENT_METHODS]:
+            method = 'transfer'
+
+        payment = Payment(
+            customer_id=order.customer_id,
+            order_id=order.id,
+            contract_id=order.contract_id,
+            amount=amount,
+            direction='out',
+            method=method,
+            paid_at=_parse_dt(data.get('paid_at'), now_cn()),
+            note=(data.get('note') or '').strip() or f'订单 {order.order_no} 退款',
+            operator=(data.get('operator') or '财务').strip(),
+        )
+        db.session.add(payment)
+        db.session.flush()
+        _recalc_order_received(order)
+        db.session.commit()
+
+        return jsonify({
+            'success': True,
+            'message': f'已登记退款 ¥{amount:.2f}，订单已收金额更新为 ¥{order.received_amount:.2f}',
+            'payment': payment.to_dict(),
+            'order': {
+                'total_amount': round(order.total_amount or 0, 2),
+                'received_amount': round(order.received_amount or 0, 2),
+                'receivable': round((order.total_amount or 0) - (order.received_amount or 0), 2),
+                'payment_status': order.payment_status,
+                'payment_status_info': order.payment_status_info,
+            },
+        }), 201
 
     @app.route('/api/customers/<int:customer_id>/statement', methods=['GET'])
     def customer_statement(customer_id):
@@ -5553,6 +5616,40 @@ def create_app():
                        else f"还有 {(c.end_date - today).days} 天 · {c.end_date}",
                 'link': f'/contracts/{c.id}',
             } for c in contracts[:6]],
+        })
+
+        # 4) 预算超支
+        b_start, b_end, b_key = _month_bounds()
+        budget_items = _budget_rows(b_key, b_start, b_end)
+        over_items = [i for i in budget_items if i['over']]
+        groups.append({
+            'key': 'budget_over',
+            'label': '预算超支',
+            'icon': '📊',
+            'color': '#ff6b00',
+            'count': len(over_items),
+            'items': [{
+                'id': i['key'],
+                'title': f"{i['label']} 超支 ¥{i['actual'] - i['budget']:,.2f}",
+                'sub': f"预算 ¥{i['budget']:,.2f} · 已花 ¥{i['actual']:,.2f}",
+                'link': '/finance',
+            } for i in over_items[:5]],
+        })
+
+        # 5) 应付未付
+        unpaid_expenses = Expense.query.filter(Expense.paid.is_(False))             .order_by(Expense.expense_date.asc()).all()
+        groups.append({
+            'key': 'payable',
+            'label': '应付未付',
+            'icon': '💳',
+            'color': '#0ea5e9',
+            'count': len(unpaid_expenses),
+            'items': [{
+                'id': e.id,
+                'title': f"{(e.supplier or e.get_category_info()['label'])} · ¥{e.amount:,.2f}",
+                'sub': f"{e.expense_date.strftime('%m-%d') if e.expense_date else ''} {e.note or ''}".strip(),
+                'link': '/finance',
+            } for e in unpaid_expenses[:5]],
         })
 
         total = sum(g['count'] for g in groups)
@@ -5992,6 +6089,79 @@ def create_app():
         ).filter(Payment.paid_at >= start, Payment.paid_at < end).scalar() or 0.0
         return round(float(value), 2)
 
+    def _refunds_between(start, end):
+        value = db.session.query(
+            db.func.coalesce(db.func.sum(Payment.amount), 0.0)
+        ).filter(
+            Payment.direction == 'out',
+            Payment.paid_at >= start,
+            Payment.paid_at < end,
+        ).scalar() or 0.0
+        return round(float(value), 2)
+
+    def _budget_rows(month_key, start, end):
+        """预算 vs 实际（含工资）"""
+        saved = {b.category: (b.amount or 0) for b in Budget.query.filter_by(month=month_key).all()}
+        rows, _, breakdown = _expense_summary(start, end)
+        actual = {b['key']: b['amount'] for b in breakdown}
+        payroll = _payroll_total(start, end)
+
+        items = []
+        for c in EXPENSE_CATEGORIES:
+            if c['key'] == 'purchase_refund':
+                continue
+            budget = round(saved.get(c['key'], 0), 2)
+            used = round(actual.get(c['key'], 0), 2)
+            items.append(dict(c, budget=budget, actual=used,
+                              over=bool(budget > 0 and used > budget),
+                              percent=round(used / budget * 100) if budget > 0 else 0))
+        items.append({
+            'key': 'salary', 'label': '工资', 'icon': '👥', 'color': '#05ffa1',
+            'budget': round(saved.get('salary', 0), 2), 'actual': payroll,
+            'over': bool(saved.get('salary', 0) > 0 and payroll > saved.get('salary', 0)),
+            'percent': round(payroll / saved.get('salary', 1) * 100) if saved.get('salary', 0) > 0 else 0,
+        })
+        return items
+
+    @app.route('/api/budgets/<month_key>', methods=['GET'])
+    def get_budgets(month_key):
+        start, end, key = _month_bounds(month_key)
+        items = _budget_rows(key, start, end)
+        total_budget = round(sum(i['budget'] for i in items), 2)
+        total_actual = round(sum(i['actual'] for i in items), 2)
+        return jsonify({
+            'month': key,
+            'items': items,
+            'total_budget': total_budget,
+            'total_actual': total_actual,
+            'over_count': len([i for i in items if i['over']]),
+        })
+
+    @app.route('/api/budgets/<month_key>', methods=['PUT'])
+    def save_budgets(month_key):
+        try:
+            datetime.strptime(month_key + '-01', '%Y-%m-%d')
+        except ValueError:
+            return jsonify({'error': '月份格式应为 YYYY-MM'}), 400
+
+        data = request.get_json(silent=True) or {}
+        items = data.get('items') or []
+        for item in items:
+            category = (item.get('category') or '').strip()
+            if not category:
+                continue
+            amount = _parse_amount(item.get('amount'))
+            if amount is None or amount < 0:
+                return jsonify({'error': '预算金额不能为负'}), 400
+            budget = Budget.query.filter_by(month=month_key, category=category).first()
+            if not budget:
+                budget = Budget(month=month_key, category=category, amount=amount)
+                db.session.add(budget)
+            else:
+                budget.amount = amount
+        db.session.commit()
+        return jsonify({'success': True, 'message': '预算已保存'})
+
     @app.route('/api/expenses', methods=['GET'])
     def list_expenses():
         month = (request.args.get('month') or '').strip()
@@ -6027,6 +6197,8 @@ def create_app():
         product_id = data.get('product_id') or None
         quantity = int(data.get('quantity') or 0)
 
+        paid = data.get('paid')
+        paid = True if paid is None else bool(paid)
         expense = Expense(
             category=category,
             amount=amount,
@@ -6035,6 +6207,8 @@ def create_app():
             supplier=(data.get('supplier') or '').strip() or None,
             product_id=product_id,
             quantity=quantity if product_id else 0,
+            paid=paid,
+            paid_at=now_cn() if paid else None,
         )
         db.session.add(expense)
 
@@ -6083,6 +6257,15 @@ def create_app():
 
         db.session.commit()
         return jsonify(expense.to_dict())
+
+    @app.route('/api/expenses/<int:expense_id>/pay', methods=['POST'])
+    def pay_expense(expense_id):
+        """标记支出已付款（应付账款结清）"""
+        expense = Expense.query.get_or_404(expense_id)
+        expense.paid = True
+        expense.paid_at = now_cn()
+        db.session.commit()
+        return jsonify({'success': True, 'expense': expense.to_dict()})
 
     @app.route('/api/expenses/<int:expense_id>', methods=['DELETE'])
     def delete_expense(expense_id):
@@ -6133,18 +6316,56 @@ def create_app():
         cur_plan = MonthlyPlan.query.filter_by(month=month_key).first()
         actual_purchase = round(sum(r.amount or 0 for r in rows if r.category == 'purchase'), 2)
 
+        refunds = _refunds_between(start, end)
+        net_revenue = round(revenue - refunds, 2)
+        profit_net = round(net_revenue - cost_total, 2)
+
+        unpaid = Expense.query.filter(
+            Expense.paid.is_(False),
+            Expense.expense_date < end,
+        ).order_by(Expense.expense_date.asc()).all()
+        payable_total = round(sum(e.amount or 0 for e in unpaid), 2)
+        receivable_total = round(sum(
+            (o.total_amount or 0) - (o.received_amount or 0)
+            for o in Order.query.filter(Order.status != 'cancelled').all()
+        ), 2)
+
+        budget_items = _budget_rows(month_key, start, end)
+        budget_total = round(sum(i['budget'] for i in budget_items), 2)
+        budget_actual = round(sum(i['actual'] for i in budget_items), 2)
+
         return jsonify({
             'month': month_key,
             'revenue': revenue,
             'revenue_year': revenue_year,
+            'refunds': refunds,
+            'net_revenue': net_revenue,
             'cash_in': cash_in,
             'cost': cost_total,
             'payroll': payroll,
             'expense_total': expense_total,
-            'profit': profit,
-            'margin': margin,
+            'profit': profit_net,
+            'margin': round(profit_net / net_revenue * 100, 1) if net_revenue > 0 else 0,
             'cash_net': cash_net,
             'cost_breakdown': cost_breakdown,
+            'payable': {
+                'total': payable_total,
+                'count': len(unpaid),
+                'items': [e.to_dict() for e in unpaid[:6]],
+            },
+            'receivable': {
+                'total': receivable_total,
+                'count': Order.query.filter(
+                    Order.status != 'cancelled',
+                    Order.total_amount - db.func.coalesce(Order.received_amount, 0) > 0.01
+                ).count(),
+            },
+            'budget': {
+                'total_budget': budget_total,
+                'total_actual': budget_actual,
+                'over_count': len([i for i in budget_items if i['over']]),
+                'items': [i for i in budget_items if i['budget'] > 0 or i['actual'] > 0],
+            },
             'prev': {
                 'month': prev_key,
                 'revenue': prev_revenue,

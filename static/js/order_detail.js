@@ -1373,7 +1373,10 @@ function renderPayment() {
     const list = (paymentData.payments || []).map(p => `
         <div class="payment-item">
             <div class="payment-item-main">
-                <span class="payment-item-amount">+¥${payMoney(p.amount)}</span>
+                <span class="payment-item-amount" style="${p.direction === 'out' ? 'color: var(--neon-pink);' : ''}">
+                    ${p.direction === 'out' ? '-¥' : '+¥'}${payMoney(p.amount)}
+                </span>
+                ${p.direction === 'out' ? '<span class="payment-badge" style="color: var(--neon-pink); border-color: currentColor;">退款</span>' : ''}
                 <span class="payment-item-method">${p.method_info ? p.method_info.icon + ' ' + p.method_info.label : p.method}</span>
                 <span class="payment-item-time">${String(p.paid_at || '').replace('T', ' ').substring(0, 16)}</span>
                 ${p.note ? `<span class="payment-item-note">${escapeHtml(p.note)}</span>` : ''}
@@ -1405,6 +1408,56 @@ function renderPayment() {
 
     const btn = document.getElementById('add-payment-btn');
     if (btn) btn.disabled = !canPay;
+}
+
+function openRefundModal() {
+    if (!paymentData) return;
+    const o = paymentData.order || {};
+    const received = Number(o.received_amount || 0);
+    if (received <= 0.01) {
+        showToast('该订单没有已收金额，无法退款', 'info');
+        return;
+    }
+    document.getElementById('refund-amount').value = '';
+    document.getElementById('refund-amount').max = received;
+    document.getElementById('refund-note').value = '';
+    document.getElementById('refund-hint').textContent = `已收 ¥${payMoney(received)}，退款会冲减已收金额与营收`;
+    const sel = document.getElementById('refund-method');
+    sel.innerHTML = allPaymentMethods
+        .filter(m => m.key !== 'prepaid')
+        .map(m => `<option value="${m.key}">${m.icon} ${m.label}</option>`).join('');
+    document.getElementById('refund-modal').classList.remove('hidden');
+    setTimeout(() => document.getElementById('refund-amount').focus(), 50);
+}
+
+function closeRefundModal() {
+    document.getElementById('refund-modal').classList.add('hidden');
+}
+
+async function submitRefund() {
+    const amount = parseFloat(document.getElementById('refund-amount').value || 0) || 0;
+    if (amount <= 0) { showToast('请输入退款金额', 'error'); return; }
+
+    const btn = document.getElementById('refund-submit-btn');
+    btn.disabled = true;
+    btn.textContent = '提交中...';
+    try {
+        const res = await api(`/api/orders/${currentOrderId}/refunds`, {
+            method: 'POST',
+            body: {
+                amount,
+                method: document.getElementById('refund-method').value,
+                note: document.getElementById('refund-note').value.trim(),
+            },
+        });
+        showToast(res.message || '退款已登记', 'success');
+        closeRefundModal();
+        await refreshPayments();
+    } catch (e) {
+    } finally {
+        btn.disabled = false;
+        btn.textContent = '确认退款';
+    }
 }
 
 function openDueDateModal() {
@@ -1538,6 +1591,9 @@ window.closePaymentModal = closePaymentModal;
 window.submitPayment = submitPayment;
 window.deletePayment = deletePayment;
 window.openDueDateModal = openDueDateModal;
+window.openRefundModal = openRefundModal;
+window.closeRefundModal = closeRefundModal;
+window.submitRefund = submitRefund;
 window.closeDueDateModal = closeDueDateModal;
 window.saveDueDate = saveDueDate;
 })();

@@ -31,7 +31,10 @@
         <div class="detail-section">
             <div class="detail-section-header">
                 <span class="detail-section-title">💰 收款</span>
-                <button class="btn btn-sm btn-primary" id="add-payment-btn" onclick="openPaymentModal()">＋ 登记收款</button>
+                <div class="flex gap-2">
+                    <button class="btn btn-sm" id="add-refund-btn" onclick="openRefundModal()">↩️ 退款</button>
+                    <button class="btn btn-sm btn-primary" id="add-payment-btn" onclick="openPaymentModal()">＋ 登记收款</button>
+                </div>
             </div>
             <div class="detail-section-body" id="payment-section">
                 <!-- 动态生成 -->
@@ -121,6 +124,35 @@
 <div style="margin-top: 24px; display: flex; gap: 12px; justify-content: flex-end;" id="bottom-actions">
     <!-- 动态生成操作按钮 -->
 </div>
+<!-- 退款弹窗 -->
+<div id="refund-modal" class="modal-overlay hidden" onclick="if(event.target===this) closeRefundModal()">
+    <div class="modal" style="max-width: 460px;">
+        <div class="modal-header">
+            <h3>↩️ 登记退款</h3>
+            <button class="btn-close" onclick="closeRefundModal()">×</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-hint" style="margin-bottom: 10px;" id="refund-hint">退款会冲减订单已收金额与营收</div>
+            <div class="form-group">
+                <label>退款金额 <span class="required">*</span></label>
+                <input type="number" class="form-input" id="refund-amount" min="0" step="0.01">
+            </div>
+            <div class="form-group">
+                <label>退款方式</label>
+                <select class="form-select" id="refund-method"></select>
+            </div>
+            <div class="form-group">
+                <label>原因 / 备注</label>
+                <input type="text" class="form-input" id="refund-note" placeholder="如：客户取消部分订单">
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn" onclick="closeRefundModal()">取消</button>
+            <button class="btn btn-primary" id="refund-submit-btn" onclick="submitRefund()">确认退款</button>
+        </div>
+    </div>
+</div>
+
 <!-- 设置账期弹窗 -->
 <div id="due-date-modal" class="modal-overlay hidden" onclick="if(event.target===this) closeDueDateModal()">
     <div class="modal" style="max-width: 420px;">
