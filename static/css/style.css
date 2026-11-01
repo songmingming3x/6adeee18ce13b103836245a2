@@ -4044,3 +4044,45 @@ input[type="range"]::-webkit-slider-thumb {
 .approval-title { font-size: 13px; color: var(--text-primary); }
 .approval-sub { font-size: 11px; color: var(--text-muted); font-family: var(--font-mono); margin-top: 2px; }
 .approval-actions { display: flex; gap: 6px; flex-shrink: 0; }
+
+/* ==========================================================
+   财务与成本
+   ========================================================== */
+.cost-breakdown { display: flex; flex-direction: column; gap: 10px; padding: 4px 0; }
+
+.cost-row-head {
+    display: flex; justify-content: space-between;
+    font-size: 12px; margin-bottom: 5px;
+}
+
+.cost-amount { font-family: var(--font-mono); color: var(--text-secondary); }
+.cost-bar { height: 6px; background: rgba(255, 255, 255, 0.06); border-radius: 3px; overflow: hidden; }
+.cost-bar > div { height: 100%; border-radius: 3px; transition: width .5s; }
+
+.plan-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+.plan-cell {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    padding: 10px 12px;
+    display: flex; flex-direction: column; gap: 4px;
+}
+
+.plan-cell span { font-size: 11px; color: var(--text-muted); }
+.plan-cell strong { font-family: var(--font-mono); font-size: 16px; }
+
+.fin-trend { display: flex; flex-direction: column; gap: 12px; padding: 8px 0; }
+
+.fin-trend-row {
+    display: grid;
+    grid-template-columns: 60px 1fr 200px;
+    gap: 12px;
+    align-items: center;
+}
+
+.fin-trend-month { font-size: 12px; color: var(--text-secondary); font-family: var(--font-mono); }
+.fin-trend-bars { display: flex; flex-direction: column; gap: 4px; }
+.fin-bar { height: 8px; border-radius: 2px; transition: width .5s; }
+.fin-bar.income { background: linear-gradient(90deg, var(--neon-green), rgba(5, 255, 161, 0.3)); }
+.fin-bar.cost { background: linear-gradient(90deg, var(--neon-pink), rgba(255, 42, 109, 0.3)); }
+.fin-trend-nums { display: flex; justify-content: flex-end; gap: 10px; font-size: 11px; font-family: var(--font-mono); }

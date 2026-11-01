@@ -7,6 +7,7 @@ from models import db, Customer, Relationship, Tag, Interaction, RELATIONSHIP_TY
 from models import (now_cn, from_timestamp_cn, Member, MemberTransaction, MEMBER_LEVELS, MEMBER_STATUS,
                     Payment, FollowUp, ContractAttachment, PAYMENT_STATUS, PAYMENT_METHODS, FOLLOWUP_STATUS,
                     Employee, Approval, EMPLOYEE_POSITIONS, EMPLOYEE_STATUS, APPROVAL_STATUS,
+                    Expense, MonthlyPlan, EXPENSE_CATEGORIES,
                     MEMBER_TRANSACTION_TYPES, RECHARGE_BONUS_TIERS, MEMBER_POINTS_PER_YUAN,
                     MEMBER_POINTS_TO_CASH, MEMBER_MAX_POINTS_RATIO, MEMBER_GROWTH_WINDOW_DAYS,
                     MEMBER_SEGMENTS, get_member_segment, get_member_level_by_amount,
@@ -218,6 +219,10 @@ def create_app():
     @app.route('/team')
     def team_page():
         return render_template('team.html', active_page='team')
+
+    @app.route('/finance')
+    def finance_page():
+        return render_template('finance.html', active_page='finance')
 
     @app.route('/customers/<int:customer_id>')
     def customer_detail_page(customer_id):
@@ -5919,6 +5924,314 @@ def create_app():
         approval.decided_at = now_cn()
         db.session.commit()
         return jsonify({'success': True, 'approval': approval.to_dict()})
+
+    # ==========================================================
+    # ========== 运营成本 / 收支 ===============================
+    # ==========================================================
+
+    def _month_bounds(month_str=None):
+        now = now_cn()
+        y, m = now.year, now.month
+        if month_str:
+            try:
+                y, m = [int(x) for x in str(month_str).split('-')[:2]]
+            except (ValueError, TypeError):
+                y, m = now.year, now.month
+        start = datetime(y, m, 1)
+        end = datetime(y + 1, 1, 1) if m == 12 else datetime(y, m + 1, 1)
+        return start, end, f'{y}-{m:02d}'
+
+    def _shift_month(month_str, delta):
+        y, m = [int(x) for x in month_str.split('-')[:2]]
+        m += delta
+        while m > 12:
+            m -= 12
+            y += 1
+        while m < 1:
+            m += 12
+            y -= 1
+        return f'{y}-{m:02d}'
+
+    def _payroll_total(start, end):
+        """区间内工资应发合计（底薪 + 提成 + 奖金）"""
+        total = 0.0
+        for e in Employee.query.filter(Employee.status == 'active').all():
+            # 入职前不计工资（按整月粗算，不按天折算）
+            if e.hire_date and datetime.combine(e.hire_date, datetime.min.time()) >= end:
+                continue
+            m = _employee_metrics(e, start, end)
+            total += (e.base_salary or 0) + (e.bonus or 0) + m['commission']
+        return round(total, 2)
+
+    def _expense_summary(start, end):
+        rows = Expense.query.filter(Expense.expense_date >= start, Expense.expense_date < end).all()
+        total = round(sum(r.amount or 0 for r in rows), 2)
+        by_cat = {}
+        for r in rows:
+            by_cat.setdefault(r.category, 0)
+            by_cat[r.category] = round(by_cat[r.category] + (r.amount or 0), 2)
+        breakdown = []
+        for c in EXPENSE_CATEGORIES:
+            amt = by_cat.get(c['key'], 0)
+            breakdown.append(dict(c, amount=amt))
+        return rows, total, breakdown
+
+    def _revenue_between(start, end):
+        value = db.session.query(
+            db.func.coalesce(db.func.sum(Order.total_amount), 0.0)
+        ).filter(
+            Order.status != 'cancelled',
+            Order.order_date >= start,
+            Order.order_date < end,
+        ).scalar() or 0.0
+        return round(float(value), 2)
+
+    def _cash_in_between(start, end):
+        value = db.session.query(
+            db.func.coalesce(db.func.sum(Payment.amount), 0.0)
+        ).filter(Payment.paid_at >= start, Payment.paid_at < end).scalar() or 0.0
+        return round(float(value), 2)
+
+    @app.route('/api/expenses', methods=['GET'])
+    def list_expenses():
+        month = (request.args.get('month') or '').strip()
+        category = (request.args.get('category') or '').strip()
+        start, end, month_key = _month_bounds(month)
+
+        query = Expense.query.filter(Expense.expense_date >= start, Expense.expense_date < end)
+        if category:
+            query = query.filter(Expense.category == category)
+        items = query.order_by(Expense.expense_date.desc(), Expense.id.desc()).all()
+
+        _, total, breakdown = _expense_summary(start, end)
+        return jsonify({
+            'month': month_key,
+            'expenses': [e.to_dict() for e in items],
+            'total': total,
+            'breakdown': breakdown,
+            'categories': EXPENSE_CATEGORIES,
+        })
+
+    @app.route('/api/expenses', methods=['POST'])
+    def create_expense():
+        data = request.get_json(silent=True) or {}
+        amount = _parse_amount(data.get('amount'))
+        if amount is None or amount <= 0:
+            return jsonify({'error': '金额必须大于 0'}), 400
+
+        category = (data.get('category') or 'other').strip()
+        if category not in [c['key'] for c in EXPENSE_CATEGORIES]:
+            category = 'other'
+
+        expense_date = _parse_dt(data.get('expense_date'), now_cn())
+        product_id = data.get('product_id') or None
+        quantity = int(data.get('quantity') or 0)
+
+        expense = Expense(
+            category=category,
+            amount=amount,
+            expense_date=expense_date,
+            note=(data.get('note') or '').strip() or None,
+            supplier=(data.get('supplier') or '').strip() or None,
+            product_id=product_id,
+            quantity=quantity if product_id else 0,
+        )
+        db.session.add(expense)
+
+        # 进货关联了产品：同步入库
+        if category == 'purchase' and product_id and quantity > 0:
+            product = Product.query.get(product_id)
+            if not product:
+                db.session.rollback()
+                return jsonify({'error': '产品不存在'}), 404
+            before = product.stock or 0
+            product.stock = before + quantity
+            db.session.add(StockMovement(
+                product_id=product.id,
+                movement_type='in',
+                quantity=quantity,
+                before_stock=before,
+                after_stock=product.stock,
+                unit_price=round(amount / quantity, 2),
+                total_amount=amount,
+                reason='进货支出登记自动入库',
+                reference_no=f'EXP{expense.id or ""}',
+                operator='财务',
+            ))
+
+        db.session.commit()
+        return jsonify(expense.to_dict()), 201
+
+    @app.route('/api/expenses/<int:expense_id>', methods=['PUT'])
+    def update_expense(expense_id):
+        expense = Expense.query.get_or_404(expense_id)
+        data = request.get_json(silent=True) or {}
+
+        if 'amount' in data:
+            amount = _parse_amount(data.get('amount'))
+            if amount is None or amount <= 0:
+                return jsonify({'error': '金额必须大于 0'}), 400
+            expense.amount = amount
+        if 'category' in data and data['category'] in [c['key'] for c in EXPENSE_CATEGORIES]:
+            expense.category = data['category']
+        if 'expense_date' in data:
+            expense.expense_date = _parse_dt(data['expense_date'], expense.expense_date)
+        if 'note' in data:
+            expense.note = (data['note'] or '').strip() or None
+        if 'supplier' in data:
+            expense.supplier = (data['supplier'] or '').strip() or None
+
+        db.session.commit()
+        return jsonify(expense.to_dict())
+
+    @app.route('/api/expenses/<int:expense_id>', methods=['DELETE'])
+    def delete_expense(expense_id):
+        expense = Expense.query.get_or_404(expense_id)
+        db.session.delete(expense)
+        db.session.commit()
+        return jsonify({'message': '已删除'})
+
+    @app.route('/api/finance/overview', methods=['GET'])
+    def finance_overview():
+        """经营看板：收入 / 成本 / 利润 / 现金流 + 下月计划"""
+        start, end, month_key = _month_bounds(request.args.get('month'))
+        year_start = datetime(start.year, 1, 1)
+        year_end = datetime(start.year + 1, 1, 1)
+
+        revenue = _revenue_between(start, end)
+        revenue_year = _revenue_between(year_start, year_end)
+        cash_in = _cash_in_between(start, end)
+
+        rows, expense_total, breakdown = _expense_summary(start, end)
+        payroll = _payroll_total(start, end)
+        cost_total = round(expense_total + payroll, 2)
+        profit = round(revenue - cost_total, 2)
+        cash_net = round(cash_in - cost_total, 2)
+        margin = round(profit / revenue * 100, 1) if revenue > 0 else 0
+
+        cost_breakdown = [dict(c, amount=0.0) for c in EXPENSE_CATEGORIES]
+        cost_breakdown.append({'key': 'salary', 'label': '工资', 'icon': '👥', 'color': '#05ffa1', 'amount': payroll})
+        for item in cost_breakdown:
+            if item['key'] != 'salary':
+                for b in breakdown:
+                    if b['key'] == item['key']:
+                        item['amount'] = b['amount']
+        cost_breakdown = [c for c in cost_breakdown if c['amount'] > 0]
+        cost_breakdown.sort(key=lambda x: x['amount'], reverse=True)
+
+        # 上月对比
+        prev_start, prev_end, prev_key = _month_bounds(_shift_month(month_key, -1))
+        prev_revenue = _revenue_between(prev_start, prev_end)
+        prev_payroll = _payroll_total(prev_start, prev_end)
+        _, prev_expense_total, _ = _expense_summary(prev_start, prev_end)
+        prev_cost = round(prev_payroll + prev_expense_total, 2)
+        prev_profit = round(prev_revenue - prev_cost, 2)
+
+        # 下月进货计划
+        next_key = _shift_month(month_key, 1)
+        next_plan = MonthlyPlan.query.filter_by(month=next_key).first()
+        cur_plan = MonthlyPlan.query.filter_by(month=month_key).first()
+        actual_purchase = round(sum(r.amount or 0 for r in rows if r.category == 'purchase'), 2)
+
+        return jsonify({
+            'month': month_key,
+            'revenue': revenue,
+            'revenue_year': revenue_year,
+            'cash_in': cash_in,
+            'cost': cost_total,
+            'payroll': payroll,
+            'expense_total': expense_total,
+            'profit': profit,
+            'margin': margin,
+            'cash_net': cash_net,
+            'cost_breakdown': cost_breakdown,
+            'prev': {
+                'month': prev_key,
+                'revenue': prev_revenue,
+                'cost': prev_cost,
+                'profit': prev_profit,
+            },
+            'purchase': {
+                'actual': actual_purchase,
+                'plan': (cur_plan.to_dict() if cur_plan else None),
+                'next_month': next_key,
+                'next_plan': (next_plan.to_dict() if next_plan else None),
+            },
+        })
+
+    @app.route('/api/finance/trend', methods=['GET'])
+    def finance_trend():
+        """近 N 个月 收入/成本/利润"""
+        months = request.args.get('months', 6, type=int) or 6
+        months = max(1, min(24, months))
+        _, _, current = _month_bounds(request.args.get('month'))
+
+        points = []
+        for i in range(months - 1, -1, -1):
+            key = _shift_month(current, -i)
+            s, e, _ = _month_bounds(key)
+            rev = _revenue_between(s, e)
+            pay = _payroll_total(s, e)
+            _, exp, _ = _expense_summary(s, e)
+            cost = round(pay + exp, 2)
+            points.append({
+                'month': key,
+                'revenue': rev,
+                'cost': cost,
+                'payroll': pay,
+                'expense': exp,
+                'profit': round(rev - cost, 2),
+            })
+        return jsonify({'points': points})
+
+    @app.route('/api/plans/<month_key>', methods=['GET'])
+    def get_month_plan(month_key):
+        plan = MonthlyPlan.query.filter_by(month=month_key).first()
+        return jsonify({'plan': plan.to_dict() if plan else None})
+
+    @app.route('/api/plans/<month_key>', methods=['PUT'])
+    def save_month_plan(month_key):
+        data = request.get_json(silent=True) or {}
+        try:
+            datetime.strptime(month_key + '-01', '%Y-%m-%d')
+        except ValueError:
+            return jsonify({'error': '月份格式应为 YYYY-MM'}), 400
+
+        plan = MonthlyPlan.query.filter_by(month=month_key).first()
+        if not plan:
+            plan = MonthlyPlan(month=month_key)
+            db.session.add(plan)
+
+        for field in ('planned_purchase', 'planned_revenue'):
+            if field in data:
+                value = _parse_amount(data.get(field))
+                if value is None or value < 0:
+                    return jsonify({'error': '金额不能为负'}), 400
+                setattr(plan, field, value)
+        if 'note' in data:
+            plan.note = (data.get('note') or '').strip() or None
+
+        db.session.commit()
+        return jsonify(plan.to_dict())
+
+    @app.route('/api/finance/export', methods=['GET'])
+    def export_expenses():
+        start, end, month_key = _month_bounds(request.args.get('month'))
+        rows, total, _ = _expense_summary(start, end)
+        headers = ['日期', '类别', '金额', '供应商', '关联产品', '数量', '备注']
+        data = []
+        for r in sorted(rows, key=lambda x: x.expense_date or now_cn()):
+            data.append([
+                r.expense_date.strftime('%Y-%m-%d') if r.expense_date else '',
+                r.get_category_info()['label'],
+                round(r.amount or 0, 2),
+                r.supplier or '',
+                r.product.name if r.product else '',
+                r.quantity or '',
+                r.note or '',
+            ])
+        data.append(['合计', '', round(total, 2), '', '', '', ''])
+        return _csv_response(f'expenses-{month_key}.csv', headers, data)
 
     return app
 

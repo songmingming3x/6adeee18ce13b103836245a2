@@ -1727,3 +1727,81 @@ class Approval(db.Model):
             'decided_at': self.decided_at.isoformat() if self.decided_at else None,
             'created_at': self.created_at.isoformat() if self.created_at else None,
         }
+
+
+# ============================================================
+# 运营成本 / 收支
+# ============================================================
+
+EXPENSE_CATEGORIES = [
+    {'key': 'purchase',  'label': '进货采购', 'icon': '📦', 'color': '#00f0ff'},
+    {'key': 'rent',      'label': '房租水电', 'icon': '🏠', 'color': '#fff200'},
+    {'key': 'marketing', 'label': '推广获客', 'icon': '📣', 'color': '#ff2a6d'},
+    {'key': 'travel',    'label': '差旅招待', 'icon': '🚗', 'color': '#b967ff'},
+    {'key': 'office',    'label': '办公杂费', 'icon': '🖇️', 'color': '#8892b0'},
+    {'key': 'tax',       'label': '税费',     'icon': '🧾', 'color': '#ff6b00'},
+    {'key': 'other',     'label': '其他',     'icon': '❓', 'color': '#5a6070'},
+]
+
+
+class Expense(db.Model):
+    """运营支出：进货、房租、推广等（工资由工资单自动汇总，不手工录）"""
+    __tablename__ = 'expense'
+
+    id = db.Column(db.Integer, primary_key=True)
+    category = db.Column(db.String(20), default='other', index=True)
+    amount = db.Column(db.Float, default=0)
+    expense_date = db.Column(db.DateTime, default=now_cn, index=True)
+    note = db.Column(db.String(300))
+    supplier = db.Column(db.String(100))
+
+    # 进货可选关联产品（会自动入库）
+    product_id = db.Column(db.Integer, db.ForeignKey('product.id'), nullable=True)
+    quantity = db.Column(db.Integer, default=0)
+
+    created_at = db.Column(db.DateTime, default=now_cn)
+
+    product = db.relationship('Product', backref=db.backref('expenses', lazy='dynamic'))
+
+    def get_category_info(self):
+        for c in EXPENSE_CATEGORIES:
+            if c['key'] == self.category:
+                return c
+        return EXPENSE_CATEGORIES[-1]
+
+    def to_dict(self):
+        cat = self.get_category_info()
+        return {
+            'id': self.id,
+            'category': self.category,
+            'category_info': cat,
+            'amount': round(self.amount or 0, 2),
+            'expense_date': self.expense_date.isoformat() if self.expense_date else None,
+            'note': self.note,
+            'supplier': self.supplier,
+            'product_id': self.product_id,
+            'product_name': self.product.name if self.product else None,
+            'quantity': self.quantity or 0,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+class MonthlyPlan(db.Model):
+    """月度计划：预计下月进货 / 营收目标"""
+    __tablename__ = 'monthly_plan'
+
+    id = db.Column(db.Integer, primary_key=True)
+    month = db.Column(db.String(7), unique=True, nullable=False, index=True)  # YYYY-MM
+    planned_purchase = db.Column(db.Float, default=0)
+    planned_revenue = db.Column(db.Float, default=0)
+    note = db.Column(db.String(300))
+    created_at = db.Column(db.DateTime, default=now_cn)
+    updated_at = db.Column(db.DateTime, default=now_cn, onupdate=now_cn)
+
+    def to_dict(self):
+        return {
+            'month': self.month,
+            'planned_purchase': round(self.planned_purchase or 0, 2),
+            'planned_revenue': round(self.planned_revenue or 0, 2),
+            'note': self.note,
+        }

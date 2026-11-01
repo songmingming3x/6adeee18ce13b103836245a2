@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+{% block title %}财务与成本 - CRM{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">💰 财务与成本</h1>
+        <p class="page-subtitle">REVENUE & COST // 赚了多少 · 花了多少 · 下个月要备多少货</p>
+    </div>
+    <div class="flex gap-2" style="align-items: center;">
+        <input type="month" class="form-input" id="finance-month" style="width: 150px; padding: 7px 10px;" onchange="loadFinance()">
+        <button class="btn" onclick="exportExpenses()">导出支出</button>
+        <button class="btn btn-primary" onclick="openExpenseModal()">＋ 记一笔支出</button>
+    </div>
+</div>
+
+<!-- 核心指标 -->
+<div class="kpi-grid">
+    <div class="kpi-card">
+        <div class="kpi-icon" style="color: var(--neon-green);">📈</div>
+        <div class="kpi-value" id="fin-revenue" style="color: var(--neon-green);">¥0</div>
+        <div class="kpi-label">本月营收</div>
+        <div class="kpi-sub" id="fin-revenue-sub">本年累计 ¥0</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-icon" style="color: var(--neon-pink);">💸</div>
+        <div class="kpi-value" id="fin-cost" style="color: var(--neon-pink);">¥0</div>
+        <div class="kpi-label">本月成本</div>
+        <div class="kpi-sub" id="fin-cost-sub">工资 ¥0 · 支出 ¥0</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-icon" style="color: var(--neon-cyan);">📊</div>
+        <div class="kpi-value" id="fin-profit" style="color: var(--neon-cyan);">¥0</div>
+        <div class="kpi-label">本月利润</div>
+        <div class="kpi-sub" id="fin-margin">利润率 0%</div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-icon" style="color: var(--neon-yellow);">🏦</div>
+        <div class="kpi-value" id="fin-cash" style="color: var(--neon-yellow);">¥0</div>
+        <div class="kpi-label">本月回款（现金流入）</div>
+        <div class="kpi-sub" id="fin-cash-sub">现金净额 ¥0</div>
+    </div>
+</div>
+
+<div class="data-grid">
+    <!-- 成本构成 -->
+    <div class="card data-card">
+        <div class="card-header">
+            <span class="card-title">🧮 成本构成</span>
+            <span class="card-sub" id="fin-breakdown-total">合计 ¥0</span>
+        </div>
+        <div class="cost-breakdown" id="cost-breakdown"></div>
+    </div>
+
+    <!-- 下月进货计划 -->
+    <div class="card data-card">
+        <div class="card-header">
+            <span class="card-title">📦 进货计划</span>
+            <span class="card-sub" id="plan-month-label">-</span>
+        </div>
+        <div class="plan-grid">
+            <div class="plan-cell">
+                <span>本月实际进货</span>
+                <strong id="plan-actual">¥0</strong>
+            </div>
+            <div class="plan-cell">
+                <span>下月计划进货</span>
+                <strong id="plan-next" style="color: var(--neon-cyan);">未设置</strong>
+            </div>
+        </div>
+        <div class="form-hint" style="margin: 10px 0 8px;">计划值用于提前备货预算，可随时修改</div>
+        <div class="flex gap-2">
+            <input type="number" class="form-input" id="plan-input" min="0" step="1000" placeholder="下月预计进货金额" style="flex: 1;">
+            <button class="btn btn-primary" onclick="savePlan()">保存计划</button>
+        </div>
+    </div>
+</div>
+
+<!-- 趋势 -->
+<div class="card" style="margin-top: 16px;">
+    <div class="card-header">
+        <span class="card-title">📉 近 6 个月 收入 / 成本 / 利润</span>
+    </div>
+    <div class="fin-trend" id="fin-trend"></div>
+</div>
+
+<!-- 支出明细 -->
+<div class="card" style="margin-top: 16px;">
+    <div class="card-header">
+        <span class="card-title">🧾 支出明细</span>
+        <span class="card-sub" id="expense-count">-</span>
+    </div>
+    <div class="table-container">
+        <table class="benefit-table" style="width: 100%;">
+            <thead>
+                <tr><th>日期</th><th>类别</th><th>金额</th><th>供应商</th><th>关联产品</th><th>备注</th><th></th></tr>
+            </thead>
+            <tbody id="expense-body">
+                <tr><td colspan="7" style="text-align:center; color: var(--text-muted);">加载中...</td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- 记支出弹窗 -->
+<div id="expense-modal" class="modal-overlay hidden" onclick="if(event.target===this) closeExpenseModal()">
+    <div class="modal" style="max-width: 520px;">
+        <div class="modal-header">
+            <h3>＋ 记一笔支出</h3>
+            <button class="btn-close" onclick="closeExpenseModal()">×</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label>类别 <span class="required">*</span></label>
+                <select class="form-select" id="exp-category" onchange="onExpenseCategoryChange()"></select>
+            </div>
+            <div class="form-group">
+                <label>金额 <span class="required">*</span></label>
+                <input type="number" class="form-input" id="exp-amount" min="0" step="0.01" placeholder="0.00">
+            </div>
+            <div class="form-group">
+                <label>日期</label>
+                <input type="date" class="form-input" id="exp-date">
+            </div>
+            <div class="form-group" id="exp-product-group" style="display: none;">
+                <label>关联产品（会自动入库）</label>
+                <div class="flex gap-2">
+                    <select class="form-select" id="exp-product" style="flex: 1;">
+                        <option value="">不关联产品</option>
+                    </select>
+                    <input type="number" class="form-input" id="exp-qty" min="0" placeholder="数量" style="width: 90px;">
+                </div>
+            </div>
+            <div class="form-group">
+                <label>供应商</label>
+                <input type="text" class="form-input" id="exp-supplier" placeholder="选填">
+            </div>
+            <div class="form-group">
+                <label>备注</label>
+                <input type="text" class="form-input" id="exp-note" placeholder="如：11 月工装面料采购">
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn" onclick="closeExpenseModal()">取消</button>
+            <button class="btn btn-primary" id="exp-submit-btn" onclick="submitExpense()">保存</button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/finance.js?v=fin1"></script>
+{% endblock %}
