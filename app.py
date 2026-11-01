@@ -6447,9 +6447,13 @@ def create_app():
             Expense.expense_date < end,
         ).order_by(Expense.expense_date.asc()).all()
         payable_total = round(sum(e.amount or 0 for e in unpaid), 2)
+        active_orders = Order.query.filter(Order.status != 'cancelled').all()
         receivable_total = round(sum(
+            (o.total_amount or 0) - (o.received_amount or 0) for o in active_orders
+        ), 2)
+        overdue_total = round(sum(
             (o.total_amount or 0) - (o.received_amount or 0)
-            for o in Order.query.filter(Order.status != 'cancelled').all()
+            for o in active_orders if o.overdue_days > 0
         ), 2)
 
         budget_items = _budget_rows(month_key, start, end)
@@ -6477,11 +6481,11 @@ def create_app():
             },
             'receivable': {
                 'total': receivable_total,
-                'count': Order.query.filter(
-                    Order.status != 'cancelled',
-                    Order.total_amount - db.func.coalesce(Order.received_amount, 0) > 0.01
-                ).count(),
+                'overdue': overdue_total,
+                'count': len([o for o in active_orders
+                              if (o.total_amount or 0) - (o.received_amount or 0) > 0.01]),
             },
+            'pending_approvals': Approval.query.filter_by(status='pending').count(),
             'budget': {
                 'total_budget': budget_total,
                 'total_actual': budget_actual,

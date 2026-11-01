@@ -13,44 +13,69 @@
     </div>
 </div>
 
-<!-- 核心指标 -->
+<!-- 经营核心 -->
 <div class="dash-kpi-grid">
-    <div class="kpi-card">
+    <div class="kpi-card" onclick="spaNavigate('/finance')" style="cursor: pointer;">
         <div class="kpi-icon" style="color: var(--neon-green);">💵</div>
-        <div class="kpi-value" id="dash-revenue" style="color: var(--neon-green);">¥0.00</div>
+        <div class="kpi-value" id="dash-revenue" style="color: var(--neon-green);">¥0</div>
         <div class="kpi-label">本月营收</div>
-        <div class="kpi-sub" id="dash-revenue-total">累计 ¥0.00</div>
+        <div class="kpi-sub" id="dash-revenue-total">本年累计 ¥0</div>
     </div>
-    <div class="kpi-card">
-        <div class="kpi-icon" style="color: var(--neon-cyan);">👥</div>
-        <div class="kpi-value" id="dash-customers">0</div>
-        <div class="kpi-label">客户总数</div>
-        <div class="kpi-sub" id="dash-customers-new">本月新增 0</div>
+    <div class="kpi-card" onclick="spaNavigate('/finance')" style="cursor: pointer;">
+        <div class="kpi-icon" style="color: var(--neon-pink);">💸</div>
+        <div class="kpi-value" id="dash-cost" style="color: var(--neon-pink);">¥0</div>
+        <div class="kpi-label">本月成本</div>
+        <div class="kpi-sub" id="dash-cost-sub">工资 ¥0 · 支出 ¥0</div>
     </div>
-    <div class="kpi-card">
-        <div class="kpi-icon" style="color: var(--neon-yellow);">🧾</div>
-        <div class="kpi-value" id="dash-orders-pending" style="color: var(--neon-yellow);">0</div>
-        <div class="kpi-label">待处理订单</div>
-        <div class="kpi-sub" id="dash-orders-today">今日 0 单 · 本月 0 单</div>
+    <div class="kpi-card" onclick="spaNavigate('/finance')" style="cursor: pointer;">
+        <div class="kpi-icon" style="color: var(--neon-cyan);">📊</div>
+        <div class="kpi-value" id="dash-profit" style="color: var(--neon-cyan);">¥0</div>
+        <div class="kpi-label">本月利润</div>
+        <div class="kpi-sub" id="dash-profit-sub">利润率 0%</div>
     </div>
-    <div class="kpi-card">
-        <div class="kpi-icon" style="color: var(--neon-pink);">📄</div>
-        <div class="kpi-value" id="dash-contracts-expiring" style="color: var(--neon-pink);">0</div>
-        <div class="kpi-label">30 天内到期合同</div>
-        <div class="kpi-sub" id="dash-contracts-total">执行中 0 份</div>
+    <div class="kpi-card" onclick="spaNavigate('/finance')" style="cursor: pointer;">
+        <div class="kpi-icon" style="color: var(--neon-yellow);">🏦</div>
+        <div class="kpi-value" id="dash-cash" style="color: var(--neon-yellow);">¥0</div>
+        <div class="kpi-label">本月回款</div>
+        <div class="kpi-sub" id="dash-cash-sub">现金净额 ¥0</div>
     </div>
-    <div class="kpi-card">
-        <div class="kpi-icon" style="color: var(--neon-purple);">📦</div>
-        <div class="kpi-value" id="dash-shipments" style="color: var(--neon-purple);">0</div>
-        <div class="kpi-label">在途运单</div>
-        <div class="kpi-sub" id="dash-shipments-exception">异常 0 单</div>
+    <div class="kpi-card" onclick="spaNavigate('/finance')" style="cursor: pointer;">
+        <div class="kpi-icon" style="color: #ff6b00;">📉</div>
+        <div class="kpi-value" id="dash-receivable" style="color: #ff6b00;">¥0</div>
+        <div class="kpi-label">应收（客户欠我们）</div>
+        <div class="kpi-sub" id="dash-receivable-sub">0 单未收清</div>
     </div>
-    <div class="kpi-card">
-        <div class="kpi-icon" style="color: #00f0ff;">💳</div>
-        <div class="kpi-value" id="dash-member-balance" style="color: #00f0ff;">¥0.00</div>
-        <div class="kpi-label">会员储值池</div>
-        <div class="kpi-sub" id="dash-member-recharge">本月充值 ¥0.00</div>
+    <div class="kpi-card" onclick="spaNavigate('/finance')" style="cursor: pointer;">
+        <div class="kpi-icon" style="color: #0ea5e9;">💳</div>
+        <div class="kpi-value" id="dash-payable" style="color: #0ea5e9;">¥0</div>
+        <div class="kpi-label">应付（我们欠供应商）</div>
+        <div class="kpi-sub" id="dash-payable-sub">0 笔未付</div>
     </div>
+</div>
+
+<!-- 风险提示 -->
+<div class="dash-risk-grid">
+    <div class="dash-risk-item" id="risk-overdue" onclick="spaNavigate('/orders')">
+        <span class="dash-risk-icon">⚠️</span>
+        <span class="dash-risk-label">逾期应收</span>
+        <strong id="dash-overdue">¥0</strong>
+    </div>
+    <div class="dash-risk-item" id="risk-budget" onclick="spaNavigate('/finance')">
+        <span class="dash-risk-icon">📊</span>
+        <span class="dash-risk-label">预算超支</span>
+        <strong id="dash-budget-over">0 项</strong>
+    </div>
+    <div class="dash-risk-item" id="risk-approval" onclick="spaNavigate('/team')">
+        <span class="dash-risk-icon">⏳</span>
+        <span class="dash-risk-label">待审批折扣</span>
+        <strong id="dash-approvals">0</strong>
+    </div>
+    <div class="dash-risk-item" id="risk-followup" onclick="spaNavigate('/customers')">
+        <span class="dash-risk-icon">⏰</span>
+        <span class="dash-risk-label">今日待办</span>
+        <strong id="dash-todo-risk">0</strong>
+    </div>
+    <div class="dash-strip" id="dash-strip"></div>
 </div>
 
 <div class="dash-columns" style="margin-bottom: 16px;">

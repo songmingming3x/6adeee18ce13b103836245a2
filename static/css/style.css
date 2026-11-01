@@ -4147,3 +4147,51 @@ input[type="range"]::-webkit-slider-thumb {
 }
 
 .refund-item-meta { font-size: 10px; color: var(--text-muted); font-family: var(--font-mono); white-space: nowrap; }
+
+/* 工作台：风险条 + 业务概览条 */
+.dash-risk-grid {
+    display: flex;
+    align-items: stretch;
+    gap: 10px;
+    margin-bottom: 18px;
+    flex-wrap: wrap;
+}
+
+.dash-risk-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    cursor: pointer;
+    transition: all .2s;
+    min-width: 150px;
+}
+
+.dash-risk-item:hover { border-color: var(--neon-cyan); background: rgba(0, 240, 255, 0.05); }
+.dash-risk-icon { font-size: 15px; }
+.dash-risk-label { font-size: 12px; color: var(--text-secondary); }
+.dash-risk-item strong { font-family: var(--font-mono); font-size: 14px; margin-left: auto; }
+
+.dash-strip {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-left: auto;
+}
+
+.strip-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 14px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    cursor: pointer;
+    min-width: 80px;
+}
+
+.strip-item:hover { border-color: var(--neon-cyan); }
+.strip-item span { font-size: 10px; color: var(--text-muted); }
+.strip-item strong { font-size: 13px; color: var(--text-primary); font-family: var(--font-mono); }

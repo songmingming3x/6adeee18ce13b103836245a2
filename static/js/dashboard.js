@@ -28,37 +28,119 @@ function renderGreeting() {
 }
 
 async function loadDashboard() {
+    let d;
     try {
-        _dashData = await api('/api/dashboard/summary');
+        d = await api('/api/dashboard/summary');
     } catch (e) {
         return;
     }
-    const d = _dashData;
-    const set = (id, text) => {
-        const el = document.getElementById(id);
-        if (el) el.textContent = text;
-    };
+    _dashData = d;
 
-    set('dash-revenue', `¥${fmtMoney(d.revenue.this_month)}`);
-    set('dash-revenue-total', `累计 ¥${fmtMoney(d.revenue.total)}`);
-    set('dash-customers', d.customers.total);
-    set('dash-customers-new', `本月新增 ${d.customers.new_this_month} · 活跃 ${d.customers.active}`);
-    set('dash-orders-pending', d.orders.pending);
-    set('dash-orders-today', `今日 ${d.orders.today} 单 · 本月 ${d.orders.this_month} 单`);
-    set('dash-contracts-expiring', d.contracts.expiring_count);
-    set('dash-contracts-total', `执行中 ${d.contracts.active} 份 · 共 ${d.contracts.total} 份`);
-    set('dash-shipments', d.shipments.in_transit);
-    set('dash-shipments-exception', `异常 ${d.shipments.exception} 单`);
-    set('dash-member-balance', `¥${fmtMoney(d.members.balance_total)}`);
-    set('dash-member-recharge', `本月充值 ¥${fmtMoney(d.members.month_recharge)} · ${d.members.total} 位会员`);
+    const [fin, trend] = await Promise.all([
+        api('/api/finance/overview').catch(() => null),
+        api('/api/finance/trend?months=6').catch(() => null),
+    ]);
+
+    renderKpis(d, fin);
+    renderStrip(d);
+    renderTrendV2(trend);
 
     loadFinance();
     loadTodos();
-    renderTrend(d.revenue.trend || []);
     renderStages(d.customers.by_stage || []);
     renderFollowups(d.followups || [], d.followup_total || 0);
     renderExpiring(d.contracts.expiring || []);
     renderActivity(d.activity || []);
+}
+
+// ---------- 经营核心 KPI ----------
+
+function renderKpis(d, fin) {
+    const set = (id, text) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = text;
+    };
+    if (fin) {
+        set('dash-revenue', `¥${compactMoney(fin.revenue)}`);
+        set('dash-revenue-total', `本年累计 ¥${compactMoney(fin.revenue_year)}${fin.refunds ? ` · 退款 ¥${compactMoney(fin.refunds)}` : ''}`);
+        set('dash-cost', `¥${compactMoney(fin.cost)}`);
+        set('dash-cost-sub', `工资 ¥${compactMoney(fin.payroll)} · 支出 ¥${compactMoney(fin.expense_total)}`);
+        set('dash-profit', `¥${compactMoney(fin.profit)}`);
+        set('dash-profit-sub', `利润率 ${fin.margin}% · 上月 ¥${compactMoney(fin.prev ? fin.prev.profit : 0)}`);
+        document.getElementById('dash-profit').style.color = fin.profit >= 0 ? 'var(--neon-cyan)' : 'var(--neon-pink)';
+        set('dash-cash', `¥${compactMoney(fin.cash_in)}`);
+        set('dash-cash-sub', `现金净额 ¥${compactMoney(fin.cash_net)}`);
+        set('dash-receivable', `¥${compactMoney(fin.receivable.total)}`);
+        set('dash-receivable-sub', `${fin.receivable.count} 单未收清`);
+        set('dash-payable', `¥${compactMoney(fin.payable.total)}`);
+        set('dash-payable-sub', `${fin.payable.count} 笔未付`);
+
+        document.getElementById('dash-overdue').textContent = `¥${compactMoney(fin.receivable.overdue || 0)}`;
+        document.getElementById('dash-overdue').style.color = (fin.receivable.overdue || 0) > 0 ? 'var(--neon-pink)' : 'var(--text-muted)';
+
+        const overCount = fin.budget ? fin.budget.over_count : 0;
+        document.getElementById('dash-budget-over').textContent = `${overCount} 项`;
+        document.getElementById('dash-budget-over').style.color = overCount > 0 ? 'var(--neon-orange)' : 'var(--text-muted)';
+
+        document.getElementById('dash-approvals').textContent = (fin.pending_approvals || 0);
+    }
+
+    // 今日待办数由 loadTodos 更新，这里先占位
+    const todoEl = document.getElementById('dash-todo-risk');
+    if (todoEl) todoEl.textContent = '0';
+}
+
+function renderStrip(d) {
+    const el = document.getElementById('dash-strip');
+    if (!el) return;
+    el.innerHTML = [
+        ['客户', d.customers.total, '/customers'],
+        ['待处理订单', d.orders.pending, '/orders'],
+        ['合同', d.contracts.total, '/contracts'],
+        ['在途运单', d.shipments.in_transit, '/shipments'],
+        ['会员', d.members.total, '/members'],
+        ['会员储值', `¥${compactMoney(d.members.balance_total)}`, '/members'],
+    ].map(([label, value, link]) => `
+        <div class="strip-item" onclick="spaNavigate('${link}')">
+            <span>${label}</span><strong>${value}</strong>
+        </div>
+    `).join('');
+}
+
+function renderTrendV2(trend) {
+    const box = document.getElementById('dash-trend');
+    if (!box) return;
+    const points = (trend && trend.points) || [];
+    const sumEl = document.getElementById('dash-trend-sum');
+    if (sumEl) {
+        const total = points.reduce((s, p) => s + p.revenue, 0);
+        sumEl.textContent = `合计营收 ¥${fmtMoney(total)}`;
+    }
+    if (!points.length) {
+        box.innerHTML = '<div class="dash-empty">暂无数据</div>';
+        return;
+    }
+    const max = Math.max(...points.map(p => Math.max(p.revenue, p.cost)), 1);
+    box.innerHTML = points.map(p => `
+        <div class="fin-trend-row">
+            <div class="fin-trend-month">${p.month.slice(5)} 月</div>
+            <div class="fin-trend-bars">
+                <div class="fin-bar income" style="width: ${Math.max(1, p.revenue / max * 100)}%;" title="营收 ¥${fmtMoney(p.revenue)}"></div>
+                <div class="fin-bar cost" style="width: ${Math.max(1, p.cost / max * 100)}%;" title="成本 ¥${fmtMoney(p.cost)}"></div>
+            </div>
+            <div class="fin-trend-nums">
+                <span style="color: var(--neon-green);">¥${compactMoney(p.revenue)}</span>
+                <span style="color: var(--neon-pink);">¥${compactMoney(p.cost)}</span>
+                <span style="color: ${p.profit >= 0 ? 'var(--neon-cyan)' : 'var(--neon-pink)'};">${p.profit >= 0 ? '+' : ''}${compactMoney(p.profit)}</span>
+            </div>
+        </div>
+    `).join('');
+}
+
+function compactMoney(n) {
+    const num = Number(n || 0);
+    if (Math.abs(num) >= 10000) return (num / 10000).toFixed(1) + ' 万';
+    return Number(num).toLocaleString('zh-CN', { maximumFractionDigits: 0 });
 }
 
 // ---------- 回款看板 ----------
@@ -127,6 +209,11 @@ async function loadTodos() {
             ? `${summary.pending} 待办 · ${summary.overdue} 逾期`
             : `${summary.pending} 待办`;
         countEl.style.color = summary.overdue > 0 ? 'var(--neon-pink)' : '';
+    }
+    const riskTodo = document.getElementById('dash-todo-risk');
+    if (riskTodo) {
+        riskTodo.textContent = summary.pending || 0;
+        riskTodo.style.color = (summary.overdue || 0) > 0 ? 'var(--neon-pink)' : '';
     }
     if (!list) return;
 
