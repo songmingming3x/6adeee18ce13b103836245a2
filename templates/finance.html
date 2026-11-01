@@ -101,8 +101,15 @@
     <!-- 预算 -->
     <div class="card data-card">
         <div class="card-header">
-            <span class="card-title">📊 月度预算 vs 实际</span>
-            <button class="btn btn-sm" onclick="saveBudgets()">保存预算</button>
+            <span class="card-title">📊 预算 vs 实际 <span class="card-sub" id="budget-period-label"></span></span>
+            <div class="flex gap-2" style="align-items: center;">
+                <select class="filter-select" id="budget-period" onchange="onBudgetPeriodChange()" style="padding: 4px 8px; font-size: 12px;">
+                    <option value="month">按月</option>
+                    <option value="quarter">按季</option>
+                    <option value="year">按年</option>
+                </select>
+                <button class="btn btn-sm" onclick="saveBudgets()">保存预算</button>
+            </div>
         </div>
         <div class="budget-list" id="budget-list"></div>
     </div>

@@ -7,7 +7,7 @@ from models import db, Customer, Relationship, Tag, Interaction, RELATIONSHIP_TY
 from models import (now_cn, from_timestamp_cn, Member, MemberTransaction, MEMBER_LEVELS, MEMBER_STATUS,
                     Payment, FollowUp, ContractAttachment, PAYMENT_STATUS, PAYMENT_METHODS, FOLLOWUP_STATUS,
                     Employee, Approval, EMPLOYEE_POSITIONS, EMPLOYEE_STATUS, APPROVAL_STATUS,
-                    Expense, MonthlyPlan, Budget, EXPENSE_CATEGORIES,
+                    Expense, MonthlyPlan, Budget, ReturnItem, EXPENSE_CATEGORIES,
                     MEMBER_TRANSACTION_TYPES, RECHARGE_BONUS_TIERS, MEMBER_POINTS_PER_YUAN,
                     MEMBER_POINTS_TO_CASH, MEMBER_MAX_POINTS_RATIO, MEMBER_GROWTH_WINDOW_DAYS,
                     MEMBER_SEGMENTS, get_member_segment, get_member_level_by_amount,
@@ -141,6 +141,12 @@ def create_app():
             db.session.execute(db.text("ALTER TABLE expense ADD COLUMN paid BOOLEAN DEFAULT 1"))
         if 'paid_at' not in expense_columns:
             db.session.execute(db.text("ALTER TABLE expense ADD COLUMN paid_at DATETIME"))
+        db.session.commit()
+
+        # 预算支持 月/季/年
+        budget_columns = [c['name'] for c in inspector.get_columns('budget')]
+        if 'period_type' not in budget_columns:
+            db.session.execute(db.text("ALTER TABLE budget ADD COLUMN period_type VARCHAR(10) DEFAULT 'month'"))
         db.session.commit()
 
         # customer / contract 增加负责人
@@ -5166,8 +5172,10 @@ def create_app():
     def list_order_payments(order_id):
         order = Order.query.get_or_404(order_id)
         payments = Payment.query.filter_by(order_id=order.id).order_by(Payment.paid_at.asc(), Payment.id.asc()).all()
+        returns = ReturnItem.query.filter_by(order_id=order.id).order_by(ReturnItem.id.asc()).all()
         return jsonify({
             'payments': [p.to_dict() for p in payments],
+            'returns': [r.to_dict() for r in returns],
             'order': {
                 'id': order.id,
                 'order_no': order.order_no,
@@ -5281,6 +5289,24 @@ def create_app():
         if method not in [m['key'] for m in PAYMENT_METHODS]:
             method = 'transfer'
 
+        # 退货明细（可选）：客户把货退回来，库存要加回去
+        return_lines = []
+        for item in (data.get('items') or []):
+            product_id = item.get('product_id')
+            qty = int(item.get('quantity') or 0)
+            if not product_id or qty <= 0:
+                continue
+            order_item = next((oi for oi in order.items if oi.product_id == product_id), None)
+            if not order_item:
+                return jsonify({'error': '退款商品不在该订单里'}), 400
+            returned = sum(r.quantity or 0 for r in
+                           ReturnItem.query.filter_by(order_id=order.id, product_id=product_id).all())
+            if returned + qty > order_item.quantity:
+                return jsonify({
+                    'error': f'{order_item.product_name} 最多只能退 {order_item.quantity - returned} 件'
+                }), 400
+            return_lines.append((order_item, qty))
+
         payment = Payment(
             customer_id=order.customer_id,
             order_id=order.id,
@@ -5294,6 +5320,33 @@ def create_app():
         )
         db.session.add(payment)
         db.session.flush()
+
+        for order_item, qty in return_lines:
+            product = Product.query.get(order_item.product_id)
+            if product:
+                before = product.stock or 0
+                product.stock = before + qty
+                db.session.add(StockMovement(
+                    product_id=product.id,
+                    movement_type='in',
+                    quantity=qty,
+                    before_stock=before,
+                    after_stock=product.stock,
+                    unit_price=order_item.unit_price or 0,
+                    total_amount=round((order_item.unit_price or 0) * qty, 2),
+                    reason=f'销售退货入库 - {order.order_no}',
+                    reference_no=order.order_no,
+                    operator='财务',
+                ))
+            db.session.add(ReturnItem(
+                order_id=order.id,
+                payment_id=payment.id,
+                product_id=order_item.product_id,
+                product_name=order_item.product_name,
+                quantity=qty,
+                unit_price=order_item.unit_price or 0,
+            ))
+
         _recalc_order_received(order)
         db.session.commit()
 
@@ -5301,6 +5354,8 @@ def create_app():
             'success': True,
             'message': f'已登记退款 ¥{amount:.2f}，订单已收金额更新为 ¥{order.received_amount:.2f}',
             'payment': payment.to_dict(),
+            'returns': [r.to_dict() for r in
+                        ReturnItem.query.filter_by(payment_id=payment.id).all()],
             'order': {
                 'total_amount': round(order.total_amount or 0, 2),
                 'received_amount': round(order.received_amount or 0, 2),
@@ -6089,6 +6144,31 @@ def create_app():
         ).filter(Payment.paid_at >= start, Payment.paid_at < end).scalar() or 0.0
         return round(float(value), 2)
 
+    def _period_bounds(period, key):
+        """月 / 季 / 年 的起止时间与标准 key"""
+        period = (period or 'month').lower()
+        now = now_cn()
+
+        if period == 'year':
+            year = int(key) if (key and str(key).isdigit()) else now.year
+            return datetime(year, 1, 1), datetime(year + 1, 1, 1), str(year)
+
+        if period == 'quarter':
+            text = (key or '').upper()
+            if '-Q' in text:
+                y_str, q_str = text.split('-Q')[:2]
+                year, q = int(y_str), int(q_str)
+            else:
+                year, q = now.year, (now.month - 1) // 3 + 1
+            q = min(4, max(1, q))
+            start_month = (q - 1) * 3 + 1
+            start = datetime(year, start_month, 1)
+            end = datetime(year + 1, 1, 1) if start_month + 3 > 12 else datetime(year, start_month + 3, 1)
+            return start, end, f'{year}-Q{q}'
+
+        start, end, mkey = _month_bounds(key)
+        return start, end, mkey
+
     def _refunds_between(start, end):
         value = db.session.query(
             db.func.coalesce(db.func.sum(Payment.amount), 0.0)
@@ -6161,6 +6241,48 @@ def create_app():
                 budget.amount = amount
         db.session.commit()
         return jsonify({'success': True, 'message': '预算已保存'})
+
+    @app.route('/api/budgets', methods=['GET'])
+    def get_budgets_by_period():
+        period = request.args.get('period', 'month')
+        key = request.args.get('key', '')
+        start, end, period_key = _period_bounds(period, key)
+        items = _budget_rows(period_key, start, end)
+        return jsonify({
+            'period_type': (period or 'month').lower(),
+            'period_key': period_key,
+            'start': start.isoformat(),
+            'end': end.isoformat(),
+            'items': items,
+            'total_budget': round(sum(i['budget'] for i in items), 2),
+            'total_actual': round(sum(i['actual'] for i in items), 2),
+            'over_count': len([i for i in items if i['over']]),
+        })
+
+    @app.route('/api/budgets', methods=['PUT'])
+    def save_budgets_by_period():
+        data = request.get_json(silent=True) or {}
+        period = (data.get('period') or 'month').lower()
+        if period not in ('month', 'quarter', 'year'):
+            return jsonify({'error': '周期只能是 month / quarter / year'}), 400
+        start, end, period_key = _period_bounds(period, data.get('key'))
+
+        for item in (data.get('items') or []):
+            category = (item.get('category') or '').strip()
+            if not category:
+                continue
+            amount = _parse_amount(item.get('amount'))
+            if amount is None or amount < 0:
+                return jsonify({'error': '预算金额不能为负'}), 400
+            budget = Budget.query.filter_by(month=period_key, category=category).first()
+            if not budget:
+                budget = Budget(month=period_key, category=category, amount=amount, period_type=period)
+                db.session.add(budget)
+            else:
+                budget.amount = amount
+                budget.period_type = period
+        db.session.commit()
+        return jsonify({'success': True, 'message': '预算已保存', 'period_key': period_key})
 
     @app.route('/api/expenses', methods=['GET'])
     def list_expenses():

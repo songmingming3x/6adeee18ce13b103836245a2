@@ -1816,12 +1816,13 @@ class MonthlyPlan(db.Model):
 
 
 class Budget(db.Model):
-    """月度预算：按支出类别设上限"""
+    """预算：按支出类别设上限，支持 月 / 季 / 年"""
     __tablename__ = 'budget'
     __table_args__ = (db.UniqueConstraint('month', 'category', name='uq_budget_month_category'),)
 
     id = db.Column(db.Integer, primary_key=True)
-    month = db.Column(db.String(7), nullable=False, index=True)
+    period_type = db.Column(db.String(10), default='month', index=True)  # month/quarter/year
+    month = db.Column(db.String(7), nullable=False, index=True)          # 周期 key：2026-11 / 2026-Q4 / 2026
     category = db.Column(db.String(20), nullable=False)
     amount = db.Column(db.Float, default=0)
     created_at = db.Column(db.DateTime, default=now_cn)
@@ -1829,7 +1830,38 @@ class Budget(db.Model):
 
     def to_dict(self):
         return {
-            'month': self.month,
+            'period_type': self.period_type or 'month',
+            'period_key': self.month,
             'category': self.category,
             'amount': round(self.amount or 0, 2),
+        }
+
+
+class ReturnItem(db.Model):
+    """销售退货明细：客户退回来的货，库存加回"""
+    __tablename__ = 'return_item'
+
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey('orders.id'), nullable=False, index=True)
+    payment_id = db.Column(db.Integer, db.ForeignKey('payment.id'), nullable=True, index=True)
+    product_id = db.Column(db.Integer, db.ForeignKey('product.id'), nullable=False, index=True)
+    product_name = db.Column(db.String(200))
+    quantity = db.Column(db.Integer, default=0)
+    unit_price = db.Column(db.Float, default=0)
+    created_at = db.Column(db.DateTime, default=now_cn)
+
+    order = db.relationship('Order', backref=db.backref('return_items', lazy='dynamic'))
+    product = db.relationship('Product')
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'order_id': self.order_id,
+            'payment_id': self.payment_id,
+            'product_id': self.product_id,
+            'product_name': self.product_name,
+            'quantity': self.quantity or 0,
+            'unit_price': round(self.unit_price or 0, 2),
+            'amount': round((self.quantity or 0) * (self.unit_price or 0), 2),
+            'created_at': self.created_at.isoformat() if self.created_at else None,
         }

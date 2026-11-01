@@ -1426,8 +1426,49 @@ function openRefundModal() {
     sel.innerHTML = allPaymentMethods
         .filter(m => m.key !== 'prepaid')
         .map(m => `<option value="${m.key}">${m.icon} ${m.label}</option>`).join('');
+    renderRefundItems();
     document.getElementById('refund-modal').classList.remove('hidden');
     setTimeout(() => document.getElementById('refund-amount').focus(), 50);
+}
+
+function renderRefundItems() {
+    const box = document.getElementById('refund-items-list');
+    if (!box) return;
+    const items = (orderData && orderData.items) || [];
+    const returns = (paymentData && paymentData.returns) || [];
+
+    if (!items.length) {
+        box.innerHTML = '<div style="color: var(--text-muted); font-size: 12px;">该订单没有商品明细</div>';
+        return;
+    }
+
+    box.onchange = (e) => {
+        if (e.target.classList.contains('refund-item-check')) {
+            const pid = e.target.dataset.pid;
+            const input = box.querySelector(`.refund-item-qty[data-pid="${pid}"]`);
+            if (input && e.target.checked && parseInt(input.value || 0) === 0) {
+                input.value = 1;
+            }
+        }
+    };
+
+    box.innerHTML = items.map(it => {
+        const returned = returns
+            .filter(r => r.product_id === it.product_id)
+            .reduce((sum, r) => sum + (r.quantity || 0), 0);
+        const remain = (it.quantity || 0) - returned;
+        return `
+            <div class="refund-item-row">
+                <label style="display: flex; align-items: center; gap: 8px; flex: 1; cursor: ${remain > 0 ? 'pointer' : 'not-allowed'};">
+                    <input type="checkbox" class="refund-item-check" data-pid="${it.product_id}" ${remain > 0 ? '' : 'disabled'}>
+                    <span>${escapeHtml(it.product_name)}</span>
+                </label>
+                <span class="refund-item-meta">已购 ${it.quantity}${returned ? ` · 已退 ${returned}` : ''} · 可退 ${remain}</span>
+                <input type="number" class="form-input refund-item-qty" data-pid="${it.product_id}"
+                       min="0" max="${remain}" value="0" style="width: 70px;" ${remain > 0 ? '' : 'disabled'}>
+            </div>
+        `;
+    }).join('');
 }
 
 function closeRefundModal() {
@@ -1437,6 +1478,14 @@ function closeRefundModal() {
 async function submitRefund() {
     const amount = parseFloat(document.getElementById('refund-amount').value || 0) || 0;
     if (amount <= 0) { showToast('请输入退款金额', 'error'); return; }
+
+    const items = [];
+    document.querySelectorAll('.refund-item-check:checked').forEach(cb => {
+        const pid = parseInt(cb.dataset.pid);
+        const qtyInput = document.querySelector(`.refund-item-qty[data-pid="${pid}"]`);
+        const qty = parseInt(qtyInput?.value || 0);
+        if (qty > 0) items.push({ product_id: pid, quantity: qty });
+    });
 
     const btn = document.getElementById('refund-submit-btn');
     btn.disabled = true;
@@ -1448,6 +1497,7 @@ async function submitRefund() {
                 amount,
                 method: document.getElementById('refund-method').value,
                 note: document.getElementById('refund-note').value.trim(),
+                items,
             },
         });
         showToast(res.message || '退款已登记', 'success');

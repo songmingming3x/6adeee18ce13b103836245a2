@@ -150,12 +150,29 @@ async function payExpense(id) {
 // ---------- 预算 ----------
 
 let _budgetData = null;
+let _budgetPeriod = 'month';
+
+function budgetKey() {
+    const month = currentMonth();
+    const [y, m] = month.split('-').map(Number);
+    if (_budgetPeriod === 'quarter') return `${y}-Q${Math.floor((m - 1) / 3) + 1}`;
+    if (_budgetPeriod === 'year') return `${y}`;
+    return month;
+}
+
+function onBudgetPeriodChange() {
+    _budgetPeriod = document.getElementById('budget-period').value;
+    loadBudgets();
+}
 
 async function loadBudgets() {
     const box = document.getElementById('budget-list');
     if (!box) return;
+    const key = budgetKey();
+    const label = document.getElementById('budget-period-label');
+    if (label) label.textContent = `（${key}）`;
     try {
-        _budgetData = await api(`/api/budgets/${currentMonth()}`);
+        _budgetData = await api(`/api/budgets?period=${_budgetPeriod}&key=${key}`);
     } catch (e) {
         return;
     }
@@ -181,9 +198,12 @@ async function saveBudgets() {
         amount: parseFloat(el.value || 0) || 0,
     }));
     try {
-        await api(`/api/budgets/${currentMonth()}`, { method: 'PUT', body: { items } });
-        showToast('预算已保存', 'success');
-        loadFinance();
+        await api('/api/budgets', {
+            method: 'PUT',
+            body: { period: _budgetPeriod, key: budgetKey(), items },
+        });
+        showToast(`预算已保存（${budgetKey()}）`, 'success');
+        loadBudgets();
     } catch (e) {}
 }
 
@@ -347,6 +367,7 @@ function exportExpenses() {
 
 window.initFinancePage = initFinancePage;
 window.payExpense = payExpense;
+window.onBudgetPeriodChange = onBudgetPeriodChange;
 window.saveBudgets = saveBudgets;
 window.loadFinance = loadFinance;
 window.openExpenseModal = openExpenseModal;
