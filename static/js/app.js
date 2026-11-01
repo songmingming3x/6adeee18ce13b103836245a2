@@ -125,12 +125,8 @@ function getInitials(name) {
 // 格式化日期
 function formatDate(dateStr) {
     if (!dateStr) return '-';
-    // 如果时间字符串没有时区标记，补上 Z 按 UTC 解析（后端用 datetime.utcnow() 存储）
-    let str = dateStr;
-    if (!/Z|[+-]\d{2}:?\d{2}$/.test(str)) {
-        str += 'Z';
-    }
-    const d = new Date(str);
+    // 后端统一存北京时间（naive），前端按本地时间直接解析即可
+    const d = new Date(dateStr);
     const now = new Date();
     const diff = now - d;
 

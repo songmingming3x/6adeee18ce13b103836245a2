@@ -1129,7 +1129,8 @@ function saveInteraction() {
             type,
             title,
             content,
-            interaction_date: date ? new Date(date).toISOString() : null,
+            // 直接传 input 里的本地时间字符串（后端按北京时间存），不要再转 UTC
+            interaction_date: date || null,
         }
     }).then(() => {
         showToast('记录添加成功', 'success');

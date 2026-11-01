@@ -188,12 +188,12 @@ function openContractModal() {
     document.getElementById('contract-party-b-address').value = '';
     document.getElementById('contract-notes').value = '';
 
-    // 默认日期：今天开始，一年后结束
-    const today = new Date().toISOString().split('T')[0];
+    // 默认日期：今天开始，一年后结束（用本地日期，避免 UTC 导致凌晨差一天）
+    const today = localDateStr(new Date());
     const nextYear = new Date();
     nextYear.setFullYear(nextYear.getFullYear() + 1);
     document.getElementById('contract-start-date').value = today;
-    document.getElementById('contract-end-date').value = nextYear.toISOString().split('T')[0];
+    document.getElementById('contract-end-date').value = localDateStr(nextYear);
     document.getElementById('contract-signed-date').value = today;
 
     renderContractItems();
@@ -227,6 +227,11 @@ async function editContract(id) {
     } catch(e) {
         console.error('加载合同详情失败', e);
     }
+}
+
+function localDateStr(d) {
+    const pad = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 function closeContractModal() {
