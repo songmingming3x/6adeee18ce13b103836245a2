@@ -15,6 +15,9 @@
                     <span class="logo-icon">👥</span>
                     <span class="logo-text">CRM 关系管理</span>
                 </div>
+                <button class="reminder-bell" id="reminder-bell" title="提醒中心" onclick="openReminderPanel()">
+                    🔔<span class="reminder-badge hidden" id="reminder-badge">0</span>
+                </button>
             </div>
             <nav class="sidebar-nav">
                 <a href="/dashboard" data-spa-link class="nav-item {% if active_page == 'dashboard' %}active{% endif %}">
@@ -137,10 +140,28 @@
         </div>
     </div>
 
+    <!-- 提醒中心 -->
+    <div id="reminder-panel" class="modal-overlay hidden" onclick="if(event.target===this) closeReminderPanel()">
+        <div class="modal" style="max-width: 560px; max-height: 82vh; display: flex; flex-direction: column;">
+            <div class="modal-header">
+                <h3>🔔 提醒中心</h3>
+                <button class="btn-close" onclick="closeReminderPanel()">×</button>
+            </div>
+            <div class="modal-body" id="reminder-body" style="overflow-y: auto; flex: 1;">
+                <div style="padding: 30px; text-align: center; color: var(--text-muted);">加载中...</div>
+            </div>
+            <div class="modal-footer">
+                <span style="font-size: 11px; color: var(--text-muted); margin-right: auto;" id="reminder-time"></span>
+                <button class="btn" onclick="refreshReminders()">刷新</button>
+                <button class="btn btn-primary" onclick="closeReminderPanel()">知道了</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Toast 提示 -->
     <div id="toast-container" class="toast-container"></div>
 
-    <script src="/static/js/app.js?v=finalfix81"></script>
+    <script src="/static/js/app.js?v=remind1"></script>
     <script src="/static/js/spa-router.js?v=finalfix81"></script>
     {% block scripts %}{% endblock %}
 </body>

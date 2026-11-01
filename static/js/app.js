@@ -212,3 +212,135 @@ async function confirmReset() {
         btn.textContent = '🔄 确认重置';
     }
 }
+
+
+// ========== 提醒中心 ==========
+
+let _reminderData = null;
+
+function reminderSeenKey() {
+    const d = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    return `crm:reminderSeen:${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function loadReminders(silent) {
+    return fetch('/api/reminders')
+        .then(res => res.json())
+        .then(data => {
+            _reminderData = data;
+            updateReminderBadge(data);
+            if (!silent) renderReminderPanel(data);
+            return data;
+        })
+        .catch(() => null);
+}
+
+function updateReminderBadge(data) {
+    const badge = document.getElementById('reminder-badge');
+    const bell = document.getElementById('reminder-bell');
+    if (!badge || !bell) return;
+    const total = (data && data.total) || 0;
+    if (total > 0) {
+        badge.textContent = total > 99 ? '99+' : total;
+        badge.classList.remove('hidden');
+        bell.classList.add('has-reminder');
+    } else {
+        badge.classList.add('hidden');
+        bell.classList.remove('has-reminder');
+    }
+}
+
+function renderReminderPanel(data) {
+    const body = document.getElementById('reminder-body');
+    const totalEl = document.getElementById('reminder-total');
+    const timeEl = document.getElementById('reminder-time');
+    if (!body) return;
+
+    const groups = ((data && data.groups) || []).filter(g => g.count > 0);
+    const total = (data && data.total) || 0;
+    if (timeEl) timeEl.textContent = data ? '数据更新于 ' + new Date().toLocaleTimeString('zh-CN') : '';
+
+    if (!groups.length) {
+        body.innerHTML = `
+            <div style="padding: 40px 20px; text-align: center;">
+                <div style="font-size: 40px; margin-bottom: 10px;">🎉</div>
+                <div style="color: var(--text-secondary); font-size: 14px;">今天没有需要处理的提醒</div>
+                <div style="color: var(--text-muted); font-size: 12px; margin-top: 6px;">逾期应收、今日待办、合同到期都会出现在这里</div>
+            </div>
+        `;
+        return;
+    }
+
+    body.innerHTML = `
+        <div class="reminder-summary">共 ${total} 项待处理 · 逾期应收 ${(groups.find(g => g.key === 'overdue_payment') || {}).count || 0} 项</div>
+    ` + groups.map(g => `
+        <div class="reminder-group">
+            <div class="reminder-group-head" style="color: ${g.color};">
+                <span>${g.icon} ${g.label}</span>
+                <span class="reminder-group-count">${g.count} 项</span>
+            </div>
+            ${g.items.map(item => `
+                <div class="reminder-item" onclick="goReminder('${item.link}')">
+                    <div class="reminder-item-main">
+                        <div class="reminder-item-title">${escapeHtml(item.title)}</div>
+                        <div class="reminder-item-sub">${escapeHtml(item.sub)}</div>
+                    </div>
+                    <span class="reminder-item-arrow">›</span>
+                </div>
+            `).join('')}
+            ${g.count > g.items.length ? `<div class="reminder-more">还有 ${g.count - g.items.length} 项，去列表查看</div>` : ''}
+        </div>
+    `).join('');
+}
+
+function openReminderPanel(auto) {
+    document.getElementById('reminder-panel').classList.remove('hidden');
+    if (_reminderData) {
+        renderReminderPanel(_reminderData);
+    } else {
+        loadReminders(false);
+    }
+    try {
+        localStorage.setItem(reminderSeenKey(), '1');
+    } catch (e) {}
+}
+
+function closeReminderPanel() {
+    document.getElementById('reminder-panel').classList.add('hidden');
+}
+
+function refreshReminders() {
+    loadReminders(false);
+}
+
+function goReminder(link) {
+    closeReminderPanel();
+    if (typeof spaNavigate === 'function') {
+        spaNavigate(link);
+    } else {
+        window.location.href = link;
+    }
+}
+
+// 每天第一次进系统自动弹一次（有内容才弹）
+function maybeAutoOpenReminders() {
+    loadReminders(true).then(data => {
+        if (!data || !data.total) return;
+        let seen = null;
+        try {
+            seen = localStorage.getItem(reminderSeenKey());
+        } catch (e) {}
+        if (seen) return;
+        setTimeout(() => {
+            openReminderPanel(true);
+        }, 900);
+    });
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    loadReminders(true);
+    maybeAutoOpenReminders();
+    // 每分钟刷新角标
+    setInterval(() => loadReminders(true), 60000);
+});

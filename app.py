@@ -5426,6 +5426,90 @@ def create_app():
         return jsonify({'message': '已删除'})
 
     # ==========================================================
+    # ========== 提醒中心 ======================================
+    # ==========================================================
+
+    @app.route('/api/reminders', methods=['GET'])
+    def get_reminders():
+        """聚合提醒：逾期应收 / 今日待办 / 合同到期"""
+        now = now_cn()
+        today = now.date()
+        today_end = datetime(now.year, now.month, now.day, 23, 59, 59)
+        groups = []
+
+        # 1) 逾期应收
+        overdue_orders = Order.query.filter(
+            Order.status != 'cancelled',
+            Order.due_date.isnot(None),
+            Order.due_date < now,
+            Order.total_amount - db.func.coalesce(Order.received_amount, 0) > 0.01,
+        ).order_by(Order.due_date.asc()).all()
+        groups.append({
+            'key': 'overdue_payment',
+            'label': '逾期应收',
+            'icon': '💰',
+            'color': '#ff2a6d',
+            'count': len(overdue_orders),
+            'items': [{
+                'id': o.id,
+                'title': f"{(o.customer.name if o.customer else '未知')} · {o.order_no}",
+                'sub': f"逾期 {o.overdue_days} 天 · 未收 ¥{(o.total_amount or 0) - (o.received_amount or 0):,.2f}",
+                'link': f'/orders/{o.id}',
+            } for o in overdue_orders[:6]],
+        })
+
+        # 2) 今日待办（含已逾期）
+        followups = FollowUp.query.filter(
+            FollowUp.status == 'pending',
+            FollowUp.due_at.isnot(None),
+            FollowUp.due_at <= today_end,
+        ).order_by(FollowUp.due_at.asc()).all()
+        groups.append({
+            'key': 'followup',
+            'label': '今日待办',
+            'icon': '⏰',
+            'color': '#f59e0b',
+            'count': len(followups),
+            'items': [{
+                'id': f.id,
+                'title': f.title,
+                'sub': f"{(f.customer.name if f.customer else '')} · "
+                       f"{'已逾期' if (f.due_at and f.due_at < now) else '今天'}"
+                       f" · {f.due_at.strftime('%m-%d %H:%M')}",
+                'link': f"/customers/{f.customer_id}",
+            } for f in followups[:6]],
+        })
+
+        # 3) 合同到期（30 天内 + 已过期）
+        deadline = today + timedelta(days=30)
+        contracts = Contract.query.filter(
+            Contract.status.in_(['signed', 'executing']),
+            Contract.end_date.isnot(None),
+            Contract.end_date <= deadline,
+        ).order_by(Contract.end_date.asc()).all()
+        groups.append({
+            'key': 'contract_expiring',
+            'label': '合同到期',
+            'icon': '📄',
+            'color': '#b967ff',
+            'count': len(contracts),
+            'items': [{
+                'id': c.id,
+                'title': f"{c.contract_no} · {c.title}",
+                'sub': ('已过期 ' + str((today - c.end_date).days) + ' 天') if c.end_date < today
+                       else f"还有 {(c.end_date - today).days} 天 · {c.end_date}",
+                'link': f'/contracts/{c.id}',
+            } for c in contracts[:6]],
+        })
+
+        total = sum(g['count'] for g in groups)
+        return jsonify({
+            'total': total,
+            'groups': groups,
+            'generated_at': now.isoformat(),
+        })
+
+    # ==========================================================
     # ========== 合同附件 ======================================
     # ==========================================================
 
