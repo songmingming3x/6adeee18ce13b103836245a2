@@ -1390,7 +1390,9 @@ function renderPayment() {
         </div>
         <div class="payment-bar"><div style="width: ${pct}%; background: ${rest > 0 ? 'var(--neon-yellow)' : 'var(--neon-green)'};"></div></div>
         <div class="payment-meta">
-            <span>${dueText}</span>
+            <span>${dueText}
+                <button class="btn btn-xs" style="margin-left: 8px;" onclick="openDueDateModal()">改账期</button>
+            </span>
             ${overdue > 0 ? `<span style="color: var(--neon-pink);">⚠️ 已逾期 ${overdue} 天</span>` : ''}
         </div>
         ${canPay ? '' : '<div class="payment-meta" style="color: var(--neon-green);">✅ 已收清，无需再收款</div>'}
@@ -1399,6 +1401,30 @@ function renderPayment() {
 
     const btn = document.getElementById('add-payment-btn');
     if (btn) btn.disabled = !canPay;
+}
+
+function openDueDateModal() {
+    const o = (paymentData && paymentData.order) || {};
+    const input = document.getElementById('due-date-input');
+    input.value = o.due_date ? String(o.due_date).substring(0, 10) : '';
+    document.getElementById('due-date-modal').classList.remove('hidden');
+}
+
+function closeDueDateModal() {
+    document.getElementById('due-date-modal').classList.add('hidden');
+}
+
+async function saveDueDate() {
+    const value = document.getElementById('due-date-input').value;
+    try {
+        const res = await api(`/api/orders/${currentOrderId}/due-date`, {
+            method: 'PUT',
+            body: { due_date: value || null },
+        });
+        showToast(res.message || '已更新', 'success');
+        closeDueDateModal();
+        await refreshPayments();
+    } catch (e) {}
 }
 
 function openPaymentModal() {
@@ -1507,4 +1533,7 @@ window.openPaymentModal = openPaymentModal;
 window.closePaymentModal = closePaymentModal;
 window.submitPayment = submitPayment;
 window.deletePayment = deletePayment;
+window.openDueDateModal = openDueDateModal;
+window.closeDueDateModal = closeDueDateModal;
+window.saveDueDate = saveDueDate;
 })();

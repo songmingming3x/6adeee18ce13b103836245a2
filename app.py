@@ -5160,6 +5160,27 @@ def create_app():
             },
         }), 201
 
+    @app.route('/api/orders/<int:order_id>/due-date', methods=['PUT'])
+    def update_order_due_date(order_id):
+        """手动设置订单的账期到期日（B2B 合同约定的付款期限）"""
+        order = Order.query.get_or_404(order_id)
+        data = request.get_json(silent=True) or {}
+        raw = data.get('due_date')
+        if raw:
+            parsed = _parse_dt(raw)
+            if not parsed:
+                return jsonify({'error': '到期日格式不正确'}), 400
+            order.due_date = parsed
+        else:
+            order.due_date = None
+        db.session.commit()
+        return jsonify({
+            'success': True,
+            'due_date': order.due_date.isoformat() if order.due_date else None,
+            'overdue_days': order.overdue_days,
+            'message': '账期已更新' if order.due_date else '已清除账期',
+        })
+
     @app.route('/api/payments/<int:payment_id>', methods=['DELETE'])
     def delete_payment(payment_id):
         payment = Payment.query.get_or_404(payment_id)
@@ -5294,46 +5315,6 @@ def create_app():
                 'receivable': round((o.total_amount or 0) - (o.received_amount or 0), 2),
                 'overdue_days': o.overdue_days,
             } for o in sorted(overdue_orders, key=lambda x: x.overdue_days, reverse=True)[:6]],
-        })
-
-    @app.route('/api/finance/backfill-completed', methods=['POST'])
-    def backfill_completed_payments():
-        """迁移工具：把历史「已完成」订单补记为一笔已收款（只补差额）"""
-        data = request.get_json(silent=True) or {}
-        if not data.get('confirm'):
-            return jsonify({'error': '需要确认后执行'}), 400
-
-        orders = Order.query.filter(
-            Order.status == 'completed',
-            Order.received_amount < Order.total_amount,
-        ).all()
-
-        count = 0
-        amount_total = 0.0
-        for order in orders:
-            rest = round((order.total_amount or 0) - (order.received_amount or 0), 2)
-            if rest <= 0.01:
-                continue
-            db.session.add(Payment(
-                customer_id=order.customer_id,
-                order_id=order.id,
-                contract_id=order.contract_id,
-                amount=rest,
-                method='transfer',
-                paid_at=order.completed_at or order.order_date or now_cn(),
-                note='历史订单补记收款（迁移）',
-                operator='系统',
-            ))
-            order.received_amount = round((order.received_amount or 0) + rest, 2)
-            count += 1
-            amount_total += rest
-
-        db.session.commit()
-        return jsonify({
-            'success': True,
-            'message': f'已补记 {count} 笔收款，合计 ¥{amount_total:,.2f}',
-            'count': count,
-            'amount': round(amount_total, 2),
         })
 
     # ==========================================================
