@@ -200,10 +200,6 @@ def create_app():
     def customer_detail_page(customer_id):
         return render_template('customer_detail.html', active_page='customers', customer_id=customer_id)
 
-    @app.route('/graph')
-    def graph_page():
-        return render_template('graph.html', active_page='graph')
-
     @app.route('/tags')
     def tags_page():
         return render_template('tags.html', active_page='tags')
@@ -2815,39 +2811,6 @@ def create_app():
             'total_tags': total_tags,
             'status_counts': {s: c for s, c in status_counts},
         })
-
-    # ========== API: 关系图谱数据 ==========
-
-    @app.route('/api/graph-data', methods=['GET'])
-    def get_graph_data():
-        """获取关系图谱的节点和边数据"""
-        customers = Customer.query.all()
-        relationships = Relationship.query.all()
-
-        nodes = []
-        for c in customers:
-            nodes.append({
-                'id': c.id,
-                'name': c.name,
-                'company': c.company or '',
-                'title': c.title or '',
-                'priority': c.priority,
-                'status': c.status,
-                'tag_colors': [t.color for t in c.tags[:3]],
-            })
-
-        edges = []
-        for r in relationships:
-            edges.append({
-                'id': r.id,
-                'source': r.from_customer_id,
-                'target': r.to_customer_id,
-                'type': r.rel_type,
-                'direction': r.direction,
-                'strength': r.strength,
-            })
-
-        return jsonify({'nodes': nodes, 'edges': edges})
 
     # ========== 系统重置 ==========
     @app.route('/api/system/reset', methods=['POST'])

@@ -14,7 +14,6 @@ const SpaRouter = (() => {
         '/customers': 'initCustomersPage',
         '/members': 'initMembersPage',
         '/funnel': 'initFunnelPage',
-        '/graph': 'initGraphPage',
         '/shipments': 'initShipmentsPage',
         '/products': 'initProductsPage',
         '/tags': 'initTagsPage',
@@ -24,9 +23,7 @@ const SpaRouter = (() => {
     };
 
     // 页面销毁函数映射（离开页面时调用）
-    const pageDestroyMap = {
-        '/graph': 'destroyGraphPage',
-    };
+    const pageDestroyMap = {};
 
     function init() {
         // 拦截所有侧边栏导航点击
