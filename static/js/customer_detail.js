@@ -147,21 +147,25 @@ function renderMemberCard() {
                 <span style="font-size: 11px; color: var(--text-muted); font-family: var(--font-mono);">${escapeHtml(m.member_no)}</span>
             </div>
             <div style="display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px;">
-                <span style="font-family: var(--font-display); font-size: 24px; font-weight: 700; color: ${lv.color};">¥${cdMoney(m.balance)}</span>
-                <span style="font-size: 11px; color: var(--text-muted);">余额</span>
+                <span style="font-family: var(--font-display); font-size: 24px; font-weight: 700; color: ${lv.color};">¥${cdMoney((m.growth || {}).amount)}</span>
+                <span style="font-size: 11px; color: var(--text-muted);">近 12 月采购</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; font-size: 11px; color: var(--text-secondary); font-family: var(--font-mono); margin-bottom: 6px;">
+                <span>近 12 月采购</span>
+                <span style="color: ${lv.color};">¥${cdMoney((m.growth || {}).amount)} / ${(m.growth || {}).orders || 0} 单</span>
             </div>
             <div style="display: flex; justify-content: space-between; font-size: 11px; color: var(--text-secondary); font-family: var(--font-mono); margin-bottom: 10px;">
-                <span>✨ ${m.points || 0} 积分</span>
-                <span>累计充值 ¥${cdMoney(m.total_recharge)}</span>
+                <span>✨ ${m.points || 0} 积分 · 抵 ¥${cdMoney(m.points_value)}</span>
+                <span>${(m.segment || {}).icon || ''} ${(m.segment || {}).label || ''}</span>
             </div>
             <div class="member-progress">
                 <div class="member-progress-bar" style="width: ${progress.percent || 0}%; background: ${lv.color};"></div>
             </div>
             <div class="member-progress-text">
-                ${progress.next_level ? `再充 ¥${cdMoney(progress.need)} 升至 ${progress.next_level.name}` : '已是最高等级 👑'}
+                ${progress.next_level ? `再采购 ¥${cdMoney(progress.need)} 升至 ${progress.next_level.name}` : '已是最高等级 👑'}
             </div>
             <div class="member-actions">
-                <button class="member-action-btn primary" onclick="openCustomerRecharge()">💰 充值</button>
+                <button class="member-action-btn primary" onclick="openCustomerRecharge()">💰 预付款充值</button>
                 <button class="member-action-btn" onclick="spaNavigate('/members')">💳 会员中心</button>
             </div>
         </div>

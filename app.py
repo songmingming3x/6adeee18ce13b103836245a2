@@ -6,6 +6,8 @@ from config import Config
 from models import db, Customer, Relationship, Tag, Interaction, RELATIONSHIP_TYPES, CustomerProfile, RADAR_METRICS, Shipment, TrackingEvent, SHIPMENT_STATUS, Product, StockMovement, PRODUCT_STATUS, STOCK_MOVEMENT_TYPES, Career, Order, OrderItem, ORDER_STATUS, Contract, CONTRACT_STATUS
 from models import (now_cn, from_timestamp_cn, Member, MemberTransaction, MEMBER_LEVELS, MEMBER_STATUS,
                     MEMBER_TRANSACTION_TYPES, RECHARGE_BONUS_TIERS, MEMBER_POINTS_PER_YUAN,
+                    MEMBER_POINTS_TO_CASH, MEMBER_MAX_POINTS_RATIO, MEMBER_GROWTH_WINDOW_DAYS,
+                    MEMBER_SEGMENTS, get_member_segment, get_member_level_by_amount,
                     calc_recharge_bonus, get_member_level)
 
 try:
@@ -116,6 +118,17 @@ def create_app():
             db.session.execute(db.text("ALTER TABLE orders ADD COLUMN pay_method VARCHAR(20) DEFAULT 'cash'"))
         if 'member_paid' not in order_columns:
             db.session.execute(db.text("ALTER TABLE orders ADD COLUMN member_paid FLOAT DEFAULT 0"))
+        db.session.commit()
+
+        # member 表：B2B 等级体系升级（v1~v5）+ 等级锁定字段
+        member_columns = [c['name'] for c in inspector.get_columns('member')]
+        if 'level_locked' not in member_columns:
+            db.session.execute(db.text("ALTER TABLE member ADD COLUMN level_locked BOOLEAN DEFAULT 0"))
+        # 老等级 key 平移：normal/silver/gold/diamond → v1/v2/v3/v4
+        for old_key, new_key in (('normal', 'v1'), ('silver', 'v2'), ('gold', 'v3'), ('diamond', 'v4')):
+            db.session.execute(db.text(
+                f"UPDATE member SET level='{new_key}' WHERE level='{old_key}'"
+            ))
         db.session.commit()
 
         # ===== 一次性数据迁移：历史数据从 UTC 平移到北京时间（+8 小时）=====
@@ -1880,9 +1893,20 @@ def create_app():
         after_manual = round(subtotal - discount_amount, 2)
         member_discount_rate = member.discount_rate if member else 1.0
         member_discount_amount = round(after_manual * (1 - member_discount_rate), 2)
-        total_amount = round(after_manual - member_discount_amount, 2)
+        after_member = round(after_manual - member_discount_amount, 2)
 
-        # 会员余额支付（余额不足的部分由所选支付方式补足）
+        # 积分抵现：100 积分 = 1 元，单笔最多抵扣 30%
+        points_used = 0
+        points_discount = 0.0
+        if data.get('use_points') and member and member.status == 'active':
+            max_points = int(after_member * MEMBER_MAX_POINTS_RATIO * MEMBER_POINTS_TO_CASH)
+            want = int(data.get('points_used') or max_points)
+            points_used = max(0, min(int(member.points or 0), max_points, want))
+            if points_used:
+                points_discount = round(points_used / MEMBER_POINTS_TO_CASH, 2)
+        total_amount = round(max(0.0, after_member - points_discount), 2)
+
+        # 预付款抵扣（不足部分由所选支付方式补足）
         member_paid = 0.0
         if use_member_balance and member:
             member_paid = round(min(float(member.balance or 0), total_amount), 2)
@@ -1896,19 +1920,30 @@ def create_app():
             return jsonify({'error': f'实收金额不足，本单还需收取 ¥{cash_due:.2f}'}), 400
 
         order.subtotal = subtotal
-        order.discount = round(discount_amount + member_discount_amount, 2)
+        order.discount = round(discount_amount + member_discount_amount + points_discount, 2)
         order.total_amount = total_amount
         order.pay_method = pay_method
         order.member_paid = member_paid
 
-        # 会员扣款流水 + 累计消费积分
+        # 积分抵扣流水
+        if points_used > 0 and member:
+            _member_add_transaction(
+                member, 'redeem', 0, points_delta=-points_used,
+                note=f'订单 {order_no} 积分抵现 ¥{points_discount:.2f}',
+                operator='收银台', order=order,
+            )
+
+        # 预付款扣款流水
         if member_paid > 0 and member:
-            points = int(member_paid * MEMBER_POINTS_PER_YUAN)
             member.total_consumed = round((member.total_consumed or 0) + member_paid, 2)
             _member_add_transaction(
-                member, 'consume', -member_paid, points_delta=points,
+                member, 'consume', -member_paid,
                 note=f'收银台消费 - 订单 {order_no}', operator='收银台', order=order,
             )
+
+        # 订单完成：按等级倍率返积分 + 重算等级
+        points_earned = _award_order_points(order, member)
+        level_result = member.recalculate_level() if member else {'changed': False}
 
         db.session.commit()
 
@@ -1921,6 +1956,11 @@ def create_app():
             'member_discount': member_discount_amount,
             'member_paid': member_paid,
             'member_balance_after': round(member.balance or 0, 2) if member else None,
+            'points_used': points_used,
+            'points_discount': points_discount,
+            'points_earned': points_earned,
+            'member_points_after': (member.points or 0) if member else None,
+            'level_up': bool(level_result.get('changed')),
             'member_level': member.get_level_info() if member else None,
             'cash_due': cash_due,
             'pay_method': pay_method,
@@ -2462,6 +2502,11 @@ def create_app():
         elif next_status == 'completed':
             order.status = 'completed'
             order.completed_at = now
+            # 完成时才发积分，并重算会员等级（同一订单幂等）
+            _award_order_points(order)
+            member_card = order.customer.member_card if order.customer else None
+            if member_card:
+                member_card.recalculate_level()
 
         order.updated_at = now
         db.session.commit()
@@ -3665,7 +3710,7 @@ def create_app():
                 member = Member(
                     member_no=_gen_member_no(),
                     customer_id=cust.id,
-                    level='normal',
+                    level='v1',
                     status='active',
                     joined_at=now_cn() - timedelta(days=60),
                 )
@@ -3737,6 +3782,27 @@ def create_app():
         db.session.add(tx)
         return tx
 
+    def _award_order_points(order, member=None):
+        """订单完成时按等级倍率发积分（幂等：同一订单只发一次）"""
+        member = member or (order.customer.member_card if order.customer else None)
+        if not member or member.status != 'active':
+            return 0
+        exists = MemberTransaction.query.filter_by(
+            member_id=member.id, order_id=order.id, type='earn'
+        ).first()
+        if exists:
+            return 0
+        base = round((order.total_amount or 0) * MEMBER_POINTS_PER_YUAN)
+        earn = int(base * member.points_rate)
+        if earn <= 0:
+            return 0
+        _member_add_transaction(
+            member, 'earn', 0, points_delta=earn,
+            note=f'订单 {order.order_no} 采购返积分（{member.get_level_info()["name"]} ×{member.points_rate}）',
+            operator='系统', order=order,
+        )
+        return earn
+
     def _parse_amount(value):
         try:
             return round(float(value), 2)
@@ -3745,23 +3811,32 @@ def create_app():
 
     @app.route('/api/member-levels', methods=['GET'])
     def get_member_levels():
-        """会员等级 / 状态 / 充值赠送档位 / 流水类型（元数据）"""
+        """会员等级 / 分层 / 权益 / 积分规则（前端元数据）"""
         return jsonify({
             'levels': MEMBER_LEVELS,
             'statuses': MEMBER_STATUS,
+            'segments': MEMBER_SEGMENTS,
             'bonus_tiers': RECHARGE_BONUS_TIERS,
             'transaction_types': MEMBER_TRANSACTION_TYPES,
             'points_per_yuan': MEMBER_POINTS_PER_YUAN,
+            'points_to_cash': MEMBER_POINTS_TO_CASH,
+            'max_points_ratio': MEMBER_MAX_POINTS_RATIO,
+            'growth_window_days': MEMBER_GROWTH_WINDOW_DAYS,
         })
 
     @app.route('/api/members', methods=['GET'])
     def list_members():
-        """会员列表：搜索 / 等级 / 状态筛选 + 分页"""
-        page = request.args.get('page', 1, type=int)
-        per_page = request.args.get('per_page', 12, type=int)
+        """会员列表：搜索 / 等级 / 状态 / 分层筛选 + 分页
+
+        分层（RFM）和成长值都是实时算出来的，带分层筛选或按成长值排序时
+        在 Python 侧分页；其余情况走数据库分页。
+        """
+        page = request.args.get('page', 1, type=int) or 1
+        per_page = request.args.get('per_page', 12, type=int) or 12
         keyword = (request.args.get('keyword') or '').strip()
         level = (request.args.get('level') or '').strip()
         status = (request.args.get('status') or '').strip()
+        segment = (request.args.get('segment') or '').strip()
         sort = (request.args.get('sort') or 'recent').strip()
 
         query = Member.query.join(Customer, Member.customer_id == Customer.id)
@@ -3779,6 +3854,37 @@ def create_app():
         if status:
             query = query.filter(Member.status == status)
 
+        def _payload(items, total):
+            return jsonify({
+                'members': [m.to_dict(include_customer=True) for m in items],
+                'total': total,
+                'page': page,
+                'per_page': per_page,
+                'pages': max(1, -(-total // per_page)) if total else 0,
+            })
+
+        # 需要派生字段参与筛选/排序：内存分页
+        if segment or sort in ('growth', 'points', 'retention'):
+            members = query.all()
+            if segment:
+                members = [m for m in members if m.segment()['key'] == segment]
+
+            if sort == 'growth':
+                members.sort(key=lambda m: m.growth_stats()['amount'], reverse=True)
+            elif sort == 'points':
+                members.sort(key=lambda m: m.points or 0, reverse=True)
+            elif sort == 'retention':
+                members.sort(key=lambda m: (
+                    m.growth_stats()['days_since_last']
+                    if m.growth_stats()['days_since_last'] is not None else 9999
+                ))
+            else:
+                members.sort(key=lambda m: m.created_at or datetime.min, reverse=True)
+
+            total = len(members)
+            start = (page - 1) * per_page
+            return _payload(members[start:start + per_page], total)
+
         if sort == 'balance':
             query = query.order_by(Member.balance.desc())
         elif sort == 'recharge':
@@ -3787,18 +3893,11 @@ def create_app():
             query = query.order_by(Member.created_at.desc())
 
         pagination = query.paginate(page=page, per_page=per_page, error_out=False)
-
-        return jsonify({
-            'members': [m.to_dict(include_customer=True) for m in pagination.items],
-            'total': pagination.total,
-            'page': page,
-            'per_page': per_page,
-            'pages': pagination.pages,
-        })
+        return _payload(pagination.items, pagination.total)
 
     @app.route('/api/members', methods=['POST'])
     def create_member():
-        """为客户开通会员卡"""
+        """为客户开通会员卡（按历史采购额自动定级）"""
         data = request.get_json(silent=True) or {}
         customer_id = data.get('customer_id')
         if not customer_id:
@@ -3810,9 +3909,9 @@ def create_app():
         if customer.member_card:
             return jsonify({'error': f'客户「{customer.name}」已经是会员了'}), 400
 
-        level = (data.get('level') or 'normal').strip()
+        level = (data.get('level') or 'v1').strip()
         if level not in [l['key'] for l in MEMBER_LEVELS]:
-            level = 'normal'
+            level = 'v1'
 
         member = Member(
             member_no=_gen_member_no(),
@@ -3826,9 +3925,19 @@ def create_app():
             remark=(data.get('remark') or '').strip() or None,
         )
         db.session.add(member)
+        db.session.flush()
+
+        # 老客户开卡：历史采购额直接决定初始等级
+        result = member.recalculate_level()
         db.session.commit()
 
-        return jsonify(member.to_dict(include_customer=True, include_transactions=True)), 201
+        payload = member.to_dict(include_customer=True, include_transactions=True)
+        if result.get('changed'):
+            payload['level_up'] = True
+            payload['level_reason'] = (
+                f"历史采购 ¥{result.get('amount', 0):,.2f}，自动评 {member.get_level_info()['name']}"
+            )
+        return jsonify(payload), 201
 
     @app.route('/api/members/<int:member_id>', methods=['GET'])
     def get_member(member_id):
@@ -3838,7 +3947,7 @@ def create_app():
 
     @app.route('/api/members/<int:member_id>', methods=['PUT'])
     def update_member(member_id):
-        """修改会员：等级（手动调整）/ 状态（冻结解冻）/ 有效期 / 备注"""
+        """修改会员：手动定级（会锁级）/ 解锁自动定级 / 状态 / 有效期 / 备注"""
         member = Member.query.get_or_404(member_id)
         data = request.get_json(silent=True) or {}
 
@@ -3846,6 +3955,10 @@ def create_app():
             if data['level'] not in [l['key'] for l in MEMBER_LEVELS]:
                 return jsonify({'error': '无效的会员等级'}), 400
             member.level = data['level']
+            member.level_locked = True  # 手动调级后不再自动升降，避免被覆盖
+        if data.get('unlock_level'):
+            member.level_locked = False
+            member.recalculate_level(force=True)
         if 'status' in data:
             if data['status'] not in [s['key'] for s in MEMBER_STATUS]:
                 return jsonify({'error': '无效的会员状态'}), 400
@@ -3864,6 +3977,28 @@ def create_app():
         db.session.commit()
         return jsonify(member.to_dict(include_customer=True, include_transactions=True))
 
+    @app.route('/api/members/<int:member_id>/recalc', methods=['POST'])
+    def recalc_member_level(member_id):
+        """按近 12 个月采购额重算等级"""
+        member = Member.query.get_or_404(member_id)
+        if member.level_locked:
+            return jsonify({'error': '该会员等级已锁定，请先解锁自动定级'}), 400
+        result = member.recalculate_level(force=True)
+        db.session.commit()
+        return jsonify({
+            'changed': result['changed'],
+            'from': result['from'],
+            'to': result['to'],
+            'amount': result['amount'],
+            'message': (
+                f"等级已更新：{get_member_level(result['from'])['name']} → "
+                f"{get_member_level(result['to'])['name']}（近 12 个月采购 ¥{result['amount']:,.2f}）"
+                if result['changed'] else
+                f"等级未变，仍为 {member.get_level_info()['name']}（近 12 个月采购 ¥{result['amount']:,.2f}）"
+            ),
+            'member': member.to_dict(include_customer=True),
+        })
+
     @app.route('/api/members/<int:member_id>', methods=['DELETE'])
     def delete_member(member_id):
         """注销会员卡（有余额时不允许直接删除）"""
@@ -3876,7 +4011,7 @@ def create_app():
 
     @app.route('/api/members/<int:member_id>/recharge', methods=['POST'])
     def recharge_member(member_id):
-        """会员充值：按档位自动赠送 + 累计充值决定等级"""
+        """预付款充值：按档位赠送（充值不计入等级成长，等级只看采购额）"""
         member = Member.query.get_or_404(member_id)
         data = request.get_json(silent=True) or {}
 
@@ -3886,18 +4021,17 @@ def create_app():
         amount = _parse_amount(data.get('amount'))
         if amount is None or amount <= 0:
             return jsonify({'error': '充值金额必须大于 0'}), 400
-        if amount > 1000000:
-            return jsonify({'error': '单笔充值金额过大（上限 100 万）'}), 400
+        if amount > 5000000:
+            return jsonify({'error': '单笔充值金额过大（上限 500 万）'}), 400
 
         bonus, tier = calc_recharge_bonus(amount)
         member.total_recharge = round((member.total_recharge or 0) + amount, 2)
 
         note = (data.get('note') or '').strip()
         if not note:
-            note = f'会员充值 ¥{amount:.2f}' + (f'，赠送 ¥{bonus:.2f}' if bonus else '')
+            note = f'预付款充值 ¥{amount:.2f}' + (f'，赠送 ¥{bonus:.2f}' if bonus else '')
         _member_add_transaction(member, 'recharge', amount, bonus=bonus, note=note,
                                 operator=(data.get('operator') or '前台'))
-        level_up = member.recalculate_level()
         db.session.commit()
 
         return jsonify({
@@ -3905,14 +4039,14 @@ def create_app():
             'message': f'充值成功，到账 ¥{amount + bonus:.2f}' + (f'（含赠送 ¥{bonus:.2f}）' if bonus else ''),
             'bonus': bonus,
             'bonus_tier': tier,
-            'level_up': level_up,
+            'level_up': False,
             'member': member.to_dict(include_customer=True),
             'transaction': member.transactions.first().to_dict() if member.transactions.first() else None,
         }), 201
 
     @app.route('/api/members/<int:member_id>/consume', methods=['POST'])
     def consume_member(member_id):
-        """会员余额消费（记流水 + 累计积分）"""
+        """预付款抵扣（手工记账；订单结算的积分在订单完成时统一发放）"""
         member = Member.query.get_or_404(member_id)
         data = request.get_json(silent=True) or {}
 
@@ -3923,7 +4057,7 @@ def create_app():
         if amount is None or amount <= 0:
             return jsonify({'error': '消费金额必须大于 0'}), 400
         if round(member.balance or 0, 2) < amount:
-            return jsonify({'error': f'会员余额不足，当前余额 ¥{member.balance:.2f}，本次需要 ¥{amount:.2f}'}), 400
+            return jsonify({'error': f'预付款余额不足，当前余额 ¥{member.balance:.2f}，本次需要 ¥{amount:.2f}'}), 400
 
         order = None
         order_id = data.get('order_id')
@@ -3932,17 +4066,16 @@ def create_app():
             if not order:
                 return jsonify({'error': '关联订单不存在'}), 404
 
-        points = int(amount * MEMBER_POINTS_PER_YUAN)
         member.total_consumed = round((member.total_consumed or 0) + amount, 2)
-        note = (data.get('note') or '').strip() or f'会员消费 ¥{amount:.2f}'
-        _member_add_transaction(member, 'consume', -amount, points_delta=points, note=note,
+        note = (data.get('note') or '').strip() or f'预付款抵扣 ¥{amount:.2f}'
+        _member_add_transaction(member, 'consume', -amount, note=note,
                                 operator=(data.get('operator') or '前台'), order=order)
         db.session.commit()
 
         return jsonify({
             'success': True,
             'message': f'扣款成功 ¥{amount:.2f}，余额 ¥{member.balance:.2f}',
-            'points_earned': points,
+            'points_earned': 0,
             'member': member.to_dict(include_customer=True),
             'transaction': member.transactions.first().to_dict() if member.transactions.first() else None,
         }), 201
@@ -4021,7 +4154,7 @@ def create_app():
 
     @app.route('/api/members/stats', methods=['GET'])
     def member_stats():
-        """会员经营数据：总数 / 储值余额 / 本月充值消费 / 等级分布 / 排行榜"""
+        """会员经营看板：规模 / 采购贡献 / 积分池 / 分层分布 / 排行榜"""
         now = now_cn()
         month_start = datetime(now.year, now.month, 1)
 
@@ -4031,10 +4164,8 @@ def create_app():
 
         balance_total = db.session.query(
             db.func.coalesce(db.func.sum(Member.balance), 0.0)).scalar() or 0.0
-        recharge_total = db.session.query(
-            db.func.coalesce(db.func.sum(Member.total_recharge), 0.0)).scalar() or 0.0
-        consumed_total = db.session.query(
-            db.func.coalesce(db.func.sum(Member.total_consumed), 0.0)).scalar() or 0.0
+        points_total = db.session.query(
+            db.func.coalesce(db.func.sum(Member.points), 0)).scalar() or 0
 
         month_recharge = db.session.query(
             db.func.coalesce(db.func.sum(MemberTransaction.amount), 0.0)
@@ -4043,20 +4174,25 @@ def create_app():
             MemberTransaction.created_at >= month_start,
         ).scalar() or 0.0
 
-        month_bonus = db.session.query(
-            db.func.coalesce(db.func.sum(MemberTransaction.bonus), 0.0)
-        ).filter(
-            MemberTransaction.type == 'recharge',
-            MemberTransaction.created_at >= month_start,
-        ).scalar() or 0.0
-
-        month_consume = db.session.query(
+        month_consume = abs(db.session.query(
             db.func.coalesce(db.func.sum(MemberTransaction.amount), 0.0)
         ).filter(
             MemberTransaction.type == 'consume',
             MemberTransaction.created_at >= month_start,
-        ).scalar() or 0.0
-        month_consume = abs(month_consume)
+        ).scalar() or 0.0)
+
+        # 会员整体的近 12 个月采购贡献
+        since = now - timedelta(days=MEMBER_GROWTH_WINDOW_DAYS)
+        member_ids = [m.customer_id for m in Member.query.all()]
+        growth_total = 0.0
+        if member_ids:
+            growth_total = db.session.query(
+                db.func.coalesce(db.func.sum(Order.total_amount), 0.0)
+            ).filter(
+                Order.customer_id.in_(member_ids),
+                Order.status != 'cancelled',
+                Order.order_date >= since,
+            ).scalar() or 0.0
 
         by_level = []
         for level in MEMBER_LEVELS:
@@ -4064,13 +4200,21 @@ def create_app():
             balance = db.session.query(
                 db.func.coalesce(db.func.sum(Member.balance), 0.0)
             ).filter(Member.level == level['key']).scalar() or 0.0
-            by_level.append({
-                'level': level,
-                'count': count,
-                'balance': round(balance, 2),
-            })
+            by_level.append({'level': level, 'count': count, 'balance': round(balance, 2)})
 
-        top_members = Member.query.order_by(Member.total_recharge.desc()).limit(5).all()
+        # 分层分布
+        segment_counts = {s['key']: 0 for s in MEMBER_SEGMENTS}
+        segment_amount = {s['key']: 0.0 for s in MEMBER_SEGMENTS}
+        for m in Member.query.all():
+            seg = m.segment()['key']
+            segment_counts[seg] = segment_counts.get(seg, 0) + 1
+            segment_amount[seg] = round(segment_amount.get(seg, 0) + m.growth_stats()['amount'], 2)
+        by_segment = [
+            dict(s, count=segment_counts.get(s['key'], 0), amount=segment_amount.get(s['key'], 0))
+            for s in MEMBER_SEGMENTS
+        ]
+
+        top_members = sorted(Member.query.all(), key=lambda m: m.growth_stats()['amount'], reverse=True)[:5]
         recent = MemberTransaction.query.order_by(MemberTransaction.id.desc()).limit(8).all()
 
         return jsonify({
@@ -4078,12 +4222,14 @@ def create_app():
             'active': active,
             'frozen': frozen,
             'balance_total': round(balance_total, 2),
-            'recharge_total': round(recharge_total, 2),
-            'consumed_total': round(consumed_total, 2),
+            'points_total': int(points_total),
+            'points_value_total': round(float(points_total) / MEMBER_POINTS_TO_CASH, 2),
+            'growth_total': round(float(growth_total), 2),
+            'growth_window_days': MEMBER_GROWTH_WINDOW_DAYS,
             'month_recharge': round(month_recharge, 2),
-            'month_bonus': round(month_bonus, 2),
             'month_consume': round(month_consume, 2),
             'by_level': by_level,
+            'by_segment': by_segment,
             'top_members': [m.to_dict(include_customer=True) for m in top_members],
             'recent_transactions': [
                 dict(t.to_dict(), member={

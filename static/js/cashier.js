@@ -7,11 +7,21 @@ window._posCart = [];
 window._posCurrentCategory = '';
 window._posPayMethod = 'cash';
 window._posMember = null;
-window._posTotals = { subtotal: 0, discountAmt: 0, memberDiscount: 0, total: 0, memberPay: 0, cashDue: 0 };
+window._posTotals = { subtotal: 0, discountAmt: 0, memberDiscount: 0, pointsUsed: 0, pointsDiscount: 0, total: 0, memberPay: 0, cashDue: 0 };
+window._posMemberMeta = null;
 
 function initCashierPage() {
     loadPosProducts();
     loadPosCustomers();
+    loadPosMemberMeta();
+}
+
+async function loadPosMemberMeta() {
+    try {
+        window._posMemberMeta = await api('/api/member-levels');
+    } catch (e) {
+        window._posMemberMeta = null;
+    }
 }
 
 // 加载产品
@@ -88,8 +98,8 @@ function renderPosMemberPanel() {
             <span class="pos-member-no">${escapeHtml(m.member_no)}</span>
         </div>
         <div class="pos-member-body">
-            <div>余额 <strong style="color: var(--neon-green);">¥${formatPosNumber(m.balance)}</strong></div>
-            <div>积分 <strong>${m.points || 0}</strong></div>
+            <div>预付 <strong style="color: var(--neon-green);">¥${formatPosNumber(m.balance)}</strong></div>
+            <div>积分 <strong style="color: var(--neon-yellow);">${(m.points || 0).toLocaleString()}</strong></div>
             <div>折扣 <strong style="color: ${lv.color};">${offText}</strong></div>
         </div>
         ${frozen ? '<div class="pos-member-frozen">❄️ 该会员卡已冻结，无法享受折扣与余额支付</div>' : ''}
@@ -99,6 +109,19 @@ function renderPosMemberPanel() {
         wrap.classList.toggle('hidden', frozen);
         const cb = document.getElementById('pos-use-balance');
         if (cb) cb.checked = !frozen;
+    }
+
+    const pointsWrap = document.getElementById('pos-use-points-wrap');
+    const pointsLabel = document.getElementById('pos-use-points-label');
+    const toCash = (window._posMemberMeta && window._posMemberMeta.points_to_cash) || 100;
+    if (pointsWrap) {
+        const hasPoints = !frozen && (m.points || 0) > 0;
+        pointsWrap.classList.toggle('hidden', !hasPoints);
+        const cb = document.getElementById('pos-use-points');
+        if (cb) cb.checked = hasPoints;
+        if (pointsLabel && hasPoints) {
+            pointsLabel.textContent = `使用积分抵现（${(m.points || 0).toLocaleString()} 积分 ≈ ¥${formatPosNumber((m.points || 0) / toCash)}）`;
+        }
     }
 }
 
@@ -274,14 +297,24 @@ function calculatePosTotal() {
     const memberDiscount = Math.round(afterManual * (1 - rate) * 100) / 100;
     const total = Math.round((afterManual - memberDiscount) * 100) / 100;
 
+    // 积分抵现：100 积分 = 1 元，单笔最多抵 30%（由后端同规则复核）
+    const meta = window._posMemberMeta || {};
+    const toCash = meta.points_to_cash || 100;
+    const maxRatio = meta.max_points_ratio || 0.3;
+    const usePoints = !!(document.getElementById('pos-use-points')?.checked && memberActive && (member.points || 0) > 0);
+    const maxPointsByRatio = Math.floor(total * maxRatio * toCash);
+    const pointsUsed = usePoints ? Math.min(Number(member.points || 0), maxPointsByRatio) : 0;
+    const pointsDiscount = Math.round(pointsUsed / toCash * 100) / 100;
+    const afterPoints = Math.max(0, Math.round((total - pointsDiscount) * 100) / 100);
+
     const useBalance = !!(document.getElementById('pos-use-balance')?.checked && memberActive);
     const balance = memberActive ? Number(member.balance || 0) : 0;
-    const memberPay = useBalance ? Math.round(Math.min(balance, total) * 100) / 100 : 0;
-    const cashDue = Math.round((total - memberPay) * 100) / 100;
+    const memberPay = useBalance ? Math.round(Math.min(balance, afterPoints) * 100) / 100 : 0;
+    const cashDue = Math.round((afterPoints - memberPay) * 100) / 100;
 
     // 展示
     document.getElementById('pos-subtotal').textContent = `¥${formatPosNumber(subtotal)}`;
-    document.getElementById('pos-total').textContent = `¥${formatPosNumber(total)}`;
+    document.getElementById('pos-total').textContent = `¥${formatPosNumber(afterPoints)}`;
 
     const discRow = document.getElementById('pos-member-discount-row');
     const payRow = document.getElementById('pos-member-pay-row');
@@ -295,10 +328,19 @@ function calculatePosTotal() {
         payRow.style.display = memberPay > 0 ? 'flex' : 'none';
         document.getElementById('pos-member-pay').textContent = `¥${formatPosNumber(memberPay)}`;
     }
-    const cashLabel = document.getElementById('pos-cash-label');
-    if (cashLabel) cashLabel.textContent = memberPay > 0 ? '还需收现金' : '实收金额';
+    const pointsRow = document.getElementById('pos-points-row');
+    if (pointsRow) {
+        pointsRow.style.display = pointsUsed > 0 ? 'flex' : 'none';
+        const hint = document.getElementById('pos-points-hint');
+        if (hint) hint.textContent = pointsUsed > 0 ? `（${pointsUsed.toLocaleString()} 积分）` : '';
+        const val = document.getElementById('pos-points-discount');
+        if (val) val.textContent = `-¥${formatPosNumber(pointsDiscount)}`;
+    }
 
-    window._posTotals = { subtotal, discountAmt, memberDiscount, total, memberPay, cashDue };
+    const cashLabel = document.getElementById('pos-cash-label');
+    if (cashLabel) cashLabel.textContent = (memberPay > 0 || pointsUsed > 0) ? '还需收现金' : '实收金额';
+
+    window._posTotals = { subtotal, discountAmt, memberDiscount, pointsUsed, pointsDiscount, total: afterPoints, memberPay, cashDue };
     calculatePosChange();
 }
 
@@ -370,6 +412,7 @@ async function posCheckout() {
                 pay_method: window._posPayMethod,
                 cash_received: cashReceived,
                 use_member_balance: useMemberBalance,
+                use_points: !!(document.getElementById('pos-use-points')?.checked && window._posMember && window._posMember.points > 0),
             }
         });
 
@@ -384,6 +427,16 @@ async function posCheckout() {
                 memberRow.classList.remove('hidden');
             } else {
                 memberRow.classList.add('hidden');
+            }
+        }
+        const pointsRow = document.getElementById('pos-success-points-row');
+        if (pointsRow) {
+            if (result.member_points_after !== null && result.member_points_after !== undefined) {
+                document.getElementById('pos-success-points-earned').textContent = (result.points_earned || 0).toLocaleString();
+                document.getElementById('pos-success-points').textContent = (result.member_points_after || 0).toLocaleString();
+                pointsRow.classList.remove('hidden');
+            } else {
+                pointsRow.classList.add('hidden');
             }
         }
         document.getElementById('pos-success-modal').classList.remove('hidden');

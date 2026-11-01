@@ -963,19 +963,53 @@ STOCK_MOVEMENT_TYPES = [
 
 
 # ============================================================
-# 会员体系
+# 会员体系（B2B 采购成长版）
 # ============================================================
+# 设计要点：
+# 1) 等级看「近 12 个月采购额」而不是累计充值 —— 奖励持续采购，不奖励囤钱
+#    滚动窗口天然实现「保级/淘汰」：一年不采购自动掉级
+# 2) 权益是组合拳：折扣 + 积分倍率 + 协议返点 + 账期 + 信用额度 + 服务
+# 3) 积分可抵货款（100 积分 = 1 元，单笔最多抵 30%）
+# 4) 会员按 RFM 自动分层：高价值 / 活跃 / 沉睡 / 流失 / 新会员 / 未首购
 
-# 会员等级（按累计充值金额自动升级，threshold 为升级门槛）
+MEMBER_GROWTH_WINDOW_DAYS = 365  # 等级考核窗口：近 12 个月
+
 MEMBER_LEVELS = [
-    {'key': 'normal',  'name': '普通会员', 'icon': '🎫', 'color': '#8892b0',
-     'discount': 1.00, 'threshold': 0,     'desc': '开卡即享，累计充值满 2000 升白银'},
-    {'key': 'silver',  'name': '白银会员', 'icon': '🥈', 'color': '#cbd5e1',
-     'discount': 0.98, 'threshold': 2000,  'desc': '全场 98 折，累计充值满 1 万升黄金'},
-    {'key': 'gold',    'name': '黄金会员', 'icon': '🥇', 'color': '#fff200',
-     'discount': 0.95, 'threshold': 10000, 'desc': '全场 95 折，累计充值满 5 万升钻石'},
-    {'key': 'diamond', 'name': '钻石会员', 'icon': '💎', 'color': '#00f0ff',
-     'discount': 0.90, 'threshold': 50000, 'desc': '全场 9 折，专属客服 + 优先发货'},
+    {
+        'key': 'v1', 'name': '普通会员', 'icon': '🎫', 'color': '#8892b0',
+        'threshold': 0, 'discount': 1.00, 'points_rate': 1.0, 'rebate_rate': 0.0,
+        'payment_days': 0, 'credit_limit': 0,
+        'perks': ['基础报价', '标准交付'],
+        'desc': '开卡即享；近 12 个月采购满 5 万升银卡',
+    },
+    {
+        'key': 'v2', 'name': '银卡会员', 'icon': '🥈', 'color': '#cbd5e1',
+        'threshold': 50000, 'discount': 0.98, 'points_rate': 1.2, 'rebate_rate': 0.01,
+        'payment_days': 15, 'credit_limit': 50000,
+        'perks': ['98 折', '1% 返点', '15 天账期', '专属客服'],
+        'desc': '近 12 个月采购满 15 万升金卡',
+    },
+    {
+        'key': 'v3', 'name': '金卡会员', 'icon': '🥇', 'color': '#fff200',
+        'threshold': 150000, 'discount': 0.95, 'points_rate': 1.5, 'rebate_rate': 0.02,
+        'payment_days': 30, 'credit_limit': 150000,
+        'perks': ['95 折', '2% 返点', '30 天账期', '优先发货', '免费实施'],
+        'desc': '近 12 个月采购满 50 万升铂金',
+    },
+    {
+        'key': 'v4', 'name': '铂金会员', 'icon': '💎', 'color': '#00f0ff',
+        'threshold': 500000, 'discount': 0.92, 'points_rate': 2.0, 'rebate_rate': 0.03,
+        'payment_days': 45, 'credit_limit': 500000,
+        'perks': ['92 折', '3% 返点', '45 天账期', '专属客户经理', '优先排期'],
+        'desc': '近 12 个月采购满 150 万升战略伙伴',
+    },
+    {
+        'key': 'v5', 'name': '战略伙伴', 'icon': '👑', 'color': '#ff2a6d',
+        'threshold': 1500000, 'discount': 0.88, 'points_rate': 3.0, 'rebate_rate': 0.05,
+        'payment_days': 60, 'credit_limit': 1500000,
+        'perks': ['88 折', '5% 返点', '60 天账期', '年度框架协议', '定制开发支持'],
+        'desc': '最高等级，享受年度框架价与联合方案',
+    },
 ]
 
 MEMBER_STATUS = [
@@ -983,7 +1017,41 @@ MEMBER_STATUS = [
     {'key': 'frozen', 'label': '已冻结', 'color': '#ff2a6d', 'icon': '❄️'},
 ]
 
-# 单笔充值赠送比例（取满足条件的最高档）
+# 会员分层（RFM 简化版）—— 每层配一条营销动作建议
+MEMBER_SEGMENTS = [
+    {
+        'key': 'high_value', 'label': '高价值', 'icon': '👑', 'color': '#ff2a6d',
+        'desc': '近 12 个月采购额 ≥ 20 万且 ≥ 3 单',
+        'advice': '安排客户经理回访，推年度框架协议 / 增购模块，优先给资源',
+    },
+    {
+        'key': 'active', 'label': '活跃', 'icon': '🔥', 'color': '#05ffa1',
+        'desc': '最近 30 天内有采购',
+        'advice': '保持交付节奏，做交叉销售（配套服务/培训）',
+    },
+    {
+        'key': 'sleeping', 'label': '沉睡', 'icon': '😴', 'color': '#f59e0b',
+        'desc': '31~90 天没有采购',
+        'advice': '发送续约/升级方案，或安排一次免费巡检唤起需求',
+    },
+    {
+        'key': 'lost', 'label': '流失预警', 'icon': '⚠️', 'color': '#ef4444',
+        'desc': '超过 90 天没有采购',
+        'advice': '负责人上门回访，了解流失原因，给回归专享折扣',
+    },
+    {
+        'key': 'new', 'label': '新会员', 'icon': '🌱', 'color': '#3b82f6',
+        'desc': '开卡 30 天内且还没首购',
+        'advice': '首购礼包 + 产品培训，尽快完成第一单',
+    },
+    {
+        'key': 'idle', 'label': '未首购', 'icon': '🧊', 'color': '#8892b0',
+        'desc': '开卡超过 30 天仍无采购',
+        'advice': '低成本触达（案例/白皮书），或由销售跟进试用',
+    },
+]
+
+# 单笔充值赠送比例（取满足条件的最高档）—— 预付款充值场景
 RECHARGE_BONUS_TIERS = [
     {'threshold': 20000, 'rate': 0.12, 'label': '满 20000 赠 12%'},
     {'threshold': 10000, 'rate': 0.08, 'label': '满 10000 赠 8%'},
@@ -993,14 +1061,18 @@ RECHARGE_BONUS_TIERS = [
 
 # 会员流水类型
 MEMBER_TRANSACTION_TYPES = [
-    {'key': 'recharge', 'label': '充值', 'color': '#05ffa1', 'icon': '💰', 'sign': 1},
-    {'key': 'consume',  'label': '消费', 'color': '#ff2a6d', 'icon': '🛒', 'sign': -1},
-    {'key': 'refund',   'label': '退款', 'color': '#00f0ff', 'icon': '↩️', 'sign': 1},
-    {'key': 'adjust',   'label': '调整', 'color': '#b967ff', 'icon': '🔧', 'sign': 0},
+    {'key': 'recharge', 'label': '充值',     'color': '#05ffa1', 'icon': '💰', 'sign': 1},
+    {'key': 'consume',  'label': '消费',     'color': '#ff2a6d', 'icon': '🛒', 'sign': -1},
+    {'key': 'refund',   'label': '退款',     'color': '#00f0ff', 'icon': '↩️', 'sign': 1},
+    {'key': 'adjust',   'label': '调整',     'color': '#b967ff', 'icon': '🔧', 'sign': 0},
+    {'key': 'earn',     'label': '积分获取', 'color': '#ffd166', 'icon': '✨', 'sign': 0},
+    {'key': 'redeem',   'label': '积分抵现', 'color': '#ff9f1c', 'icon': '🎟️', 'sign': 0},
 ]
 
-# 每消费 1 元累计的积分
-MEMBER_POINTS_PER_YUAN = 1
+# 积分规则
+MEMBER_POINTS_PER_YUAN = 1      # 基础：消费 1 元 = 1 积分（再乘等级倍率）
+MEMBER_POINTS_TO_CASH = 100     # 100 积分 = 1 元
+MEMBER_MAX_POINTS_RATIO = 0.30  # 单笔最多用积分抵扣 30%
 
 
 def get_member_level(key):
@@ -1011,13 +1083,18 @@ def get_member_level(key):
     return MEMBER_LEVELS[0]
 
 
-def get_member_level_by_recharge(total_recharge):
-    """按累计充值额推算会员等级"""
+def get_member_level_by_amount(amount):
+    """按近 12 个月采购额推算等级"""
     level = MEMBER_LEVELS[0]
     for item in MEMBER_LEVELS:
-        if (total_recharge or 0) >= item['threshold']:
+        if (amount or 0) >= item['threshold']:
             level = item
     return level
+
+
+# 兼容旧调用（历史代码里叫 by_recharge）
+def get_member_level_by_recharge(total_recharge):
+    return get_member_level_by_amount(total_recharge)
 
 
 def get_next_member_level(key):
@@ -1029,6 +1106,13 @@ def get_next_member_level(key):
     if idx + 1 < len(MEMBER_LEVELS):
         return MEMBER_LEVELS[idx + 1]
     return None
+
+
+def get_member_segment(key):
+    for seg in MEMBER_SEGMENTS:
+        if seg['key'] == key:
+            return seg
+    return MEMBER_SEGMENTS[-1]
 
 
 def calc_recharge_bonus(amount):
@@ -1048,7 +1132,7 @@ def get_member_transaction_type(key):
 
 
 class Member(db.Model):
-    """会员卡：与客户一对一，含储值余额、等级、积分"""
+    """会员卡：与客户一对一，采购成长（等级）+ 预付款余额 + 积分"""
     __tablename__ = 'member'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -1056,14 +1140,15 @@ class Member(db.Model):
     customer_id = db.Column(db.Integer, db.ForeignKey('customer.id'), unique=True,
                             nullable=False, index=True)
 
-    level = db.Column(db.String(20), default='normal', index=True)   # normal/silver/gold/diamond
+    level = db.Column(db.String(20), default='v1', index=True)       # v1~v5
+    level_locked = db.Column(db.Boolean, default=False)              # 锁定等级（不参与自动升降级）
     status = db.Column(db.String(20), default='active', index=True)  # active/frozen
 
-    balance = db.Column(db.Float, default=0)          # 可用余额
-    total_recharge = db.Column(db.Float, default=0)   # 累计充值（决定等级）
+    balance = db.Column(db.Float, default=0)          # 预付款余额（可抵扣货款）
+    total_recharge = db.Column(db.Float, default=0)   # 累计充值
     total_bonus = db.Column(db.Float, default=0)      # 累计赠送
     total_consumed = db.Column(db.Float, default=0)   # 累计消费
-    points = db.Column(db.Integer, default=0)         # 积分（消费 1 元 = 1 分）
+    points = db.Column(db.Integer, default=0)         # 可用积分
 
     joined_at = db.Column(db.DateTime, default=now_cn)
     expires_at = db.Column(db.Date)                   # 有效期（空=长期有效）
@@ -1098,37 +1183,143 @@ class Member(db.Model):
         """会员折扣率，1.0 表示无折扣"""
         return float(self.get_level_info().get('discount', 1.0))
 
+    @property
+    def points_rate(self):
+        return float(self.get_level_info().get('points_rate', 1.0))
+
+    @property
+    def points_value(self):
+        """积分可抵扣金额（元）"""
+        return round((self.points or 0) / MEMBER_POINTS_TO_CASH, 2)
+
+    def benefits(self):
+        """当前等级的全部权益"""
+        lv = self.get_level_info()
+        return {
+            'discount': lv['discount'],
+            'discount_text': f"{round(lv['discount'] * 10, 1)} 折" if lv['discount'] < 1 else '无折扣',
+            'points_rate': lv['points_rate'],
+            'rebate_rate': lv['rebate_rate'],
+            'payment_days': lv['payment_days'],
+            'credit_limit': lv['credit_limit'],
+            'perks': lv['perks'],
+        }
+
+    def growth_stats(self, window_days=None):
+        """近 N 个月采购统计（默认 12 个月），排除已取消订单"""
+        from datetime import timedelta
+
+        window_days = window_days or MEMBER_GROWTH_WINDOW_DAYS
+        cache_key = f'_growth_cache_{window_days}'
+        cached = getattr(self, cache_key, None)
+        if cached is not None:
+            return cached
+        since = now_cn() - timedelta(days=window_days)
+        stats = {
+            'window_days': window_days,
+            'amount': 0.0,
+            'orders': 0,
+            'avg_order': 0.0,
+            'last_order_at': None,
+            'days_since_last': None,
+        }
+        if not self.customer_id:
+            return stats
+
+        amount, orders = db.session.query(
+            db.func.coalesce(db.func.sum(Order.total_amount), 0.0),
+            db.func.count(Order.id),
+        ).filter(
+            Order.customer_id == self.customer_id,
+            Order.status != 'cancelled',
+            Order.order_date >= since,
+        ).one()
+
+        last = Order.query.filter(
+            Order.customer_id == self.customer_id,
+            Order.status != 'cancelled',
+        ).order_by(Order.order_date.desc()).first()
+
+        stats['amount'] = round(float(amount or 0), 2)
+        stats['orders'] = int(orders or 0)
+        stats['avg_order'] = round(stats['amount'] / stats['orders'], 2) if stats['orders'] else 0.0
+        if last and last.order_date:
+            stats['last_order_at'] = last.order_date.isoformat()
+            stats['days_since_last'] = max(0, (now_cn() - last.order_date).days)
+        setattr(self, cache_key, stats)
+        return stats
+
+    def segment(self):
+        """RFM 简化分层"""
+        stats = self.growth_stats()
+        joined_days = (now_cn() - self.joined_at).days if self.joined_at else 9999
+        d = stats['days_since_last']
+
+        if stats['orders'] == 0:
+            key = 'new' if joined_days <= 30 else 'idle'
+        elif stats['amount'] >= 200000 and stats['orders'] >= 3 and (d is None or d <= 180):
+            key = 'high_value'
+        elif d is None or d <= 30:
+            key = 'active'
+        elif d <= 90:
+            key = 'sleeping'
+        else:
+            key = 'lost'
+
+        seg = dict(get_member_segment(key))
+        seg['joined_days'] = joined_days
+        return seg
+
+    @property
+    def computed_level_key(self):
+        """按近 12 个月采购额算出来的等级"""
+        return get_member_level_by_amount(self.growth_stats()['amount'])['key']
+
     def get_level_progress(self):
-        """距离下一等级的进度（0-100）"""
+        """距离下一等级的进度（按近 12 个月采购额）"""
         current = self.get_level_info()
         nxt = get_next_member_level(self.level)
+        amount = (self.growth_stats() or {}).get('amount', 0)
         if not nxt:
-            return {'next_level': None, 'percent': 100, 'need': 0}
+            return {'next_level': None, 'percent': 100, 'need': 0, 'current_amount': amount}
         span = float(nxt['threshold']) - float(current['threshold'])
-        done = float(self.total_recharge or 0) - float(current['threshold'])
+        done = amount - float(current['threshold'])
         percent = 0 if span <= 0 else max(0, min(100, round(done / span * 100)))
-        need = max(0, round(float(nxt['threshold']) - float(self.total_recharge or 0), 2))
-        return {'next_level': nxt, 'percent': percent, 'need': need}
+        need = max(0, round(float(nxt['threshold']) - amount, 2))
+        return {'next_level': nxt, 'percent': percent, 'need': need, 'current_amount': amount}
 
-    def recalculate_level(self):
-        """按累计充值额自动升级（只升不降，避免覆盖手动设置的等级）"""
-        target = get_member_level_by_recharge(self.total_recharge)
-        current = self.get_level_info()
-        if float(target['threshold']) > float(current['threshold']):
-            self.level = target['key']
-            return True
-        return False
+    def recalculate_level(self, force=False):
+        """按近 12 个月采购额重算等级（有升有降，锁定等级时不处理）"""
+        if self.level_locked and not force:
+            return {'changed': False, 'from': self.level, 'to': self.level, 'reason': 'locked'}
+        amount = self.growth_stats()['amount']
+        target = get_member_level_by_amount(amount)
+        old = self.level
+        self.level = target['key']
+        return {
+            'changed': old != self.level,
+            'from': old,
+            'to': self.level,
+            'amount': amount,
+        }
 
     def to_dict(self, include_customer=False, include_transactions=False, tx_limit=20):
         level = self.get_level_info()
         status = self.get_status_info()
         progress = self.get_level_progress()
+        growth = self.growth_stats()
+        segment = self.segment()
+        benefits = self.benefits()
+        computed_level = self.computed_level_key
         data = {
             'id': self.id,
             'member_no': self.member_no,
             'customer_id': self.customer_id,
             'level': self.level,
             'level_info': level,
+            'level_locked': bool(self.level_locked),
+            'computed_level': computed_level,
+            'level_stale': computed_level != self.level,
             'status': self.status,
             'status_info': status,
             'balance': round(self.balance or 0, 2),
@@ -1136,11 +1327,16 @@ class Member(db.Model):
             'total_bonus': round(self.total_bonus or 0, 2),
             'total_consumed': round(self.total_consumed or 0, 2),
             'points': self.points or 0,
+            'points_value': self.points_value,
             'discount_rate': self.discount_rate,
+            'growth': growth,
+            'segment': segment,
+            'benefits': benefits,
             'level_progress': {
                 'next_level': progress['next_level'],
                 'percent': progress['percent'],
                 'need': progress['need'],
+                'current_amount': progress['current_amount'],
             },
             'joined_at': self.joined_at.isoformat() if self.joined_at else None,
             'expires_at': self.expires_at.isoformat() if self.expires_at else None,
