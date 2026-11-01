@@ -6,6 +6,7 @@ from config import Config
 from models import db, Customer, Relationship, Tag, Interaction, RELATIONSHIP_TYPES, CustomerProfile, RADAR_METRICS, Shipment, TrackingEvent, SHIPMENT_STATUS, Product, StockMovement, PRODUCT_STATUS, STOCK_MOVEMENT_TYPES, Career, Order, OrderItem, ORDER_STATUS, Contract, CONTRACT_STATUS
 from models import (now_cn, from_timestamp_cn, Member, MemberTransaction, MEMBER_LEVELS, MEMBER_STATUS,
                     Payment, FollowUp, ContractAttachment, PAYMENT_STATUS, PAYMENT_METHODS, FOLLOWUP_STATUS,
+                    Employee, Approval, EMPLOYEE_POSITIONS, EMPLOYEE_STATUS, APPROVAL_STATUS,
                     MEMBER_TRANSACTION_TYPES, RECHARGE_BONUS_TIERS, MEMBER_POINTS_PER_YUAN,
                     MEMBER_POINTS_TO_CASH, MEMBER_MAX_POINTS_RATIO, MEMBER_GROWTH_WINDOW_DAYS,
                     MEMBER_SEGMENTS, get_member_segment, get_member_level_by_amount,
@@ -124,6 +125,18 @@ def create_app():
             db.session.execute(db.text("ALTER TABLE orders ADD COLUMN received_amount FLOAT DEFAULT 0"))
         if 'due_date' not in order_columns:
             db.session.execute(db.text("ALTER TABLE orders ADD COLUMN due_date DATETIME"))
+        # 归属销售（负责人）
+        if 'owner_id' not in order_columns:
+            db.session.execute(db.text("ALTER TABLE orders ADD COLUMN owner_id INTEGER"))
+        db.session.commit()
+
+        # customer / contract 增加负责人
+        customer_columns = [c['name'] for c in inspector.get_columns('customer')]
+        if 'owner_id' not in customer_columns:
+            db.session.execute(db.text("ALTER TABLE customer ADD COLUMN owner_id INTEGER"))
+        contract_columns = [c['name'] for c in inspector.get_columns('contract')]
+        if 'owner_id' not in contract_columns:
+            db.session.execute(db.text("ALTER TABLE contract ADD COLUMN owner_id INTEGER"))
         db.session.commit()
 
         # member 表：B2B 等级体系升级（v1~v5）+ 等级锁定字段
@@ -201,6 +214,10 @@ def create_app():
     @app.route('/data')
     def data_page():
         return render_template('data.html', active_page='data')
+
+    @app.route('/team')
+    def team_page():
+        return render_template('team.html', active_page='team')
 
     @app.route('/customers/<int:customer_id>')
     def customer_detail_page(customer_id):
@@ -384,6 +401,7 @@ def create_app():
             status=data.get('status', 'active'),
             sales_stage=data.get('sales_stage', 'lead'),
             estimated_value=data.get('estimated_value', 0),
+            owner_id=data.get('owner_id') or None,
         )
 
         # 处理标签
@@ -414,6 +432,14 @@ def create_app():
         customer.priority = data.get('priority', customer.priority)
         customer.status = data.get('status', customer.status)
         customer.estimated_value = data.get('estimated_value', customer.estimated_value)
+        if 'owner_id' in data:
+            customer.owner_id = data.get('owner_id') or None
+            # 客户分配给某人后，名下未归属的订单/合同一并归过去，业绩才算得上
+            if customer.owner_id:
+                Order.query.filter_by(customer_id=customer.id, owner_id=None) \
+                    .update({'owner_id': customer.owner_id}, synchronize_session=False)
+                Contract.query.filter_by(customer_id=customer.id, owner_id=None) \
+                    .update({'owner_id': customer.owner_id}, synchronize_session=False)
 
         # 销售阶段变更
         if 'sales_stage' in data and data['sales_stage'] != customer.sales_stage:
@@ -1757,6 +1783,7 @@ def create_app():
             status='pending',
             order_date=now_cn(),
             due_date=_credit_due_date(customer, now_cn()),
+            owner_id=data.get('owner_id') or customer.owner_id,
         )
         db.session.add(order)
         db.session.flush()  # 获取订单ID
@@ -1794,6 +1821,19 @@ def create_app():
         # 计算总金额
         order.subtotal = subtotal
         order.total_amount = round(subtotal - order.discount + order.shipping_fee, 2)
+
+        # 折扣超过 10% 自动生成审批记录（留痕）
+        if order.discount and order.subtotal and order.discount / order.subtotal >= 0.10:
+            db.session.add(Approval(
+                type='discount',
+                order_id=order.id,
+                employee_id=order.owner_id,
+                discount_amount=round(order.discount, 2),
+                original_amount=round(order.subtotal, 2),
+                final_amount=round(order.total_amount, 2),
+                reason=f'整单折扣 {order.discount / order.subtotal * 100:.1f}%',
+                status='pending',
+            ))
 
         db.session.commit()
         return jsonify(order.to_dict(include_items=True)), 201
@@ -1861,6 +1901,7 @@ def create_app():
             order_date=now_cn(),
             confirmed_at=now_cn(),
             completed_at=now_cn(),
+            owner_id=customer.owner_id,
         )
         db.session.add(order)
         db.session.flush()
@@ -2118,6 +2159,7 @@ def create_app():
             party_a_signatory=data.get('party_a_signatory', ''),
             party_b_signatory=data.get('party_b_signatory', ''),
             notes=data.get('notes', ''),
+            owner_id=data.get('owner_id') or customer.owner_id,
         )
         contract.items = items
 
@@ -4379,6 +4421,7 @@ def create_app():
             notes=(data.get('notes') or f'由合同 {contract.contract_no} 自动生成'),
             order_date=now,
             due_date=_credit_due_date(customer, now),
+            owner_id=contract.owner_id or customer.owner_id,
         )
         db.session.add(order)
         db.session.flush()
@@ -5600,6 +5643,282 @@ def create_app():
             'overdue': round(sum((o.total_amount or 0) - (o.received_amount or 0)
                                  for o in orders if o.overdue_days > 0), 2),
         }
+
+    # ==========================================================
+    # ========== 团队 / 员工 / 薪酬 ============================
+    # ==========================================================
+
+    def _month_range(month_str):
+        """'2026-11' -> (月初, 下月初, '2026-11')"""
+        now = now_cn()
+        y, m = now.year, now.month
+        if month_str:
+            try:
+                y, m = [int(x) for x in str(month_str).split('-')[:2]]
+            except (ValueError, TypeError):
+                y, m = now.year, now.month
+        start = datetime(y, m, 1)
+        end = datetime(y + 1, 1, 1) if m == 12 else datetime(y, m + 1, 1)
+        return start, end, f'{y}-{m:02d}'
+
+    def _employee_metrics(employee, start, end):
+        """员工某月的业绩与提成"""
+        customers = Customer.query.filter_by(owner_id=employee.id).count()
+        orders = Order.query.filter(Order.owner_id == employee.id, Order.status != 'cancelled').all()
+
+        signed = round(sum(
+            (o.total_amount or 0) for o in orders
+            if o.order_date and start <= o.order_date < end
+        ), 2)
+
+        receivable = round(sum(
+            (o.total_amount or 0) - (o.received_amount or 0) for o in orders
+        ), 2)
+
+        overdue = round(sum(
+            (o.total_amount or 0) - (o.received_amount or 0) for o in orders if o.overdue_days > 0
+        ), 2)
+
+        received = db.session.query(
+            db.func.coalesce(db.func.sum(Payment.amount), 0.0)
+        ).join(Order, Payment.order_id == Order.id).filter(
+            Order.owner_id == employee.id,
+            Payment.paid_at >= start,
+            Payment.paid_at < end,
+        ).scalar() or 0.0
+        received = round(float(received), 2)
+
+        commission = round(received * (employee.commission_rate or 0) / 100, 2)
+        return {
+            'employee_id': employee.id,
+            'customer_count': customers,
+            'order_count': len(orders),
+            'signed_amount': signed,
+            'received_amount': received,
+            'receivable': receivable,
+            'overdue': overdue,
+            'commission': commission,
+        }
+
+    @app.route('/api/employees/positions', methods=['GET'])
+    def get_employee_positions():
+        return jsonify({
+            'positions': EMPLOYEE_POSITIONS,
+            'statuses': EMPLOYEE_STATUS,
+            'approval_statuses': APPROVAL_STATUS,
+        })
+
+    @app.route('/api/employees', methods=['GET'])
+    def list_employees():
+        include_inactive = request.args.get('all') == '1'
+        query = Employee.query
+        if not include_inactive:
+            query = query.filter(Employee.status == 'active')
+        employees = query.order_by(Employee.status.asc(), Employee.id.asc()).all()
+
+        _, _, month = _month_range(request.args.get('month'))
+        start, end, _ = _month_range(request.args.get('month'))
+
+        rows = []
+        for e in employees:
+            data = e.to_dict()
+            data['metrics'] = _employee_metrics(e, start, end)
+            data['customer_total'] = Customer.query.filter_by(owner_id=e.id).count()
+            rows.append(data)
+
+        return jsonify({'employees': rows, 'month': month})
+
+    @app.route('/api/employees', methods=['POST'])
+    def create_employee():
+        data = request.get_json(silent=True) or {}
+        name = (data.get('name') or '').strip()
+        if not name:
+            return jsonify({'error': '请填写员工姓名'}), 400
+
+        position = (data.get('position') or 'sales').strip()
+        if position not in [p['key'] for p in EMPLOYEE_POSITIONS]:
+            position = 'sales'
+
+        hire_date = None
+        if data.get('hire_date'):
+            try:
+                hire_date = datetime.strptime(str(data['hire_date'])[:10], '%Y-%m-%d').date()
+            except ValueError:
+                hire_date = None
+
+        employee = Employee(
+            name=name,
+            phone=(data.get('phone') or '').strip() or None,
+            position=position,
+            base_salary=_parse_amount(data.get('base_salary')) or 0,
+            commission_rate=_parse_amount(data.get('commission_rate')) or 0,
+            bonus=_parse_amount(data.get('bonus')) or 0,
+            hire_date=hire_date,
+            status=(data.get('status') or 'active'),
+            notes=(data.get('notes') or '').strip() or None,
+        )
+        db.session.add(employee)
+        db.session.commit()
+        return jsonify(employee.to_dict()), 201
+
+    @app.route('/api/employees/<int:employee_id>', methods=['PUT'])
+    def update_employee(employee_id):
+        employee = Employee.query.get_or_404(employee_id)
+        data = request.get_json(silent=True) or {}
+
+        if 'name' in data and (data['name'] or '').strip():
+            employee.name = data['name'].strip()
+        if 'phone' in data:
+            employee.phone = (data['phone'] or '').strip() or None
+        if 'position' in data:
+            if data['position'] not in [p['key'] for p in EMPLOYEE_POSITIONS]:
+                return jsonify({'error': '无效的岗位'}), 400
+            employee.position = data['position']
+        for field in ('base_salary', 'commission_rate', 'bonus'):
+            if field in data:
+                value = _parse_amount(data.get(field))
+                if value is None or value < 0:
+                    return jsonify({'error': '金额/比例不能为负'}), 400
+                setattr(employee, field, value)
+        if 'hire_date' in data:
+            if data['hire_date']:
+                try:
+                    employee.hire_date = datetime.strptime(str(data['hire_date'])[:10], '%Y-%m-%d').date()
+                except ValueError:
+                    return jsonify({'error': '入职日期格式应为 YYYY-MM-DD'}), 400
+            else:
+                employee.hire_date = None
+        if 'status' in data:
+            if data['status'] not in [s['key'] for s in EMPLOYEE_STATUS]:
+                return jsonify({'error': '无效的在职状态'}), 400
+            employee.status = data['status']
+        if 'notes' in data:
+            employee.notes = (data['notes'] or '').strip() or None
+
+        db.session.commit()
+        return jsonify(employee.to_dict())
+
+    @app.route('/api/employees/<int:employee_id>', methods=['DELETE'])
+    def delete_employee(employee_id):
+        employee = Employee.query.get_or_404(employee_id)
+        linked = Customer.query.filter_by(owner_id=employee.id).count() + \
+            Order.query.filter_by(owner_id=employee.id).count() + \
+            Contract.query.filter_by(owner_id=employee.id).count()
+        if linked:
+            return jsonify({
+                'error': f'该员工名下还有 {linked} 条客户/订单/合同，不能直接删除；可把状态改为「离职」'
+            }), 400
+        db.session.delete(employee)
+        db.session.commit()
+        return jsonify({'message': '已删除'})
+
+    @app.route('/api/team/overview', methods=['GET'])
+    def team_overview():
+        """团队看板：本月各人业绩 + 汇总"""
+        start, end, month = _month_range(request.args.get('month'))
+        employees = Employee.query.filter(Employee.status == 'active').all()
+
+        rows = []
+        totals = {'customers': 0, 'signed': 0.0, 'received': 0.0, 'receivable': 0.0, 'overdue': 0.0, 'commission': 0.0}
+        for e in employees:
+            m = _employee_metrics(e, start, end)
+            rows.append(dict(e.to_dict(), metrics=m))
+            totals['customers'] += m['customer_count']
+            totals['signed'] += m['signed_amount']
+            totals['received'] += m['received_amount']
+            totals['receivable'] += m['receivable']
+            totals['overdue'] += m['overdue']
+            totals['commission'] += m['commission']
+
+        unassigned_customers = Customer.query.filter(Customer.owner_id.is_(None)).count()
+        return jsonify({
+            'month': month,
+            'start': start.isoformat(),
+            'end': end.isoformat(),
+            'employees': rows,
+            'totals': {k: round(v, 2) if isinstance(v, float) else v for k, v in totals.items()},
+            'unassigned_customers': unassigned_customers,
+            'pending_approvals': Approval.query.filter_by(status='pending').count(),
+        })
+
+    @app.route('/api/payroll', methods=['GET'])
+    def get_payroll():
+        """月度工资单：底薪 + 提成 + 奖金"""
+        start, end, month = _month_range(request.args.get('month'))
+        employees = Employee.query.filter(Employee.status == 'active') \
+            .order_by(Employee.position.asc(), Employee.id.asc()).all()
+
+        rows = []
+        total = 0.0
+        for e in employees:
+            m = _employee_metrics(e, start, end)
+            base = round(e.base_salary or 0, 2)
+            commission = m['commission']
+            bonus = round(e.bonus or 0, 2)
+            pay = round(base + commission + bonus, 2)
+            total += pay
+            rows.append({
+                'employee': e.to_dict(),
+                'base_salary': base,
+                'commission': commission,
+                'bonus': bonus,
+                'total': pay,
+                'metrics': m,
+            })
+
+        return jsonify({
+            'month': month,
+            'rows': rows,
+            'total': round(total, 2),
+            'headcount': len(rows),
+        })
+
+    @app.route('/api/payroll/export', methods=['GET'])
+    def export_payroll():
+        start, end, month = _month_range(request.args.get('month'))
+        employees = Employee.query.filter(Employee.status == 'active').all()
+        headers = ['姓名', '岗位', '底薪', '本月回款', '提成比例(%)', '提成', '奖金', '应发合计', '本月签约', '名下客户数']
+        rows = []
+        total = 0.0
+        for e in employees:
+            m = _employee_metrics(e, start, end)
+            base = round(e.base_salary or 0, 2)
+            commission = m['commission']
+            bonus = round(e.bonus or 0, 2)
+            pay = round(base + commission + bonus, 2)
+            total += pay
+            rows.append([
+                e.name, e.get_position_info()['label'], base, m['received_amount'],
+                round(e.commission_rate or 0, 2), commission, bonus, pay,
+                m['signed_amount'], m['customer_count'],
+            ])
+        rows.append(['合计', '', '', '', '', '', '', round(total, 2), '', ''])
+        return _csv_response(f'payroll-{month}.csv', headers, rows)
+
+    @app.route('/api/approvals', methods=['GET'])
+    def list_approvals():
+        status = (request.args.get('status') or 'pending').strip()
+        query = Approval.query
+        if status != 'all':
+            query = query.filter(Approval.status == status)
+        items = query.order_by(Approval.created_at.desc()).limit(100).all()
+        return jsonify({
+            'approvals': [a.to_dict() for a in items],
+            'pending': Approval.query.filter_by(status='pending').count(),
+        })
+
+    @app.route('/api/approvals/<int:approval_id>/decide', methods=['POST'])
+    def decide_approval(approval_id):
+        approval = Approval.query.get_or_404(approval_id)
+        data = request.get_json(silent=True) or {}
+        status = (data.get('status') or '').strip()
+        if status not in ('approved', 'rejected'):
+            return jsonify({'error': '请选择通过或驳回'}), 400
+        approval.status = status
+        approval.decided_by = (data.get('decided_by') or '老板').strip()
+        approval.decided_at = now_cn()
+        db.session.commit()
+        return jsonify({'success': True, 'approval': approval.to_dict()})
 
     return app
 

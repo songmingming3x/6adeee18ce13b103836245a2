@@ -57,6 +57,9 @@ class Customer(db.Model):
     created_at = db.Column(db.DateTime, default=now_cn)
     updated_at = db.Column(db.DateTime, default=now_cn, onupdate=now_cn)
 
+    # 归属销售（负责人）
+    owner_id = db.Column(db.Integer, db.ForeignKey('employee.id'), index=True)
+
     # 组织架构：上级
     manager_id = db.Column(db.Integer, db.ForeignKey('customer.id'))
     department = db.Column(db.String(100))  # 部门
@@ -114,6 +117,8 @@ class Customer(db.Model):
             'estimated_value': self.estimated_value or 0,
             'department': self.department,
             'manager_id': self.manager_id,
+            'owner_id': self.owner_id,
+            'owner_name': self.owner.name if getattr(self, 'owner', None) else None,
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'updated_at': self.updated_at.isoformat() if self.updated_at else None,
         }
@@ -738,6 +743,7 @@ class Contract(db.Model):
     contract_no = db.Column(db.String(50), unique=True, nullable=False, index=True)  # 合同编号
     title = db.Column(db.String(200), nullable=False)  # 合同标题
     customer_id = db.Column(db.Integer, db.ForeignKey('customer.id'), nullable=False, index=True)  # 关联客户
+    owner_id = db.Column(db.Integer, db.ForeignKey('employee.id'), index=True)  # 归属销售
 
     # 合同金额
     total_amount = db.Column(db.Float, default=0)  # 合同总金额
@@ -814,6 +820,8 @@ class Contract(db.Model):
             'party_a_signatory': self.party_a_signatory,
             'party_b_signatory': self.party_b_signatory,
             'notes': self.notes,
+            'owner_id': self.owner_id,
+            'owner_name': self.owner.name if getattr(self, 'owner', None) else None,
             'item_count': self.item_count,
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'updated_at': self.updated_at.isoformat() if self.updated_at else None,
@@ -839,6 +847,7 @@ class Order(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     order_no = db.Column(db.String(50), unique=True, nullable=False, index=True)  # 订单号
     customer_id = db.Column(db.Integer, db.ForeignKey('customer.id'), nullable=False, index=True)
+    owner_id = db.Column(db.Integer, db.ForeignKey('employee.id'), index=True)  # 归属销售
     contract_id = db.Column(db.Integer, db.ForeignKey('contract.id'), nullable=True)  # 关联合同
     
     # 收货信息（冗余存储，防止客户信息变动影响历史订单）
@@ -962,6 +971,8 @@ class Order(db.Model):
             'updated_at': self.updated_at.isoformat() if self.updated_at else None,
             'customer_name': self.customer.name if self.customer else None,
             'customer_company': self.customer.company if self.customer else None,
+            'owner_id': self.owner_id,
+            'owner_name': self.owner.name if getattr(self, 'owner', None) else None,
         }
         if include_items:
             data['items'] = [item.to_dict() for item in self.items]
@@ -1549,6 +1560,8 @@ class FollowUp(db.Model):
             'customer_id': self.customer_id,
             'customer_name': self.customer.name if self.customer else None,
             'customer_company': self.customer.company if self.customer else None,
+            'owner_id': self.owner_id,
+            'owner_name': self.owner.name if getattr(self, 'owner', None) else None,
             'title': self.title,
             'content': self.content,
             'due_at': self.due_at.isoformat() if self.due_at else None,
@@ -1587,4 +1600,130 @@ class ContractAttachment(db.Model):
                          else f'{(self.size or 0) / 1024 / 1024:.1f} MB',
             'content_type': self.content_type,
             'uploaded_at': self.uploaded_at.isoformat() if self.uploaded_at else None,
+        }
+
+
+# ============================================================
+# 团队 / 员工
+# ============================================================
+
+EMPLOYEE_POSITIONS = [
+    {'key': 'sales',    'label': '销售/客户经理', 'icon': '💼', 'color': '#00f0ff', 'default_commission': 6},
+    {'key': 'delivery', 'label': '交付/实施',     'icon': '🛠️', 'color': '#05ffa1', 'default_commission': 0},
+    {'key': 'tech',     'label': '技术/开发',     'icon': '💻', 'color': '#b967ff', 'default_commission': 0},
+    {'key': 'admin',    'label': '内勤/运营',     'icon': '📋', 'color': '#fff200', 'default_commission': 0},
+    {'key': 'boss',     'label': '老板/负责人',   'icon': '👑', 'color': '#ff2a6d', 'default_commission': 0},
+]
+
+EMPLOYEE_STATUS = [
+    {'key': 'active',   'label': '在职', 'color': '#05ffa1', 'icon': '✅'},
+    {'key': 'inactive', 'label': '离职', 'color': '#6b7280', 'icon': '🚪'},
+]
+
+APPROVAL_STATUS = [
+    {'key': 'pending',  'label': '待审批', 'color': '#f59e0b', 'icon': '⏳'},
+    {'key': 'approved', 'label': '已通过', 'color': '#10b981', 'icon': '✅'},
+    {'key': 'rejected', 'label': '已驳回', 'color': '#ef4444', 'icon': '❌'},
+]
+
+
+class Employee(db.Model):
+    """员工：底薪 + 提成率，负责客户/订单/合同"""
+    __tablename__ = 'employee'
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(100), nullable=False, index=True)
+    phone = db.Column(db.String(50))
+    position = db.Column(db.String(20), default='sales', index=True)
+    base_salary = db.Column(db.Float, default=0)       # 月薪
+    commission_rate = db.Column(db.Float, default=0)   # 提成比例（%），按回款
+    bonus = db.Column(db.Float, default=0)             # 月度奖金/补贴（手工）
+    hire_date = db.Column(db.Date)
+    status = db.Column(db.String(20), default='active', index=True)
+    notes = db.Column(db.Text)
+
+    created_at = db.Column(db.DateTime, default=now_cn)
+    updated_at = db.Column(db.DateTime, default=now_cn, onupdate=now_cn)
+
+    customers = db.relationship('Customer', backref='owner', foreign_keys='Customer.owner_id')
+    orders = db.relationship('Order', backref='owner', foreign_keys='Order.owner_id')
+    contracts = db.relationship('Contract', backref='owner', foreign_keys='Contract.owner_id')
+
+    def get_position_info(self):
+        for p in EMPLOYEE_POSITIONS:
+            if p['key'] == self.position:
+                return p
+        return EMPLOYEE_POSITIONS[0]
+
+    def get_status_info(self):
+        for s in EMPLOYEE_STATUS:
+            if s['key'] == self.status:
+                return s
+        return EMPLOYEE_STATUS[0]
+
+    def to_dict(self):
+        pos = self.get_position_info()
+        status = self.get_status_info()
+        return {
+            'id': self.id,
+            'name': self.name,
+            'phone': self.phone,
+            'position': self.position,
+            'position_info': pos,
+            'base_salary': round(self.base_salary or 0, 2),
+            'commission_rate': round(self.commission_rate or 0, 2),
+            'bonus': round(self.bonus or 0, 2),
+            'hire_date': self.hire_date.isoformat() if self.hire_date else None,
+            'status': self.status,
+            'status_info': status,
+            'notes': self.notes,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+class Approval(db.Model):
+    """审批留痕：目前用于超折扣订单"""
+    __tablename__ = 'approval'
+
+    id = db.Column(db.Integer, primary_key=True)
+    type = db.Column(db.String(20), default='discount', index=True)
+    order_id = db.Column(db.Integer, db.ForeignKey('orders.id'), nullable=True, index=True)
+    employee_id = db.Column(db.Integer, db.ForeignKey('employee.id'), nullable=True, index=True)
+    discount_amount = db.Column(db.Float, default=0)
+    original_amount = db.Column(db.Float, default=0)
+    final_amount = db.Column(db.Float, default=0)
+    reason = db.Column(db.String(300))
+    status = db.Column(db.String(20), default='pending', index=True)
+    decided_by = db.Column(db.String(100))
+    decided_at = db.Column(db.DateTime)
+    created_at = db.Column(db.DateTime, default=now_cn)
+
+    order = db.relationship('Order', backref=db.backref('approvals', lazy='dynamic'))
+    employee = db.relationship('Employee', backref=db.backref('approvals', lazy='dynamic'))
+
+    def get_status_info(self):
+        for s in APPROVAL_STATUS:
+            if s['key'] == self.status:
+                return s
+        return APPROVAL_STATUS[0]
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'type': self.type,
+            'order_id': self.order_id,
+            'order_no': self.order.order_no if self.order else None,
+            'customer_name': (self.order.customer.name if self.order and self.order.customer else None),
+            'employee_id': self.employee_id,
+            'employee_name': self.employee.name if self.employee else None,
+            'discount_amount': round(self.discount_amount or 0, 2),
+            'original_amount': round(self.original_amount or 0, 2),
+            'final_amount': round(self.final_amount or 0, 2),
+            'discount_rate': round((self.discount_amount or 0) / self.original_amount * 100, 1) if self.original_amount else 0,
+            'reason': self.reason,
+            'status': self.status,
+            'status_info': self.get_status_info(),
+            'decided_by': self.decided_by,
+            'decided_at': self.decided_at.isoformat() if self.decided_at else None,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
         }

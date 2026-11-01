@@ -3960,3 +3960,87 @@ input[type="range"]::-webkit-slider-thumb {
     border-bottom: 1px solid rgba(255, 255, 255, 0.06);
     margin-bottom: 4px;
 }
+
+/* ==========================================================
+   团队 / 员工
+   ========================================================== */
+.employee-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 14px;
+    padding: 16px 18px;
+}
+
+.employee-card {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-top: 2px solid var(--pos-color, #00f0ff);
+    padding: 14px 16px;
+    cursor: pointer;
+    transition: all .2s;
+}
+
+.employee-card:hover {
+    background: rgba(0, 240, 255, 0.05);
+    border-color: color-mix(in srgb, var(--pos-color, #00f0ff) 50%, transparent);
+}
+
+.employee-card-top { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+
+.employee-avatar {
+    width: 36px; height: 36px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px; font-weight: 700;
+    border: 1px solid currentColor;
+}
+
+.employee-name-block { flex: 1; min-width: 0; }
+.employee-name { font-size: 15px; font-weight: 600; color: var(--text-primary); }
+.employee-pos { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+.employee-rate { font-size: 12px; color: var(--pos-color, #00f0ff); font-family: var(--font-mono); }
+
+.employee-metrics {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.employee-metrics > div {
+    background: rgba(255, 255, 255, 0.03);
+    padding: 7px 9px;
+    display: flex; flex-direction: column; gap: 3px;
+}
+
+.employee-metrics span { font-size: 10px; color: var(--text-muted); }
+.employee-metrics strong { font-size: 13px; font-family: var(--font-mono); }
+
+.employee-foot {
+    display: flex; justify-content: space-between;
+    font-size: 11px; color: var(--text-muted);
+    font-family: var(--font-mono);
+    padding-top: 8px;
+    border-top: 1px dashed rgba(255, 255, 255, 0.08);
+}
+
+.payroll-total {
+    padding: 10px 6px;
+    font-size: 13px;
+    color: var(--text-secondary);
+    text-align: right;
+}
+
+.approval-list { display: flex; flex-direction: column; }
+
+.approval-item {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 10px;
+    padding: 12px 8px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.approval-item:last-child { border-bottom: none; }
+.approval-main { min-width: 0; }
+.approval-title { font-size: 13px; color: var(--text-primary); }
+.approval-sub { font-size: 11px; color: var(--text-muted); font-family: var(--font-mono); margin-top: 2px; }
+.approval-actions { display: flex; gap: 6px; flex-shrink: 0; }

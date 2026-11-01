@@ -539,6 +539,10 @@ function renderOrderInfo() {
                 <span class="info-label" style="width: 70px; font-size: 11px;">更新时间</span>
                 <span class="info-value" style="font-family: var(--font-mono); font-size: 11px;">${formatDateTime(orderData.updated_at)}</span>
             </li>
+            <li>
+                <span class="info-label" style="width: 70px; font-size: 11px;">归属销售</span>
+                <span class="info-value" style="font-size: 11px;">${orderData.owner_name ? escapeHtml(orderData.owner_name) : '<span style="color: var(--text-muted);">未分配</span>'}</span>
+            </li>
             <li style="border-bottom: none;">
                 <span class="info-label" style="width: 70px; font-size: 11px;">订单状态</span>
                 <span class="info-value" style="font-family: var(--font-mono); font-size: 11px; text-transform: uppercase;">${orderData.status}</span>

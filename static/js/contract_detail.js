@@ -197,6 +197,10 @@ function renderContractDetail() {
                         <span class="info-value">${signed}</span>
                     </div>
                     <div class="info-item">
+                        <span class="info-label">归属销售</span>
+                        <span class="info-value">${c.owner_name ? escapeHtml(c.owner_name) : '未分配'}</span>
+                    </div>
+                    <div class="info-item">
                         <span class="info-label">合同金额</span>
                         <span class="info-value" style="color: var(--neon-pink); font-size: 18px; font-weight: 700;">¥${formatMoney(c.total_amount)}</span>
                     </div>

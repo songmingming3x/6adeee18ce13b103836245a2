@@ -7,6 +7,7 @@ let currentView = 'grid';
 let searchTimer = null;
 let allTags = [];
 let allSalesStages = [];
+let allEmployees = [];
 
 // 销售阶段样式映射
 const stageStyleMap = {
@@ -339,6 +340,13 @@ function openCustomerModal(customerId = null) {
                 <input type="text" class="form-input" id="f-website">
             </div>
             <div class="form-group">
+                <label class="form-label">负责人</label>
+                <select class="form-select" id="f-owner">
+                    <option value="">未分配</option>
+                    ${allEmployees.map(e => `<option value="${e.id}">${escapeHtml(e.name)}${e.position_info ? ' · ' + e.position_info.label : ''}</option>`).join('')}
+                </select>
+            </div>
+            <div class="form-group">
                 <label class="form-label">状态</label>
                 <select class="form-select" id="f-status">
                     <option value="active">活跃</option>
@@ -377,6 +385,8 @@ function openCustomerModal(customerId = null) {
             document.getElementById('f-priority').value = c.priority;
             document.getElementById('f-status').value = c.status;
             document.getElementById('f-notes').value = c.notes || '';
+            const ownerSel = document.getElementById('f-owner');
+            if (ownerSel) ownerSel.value = c.owner_id || '';
 
             // 勾选标签
             const tagIds = (c.tags || []).map(t => t.id);
@@ -410,6 +420,8 @@ function saveCustomer(customerId) {
         status: document.getElementById('f-status').value,
         notes: document.getElementById('f-notes').value.trim(),
         tag_ids: tagIds,
+        owner_id: document.getElementById('f-owner') && document.getElementById('f-owner').value
+            ? parseInt(document.getElementById('f-owner').value) : null,
     };
 
     const url = customerId ? `/api/customers/${customerId}` : '/api/customers';
@@ -430,10 +442,20 @@ function escapeHtml(str) {
     return div.innerHTML;
 }
 
+// 加载员工（负责人下拉）
+async function loadEmployees() {
+    try {
+        const res = await api('/api/employees');
+        allEmployees = res.employees || [];
+    } catch (e) {
+        allEmployees = [];
+    }
+}
+
 // 初始化
 function initCustomersPage() {
     currentPage = 1;
-    Promise.all([loadTags(), loadSalesStages()]).then(() => loadCustomers());
+    Promise.all([loadTags(), loadSalesStages(), loadEmployees()]).then(() => loadCustomers());
 }
 
 document.addEventListener('DOMContentLoaded', () => {
