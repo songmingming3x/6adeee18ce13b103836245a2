@@ -163,7 +163,9 @@ function renderMembers() {
         const progress = m.level_progress || { percent: 0, need: 0, next_level: null };
         const frozen = m.status === 'frozen';
         const nextText = progress.next_level
-            ? `再采购 ¥${compactMoney(progress.need)} 升 ${progress.next_level.icon} ${progress.next_level.name}`
+            ? (progress.need > 0
+                ? `再采购 ¥${compactMoney(progress.need)} 升 ${progress.next_level.icon} ${progress.next_level.name}`
+                : '已达升级门槛，点「重算等级」更新')
             : '已是最高等级 👑';
 
         return `
@@ -440,7 +442,11 @@ function renderMemberDetail(m) {
                 <div class="member-progress-bar" style="width: ${progress.percent || 0}%; background: ${lv.color};"></div>
             </div>
             <div class="member-progress-text">
-                ${progress.next_level ? `再采购 ¥${compactMoney(progress.need)} 升至 ${progress.next_level.icon} ${progress.next_level.name}` : '已是最高等级 👑'}
+                ${progress.next_level
+                    ? (progress.need > 0
+                        ? `再采购 ¥${compactMoney(progress.need)} 升至 ${progress.next_level.icon} ${progress.next_level.name}`
+                        : '已达升级门槛，点「重算等级」更新')
+                    : '已是最高等级 👑'}
             </div>
         </div>
 
