@@ -2431,6 +2431,8 @@ def create_app():
         if order.status != 'pending':
             return jsonify({'error': '只有待确认状态的订单可以删除'}), 400
 
+        # 连同收款记录一起删除，避免留下孤立收款影响回款统计
+        Payment.query.filter_by(order_id=order.id).delete()
         db.session.delete(order)
         db.session.commit()
         return jsonify({'message': '删除成功'})
