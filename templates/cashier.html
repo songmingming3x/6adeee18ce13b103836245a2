@@ -65,12 +65,8 @@
                 <span>会员折扣 <span id="pos-member-level-tag" style="font-size: 11px;"></span></span>
                 <span id="pos-member-discount" style="color: var(--neon-green);">-¥0.00</span>
             </div>
-            <div class="pos-amount-row" id="pos-points-row" style="display: none;">
-                <span>积分抵现 <span id="pos-points-hint" style="font-size: 11px; color: var(--text-muted);"></span></span>
-                <span id="pos-points-discount" style="color: var(--neon-yellow);">-¥0.00</span>
-            </div>
             <div class="pos-amount-row" id="pos-member-pay-row" style="display: none;">
-                <span>会员预付款抵扣</span>
+                <span>会员余额抵扣</span>
                 <span id="pos-member-pay" style="color: var(--neon-cyan);">¥0.00</span>
             </div>
 
@@ -79,14 +75,9 @@
                 <span id="pos-total" style="font-size: 24px; font-weight: 700; color: var(--neon-pink);">¥0.00</span>
             </div>
 
-            <label class="pos-use-points hidden" id="pos-use-points-wrap">
-                <input type="checkbox" id="pos-use-points" checked onchange="calculateTotal()">
-                <span id="pos-use-points-label">使用积分抵现</span>
-            </label>
-
             <label class="pos-use-balance hidden" id="pos-use-balance-wrap">
                 <input type="checkbox" id="pos-use-balance" checked onchange="calculateTotal()">
-                <span>使用预付款抵扣（不足部分走所选支付方式）</span>
+                <span>使用会员余额支付（不足部分走所选支付方式）</span>
             </label>
 
             <!-- 支付方式 -->
@@ -139,11 +130,8 @@
             <div id="pos-success-order-no" style="font-size: 20px; font-weight: 700; font-family: var(--font-mono); color: var(--neon-cyan); margin-bottom: 16px;">-</div>
             <div style="font-size: 14px; color: var(--text-secondary); margin-bottom: 4px;">收款金额</div>
             <div id="pos-success-amount" style="font-size: 32px; font-weight: 700; color: var(--neon-pink); margin-bottom: 12px;">¥0.00</div>
-            <div id="pos-success-member-row" class="hidden" style="font-size: 12px; color: var(--neon-cyan); margin-bottom: 8px; font-family: var(--font-mono);">
-                预付款抵扣 <span id="pos-success-member">¥0.00</span> · 剩余 <span id="pos-success-balance">¥0.00</span>
-            </div>
-            <div id="pos-success-points-row" class="hidden" style="font-size: 12px; color: var(--neon-yellow); margin-bottom: 20px; font-family: var(--font-mono);">
-                本单返 <span id="pos-success-points-earned">0</span> 积分 · 现有 <span id="pos-success-points">0</span> 积分
+            <div id="pos-success-member-row" class="hidden" style="font-size: 12px; color: var(--neon-cyan); margin-bottom: 20px; font-family: var(--font-mono);">
+                会员余额抵扣 <span id="pos-success-member">¥0.00</span> · 卡内剩余 <span id="pos-success-balance">¥0.00</span>
             </div>
             <button class="btn btn-primary" style="width: 100%;" onclick="closePosSuccess()">
                 继续收银
@@ -154,5 +142,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/cashier.js?v=pos3"></script>
+<script src="/static/js/cashier.js?v=pos2"></script>
 {% endblock %}

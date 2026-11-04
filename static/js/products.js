@@ -929,11 +929,13 @@ function renderStockMovementTimeline(movements) {
         const isPositive = typeConfig.positive;
         const qtyPrefix = isPositive ? '+' : (isPositive === false ? '-' : '');
         const dateStr = formatDate(m.created_at);
-        // 后端时间为北京时间（naive），直接按本地时间解析
+        // 正确解析 UTC 时间为本地时间
         let timeStr = '';
         let fullDateStr = '';
         if (m.created_at) {
-            const d = new Date(m.created_at);
+            let ts = m.created_at;
+            if (!/Z|[+-]\d{2}:?\d{2}$/.test(ts)) ts += 'Z';
+            const d = new Date(ts);
             timeStr = d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
             fullDateStr = d.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' });
         }

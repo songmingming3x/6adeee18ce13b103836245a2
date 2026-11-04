@@ -1,0 +1,80 @@
+#!/bin/bash
+# ==========================================
+# CRM 客户关系管理系统 - Mac 启动脚本
+# ==========================================
+
+# 确定项目根目录（CRM.app 在项目目录内，所以往上 3 级）
+SCRIPT_DIR="$( cd "$( dirname "$0" )" && pwd )"
+APP_CONTENTS="$( cd "$SCRIPT_DIR/.." && pwd )"
+APP_BUNDLE="$( cd "$APP_CONTENTS/.." && pwd )"
+PROJECT_DIR="$( cd "$APP_BUNDLE/.." && pwd )"
+
+# 如果项目目录里没有 app.py，尝试 Resources 目录
+if [ ! -f "$PROJECT_DIR/app.py" ]; then
+    PROJECT_DIR="$APP_CONTENTS/Resources"
+fi
+
+cd "$PROJECT_DIR"
+
+# 日志和 PID 文件位置
+LOG_FILE="$HOME/Library/Logs/CRM.log"
+PID_DIR="$HOME/Library/Application Support/CRM"
+PID_FILE="$PID_DIR/crm.pid"
+
+# 创建必要目录
+mkdir -p "$PID_DIR"
+mkdir -p "$HOME/Library/Logs"
+
+# 检查是否已在运行
+if [ -f "$PID_FILE" ]; then
+    OLD_PID=$(cat "$PID_FILE")
+    if kill -0 "$OLD_PID" 2>/dev/null; then
+        # 已在运行，直接打开浏览器
+        open "http://127.0.0.1:5001"
+        exit 0
+    else
+        rm -f "$PID_FILE"
+    fi
+fi
+
+# 检查 Python3
+if ! command -v python3 &> /dev/null; then
+    osascript -e 'display dialog "未找到 Python 3，请先安装 Python 3。\n\n可以从 https://www.python.org/downloads/ 下载安装" buttons {"确定"} default button 1 with icon stop'
+    exit 1
+fi
+
+# 检查依赖是否安装
+if ! python3 -c "import flask" 2>/dev/null; then
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] 正在安装依赖..." >> "$LOG_FILE"
+    python3 -m pip install flask flask-sqlalchemy --quiet 2>> "$LOG_FILE"
+fi
+
+# 启动 Flask 服务
+echo "[$(date '+%Y-%m-%d %H:%M:%S')] 启动 CRM 系统 (端口 5001)..." >> "$LOG_FILE"
+echo "[$(date '+%Y-%m-%d %H:%M:%S')] 项目目录: $PROJECT_DIR" >> "$LOG_FILE"
+
+# 后台启动
+nohup python3 app.py >> "$LOG_FILE" 2>&1 &
+PID=$!
+echo $PID > "$PID_FILE"
+
+# 等待服务启动（最多等 15 秒）
+READY=0
+for i in {1..30}; do
+    if curl -s "http://127.0.0.1:5001" > /dev/null 2>&1; then
+        READY=1
+        break
+    fi
+    sleep 0.5
+done
+
+if [ $READY -eq 1 ]; then
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] 系统启动成功" >> "$LOG_FILE"
+    sleep 0.3
+    open "http://127.0.0.1:5001"
+else
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] 启动超时，请检查日志: $LOG_FILE" >> "$LOG_FILE"
+    osascript -e 'display dialog "CRM 系统启动失败，请查看日志文件了解详情。\n\n日志位置: ~/Library/Logs/CRM.log" buttons {"确定"} default button 1 with icon caution'
+fi
+
+exit 0
