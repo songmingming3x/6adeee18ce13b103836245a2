@@ -326,9 +326,7 @@ function renderShipmentsQuick(shipments) {
 // 渲染头部
 function renderHeader() {
     const c = customerData;
-    const tagsHTML = (c.tags || []).map(t =>
-        `<span class="tag" style="background: ${t.color}20; color: ${t.color};">${t.name}</span>`
-    ).join('');
+    const tagsHTML = (c.tags || []).map(t => tagChipHtml(t, '')).join('');
 
     const statusMap = {
         'active': { text: '活跃', color: '#10b981' },
@@ -886,9 +884,7 @@ function renderTags() {
         return;
     }
 
-    section.innerHTML = tags.map(t =>
-        `<span class="tag" style="background: ${t.color}20; color: ${t.color}; margin-bottom: 6px;">${t.name}</span>`
-    ).join('');
+    section.innerHTML = tags.map(t => tagChipHtml(t, '')).join('');
 }
 
 // 渲染关系统计
@@ -1176,7 +1172,7 @@ function openCustomerModal(customerId) {
     const tagsOptions = allTags.map(t =>
         `<label style="display: inline-flex; align-items: center; gap: 4px; margin-right: 12px; margin-bottom: 6px;">
             <input type="checkbox" value="${t.id}" name="tag_ids" class="tag-checkbox">
-            <span class="tag tag-sm" style="background: ${t.color}20; color: ${t.color};">${t.name}</span>
+            ${tagChipHtml(t)}
         </label>`
     ).join('');
 

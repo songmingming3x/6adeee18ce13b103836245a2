@@ -1,6 +1,8 @@
 import json
 from datetime import datetime
+from decimal import Decimal, ROUND_HALF_UP
 from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy.types import TypeDecorator
 
 try:
     from zoneinfo import ZoneInfo
@@ -28,6 +30,44 @@ def from_timestamp_cn(ts):
 
 db = SQLAlchemy()
 
+
+class Money(TypeDecorator):
+    """精确金额类型（SQLite 下最稳的折中方案）。
+
+    设计取舍：
+    - 底层用 NUMERIC(12, 2)，SQLite 没有原生 decimal，实际以 REAL 存储；
+    - 写入时把任何数值（float/str/Decimal）统一 quantize 到 0.01（ROUND_HALF_UP），
+      避免 0.1 + 0.2 这类二进制浮点误差被原样写进库；
+    - 读取时仍返回 float，保证项目里现有的大量 float 运算、`round()` 调用
+      以及 JSON 接口的数值形状完全不变（前端不需要改）。
+    - 如果全站改用「分」存整数，需要改动所有业务代码和接口出参，风险远大于收益，
+      因此选择「定点 2 位小数 + 读写两端都做量化」。
+    """
+    impl = db.Numeric(12, 2)
+    cache_ok = True
+
+    @staticmethod
+    def _as_money(value):
+        return Decimal(str(value)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return None
+        try:
+            return self._as_money(value)
+        except (ArithmeticError, ValueError, TypeError, AttributeError):
+            # 脏数据（如空串、'abc'）写库时按 0 处理，避免整条业务 500
+            return Decimal('0.00')
+
+    def process_result_value(self, value, dialect):
+        if value is None:
+            return None
+        try:
+            return float(self._as_money(value))
+        except (ArithmeticError, ValueError, TypeError, AttributeError):
+            return 0.0
+
+
 # 客户-标签 多对多关联表
 customer_tags = db.Table('customer_tags',
     db.Column('customer_id', db.Integer, db.ForeignKey('customer.id'), primary_key=True),
@@ -53,7 +93,7 @@ class Customer(db.Model):
     status = db.Column(db.String(20), default='active')  # active, inactive, potential
     sales_stage = db.Column(db.String(20), default='lead')  # 销售阶段：lead, interest, proposal, quotation, won, lost
     stage_changed_at = db.Column(db.DateTime)  # 最近一次阶段变更时间
-    estimated_value = db.Column(db.Float, default=0)  # 预计成交金额
+    estimated_value = db.Column(Money, default=0)  # 预计成交金额
     created_at = db.Column(db.DateTime, default=now_cn)
     updated_at = db.Column(db.DateTime, default=now_cn, onupdate=now_cn)
 
@@ -337,7 +377,7 @@ class Shipment(db.Model):
     status = db.Column(db.String(30), default='pending')  # pending, shipped, in_transit, out_for_delivery, delivered, exception
 
     # 物流费用
-    cost = db.Column(db.Float, default=0)
+    cost = db.Column(Money, default=0)
     currency = db.Column(db.String(10), default='CNY')
 
     # 备注
@@ -460,7 +500,7 @@ class Career(db.Model):
     end_date = db.Column(db.Date)  # 结束时间（null 表示当前在职）
     is_current = db.Column(db.Boolean, default=False)  # 是否当前在职
     location = db.Column(db.String(100))  # 工作地点
-    salary = db.Column(db.Float)  # 薪资（可选）
+    salary = db.Column(Money)  # 薪资（可选）
     description = db.Column(db.Text)  # 工作描述/职责
     achievements = db.Column(db.Text)  # 主要成就
     reason_for_leaving = db.Column(db.String(500))  # 离职原因
@@ -554,16 +594,16 @@ class Product(db.Model):
     supplier = db.Column(db.String(200))  # 供应商
 
     # 价格体系
-    cost_price = db.Column(db.Float, default=0)  # 成本价
-    list_price = db.Column(db.Float, default=0)  # 定价（吊牌价/建议零售价）
-    selling_price = db.Column(db.Float, default=0)  # 售价（实际售价）
-    discount = db.Column(db.Float, default=0)  # 折扣率（0-1，如0.8表示8折）
+    cost_price = db.Column(Money, default=0)  # 成本价
+    list_price = db.Column(Money, default=0)  # 定价（吊牌价/建议零售价）
+    selling_price = db.Column(Money, default=0)  # 售价（实际售价）
+    discount = db.Column(db.Float, default=0)  # 折扣率（0-1，如0.8表示8折）——比率，非金额，保持 Float
 
     # 库存
     stock = db.Column(db.Integer, default=0)  # 当前库存
     safety_stock = db.Column(db.Integer, default=0)  # 安全库存阈值
     shipped_quantity = db.Column(db.Integer, default=0)  # 累计出货量
-    shipped_amount = db.Column(db.Float, default=0)  # 累计出货金额
+    shipped_amount = db.Column(Money, default=0)  # 累计出货金额
 
     status = db.Column(db.String(20), default='active')  # active/discontinued/out_of_stock
     description = db.Column(db.Text)  # 产品描述
@@ -657,8 +697,8 @@ class StockMovement(db.Model):
     quantity = db.Column(db.Integer, nullable=False)  # 变动数量（正数）
     before_stock = db.Column(db.Integer, default=0)  # 变动前库存
     after_stock = db.Column(db.Integer, default=0)  # 变动后库存
-    unit_price = db.Column(db.Float, default=0)  # 单价（入库成本或出库售价）
-    total_amount = db.Column(db.Float, default=0)  # 总金额
+    unit_price = db.Column(Money, default=0)  # 单价（入库成本或出库售价）
+    total_amount = db.Column(Money, default=0)  # 总金额
     reason = db.Column(db.String(200))  # 原因/备注
     operator = db.Column(db.String(50))  # 操作人
     reference_no = db.Column(db.String(100))  # 关联单号（运单号/采购单号等）
@@ -746,7 +786,7 @@ class Contract(db.Model):
     owner_id = db.Column(db.Integer, db.ForeignKey('employee.id'), index=True)  # 归属销售
 
     # 合同金额
-    total_amount = db.Column(db.Float, default=0)  # 合同总金额
+    total_amount = db.Column(Money, default=0)  # 合同总金额
 
     # 期限
     start_date = db.Column(db.Date)  # 开始日期
@@ -856,10 +896,10 @@ class Order(db.Model):
     shipping_address = db.Column(db.String(500))
     
     # 金额
-    subtotal = db.Column(db.Float, default=0)  # 商品小计
-    discount = db.Column(db.Float, default=0)  # 折扣金额
-    shipping_fee = db.Column(db.Float, default=0)  # 运费
-    total_amount = db.Column(db.Float, default=0)  # 订单总金额
+    subtotal = db.Column(Money, default=0)  # 商品小计
+    discount = db.Column(Money, default=0)  # 折扣金额
+    shipping_fee = db.Column(Money, default=0)  # 运费
+    total_amount = db.Column(Money, default=0)  # 订单总金额
     
     # 状态
     status = db.Column(db.String(30), default='pending')  # pending, confirmed, shipped, completed, cancelled
@@ -875,10 +915,10 @@ class Order(db.Model):
 
     # 支付信息
     pay_method = db.Column(db.String(20), default='cash')  # cash/wechat/alipay/card/member
-    member_paid = db.Column(db.Float, default=0)  # 其中会员余额支付金额
+    member_paid = db.Column(Money, default=0)  # 其中会员余额支付金额
 
     # 应收管理
-    received_amount = db.Column(db.Float, default=0)   # 已收金额（收款单累计）
+    received_amount = db.Column(Money, default=0)   # 已收金额（收款单累计）
     due_date = db.Column(db.DateTime)                  # 应收到期日（按账期）
 
     created_at = db.Column(db.DateTime, default=now_cn)
@@ -997,8 +1037,8 @@ class OrderItem(db.Model):
     product_spec = db.Column(db.String(200))
     
     quantity = db.Column(db.Integer, default=1)  # 数量
-    unit_price = db.Column(db.Float, default=0)  # 单价
-    subtotal = db.Column(db.Float, default=0)  # 小计
+    unit_price = db.Column(Money, default=0)  # 单价
+    subtotal = db.Column(Money, default=0)  # 小计
     
     created_at = db.Column(db.DateTime, default=now_cn)
     
@@ -1218,10 +1258,10 @@ class Member(db.Model):
     level_locked = db.Column(db.Boolean, default=False)              # 锁定等级（不参与自动升降级）
     status = db.Column(db.String(20), default='active', index=True)  # active/frozen
 
-    balance = db.Column(db.Float, default=0)          # 预付款余额（可抵扣货款）
-    total_recharge = db.Column(db.Float, default=0)   # 累计充值
-    total_bonus = db.Column(db.Float, default=0)      # 累计赠送
-    total_consumed = db.Column(db.Float, default=0)   # 累计消费
+    balance = db.Column(Money, default=0)             # 预付款余额（可抵扣货款）
+    total_recharge = db.Column(Money, default=0)      # 累计充值
+    total_bonus = db.Column(Money, default=0)         # 累计赠送
+    total_consumed = db.Column(Money, default=0)      # 累计消费
     points = db.Column(db.Integer, default=0)         # 可用积分
 
     joined_at = db.Column(db.DateTime, default=now_cn)
@@ -1441,9 +1481,9 @@ class MemberTransaction(db.Model):
     member_id = db.Column(db.Integer, db.ForeignKey('member.id'), nullable=False, index=True)
 
     type = db.Column(db.String(20), default='recharge', index=True)
-    amount = db.Column(db.Float, default=0)        # 余额变动（已含符号，正加负减）
-    bonus = db.Column(db.Float, default=0)         # 本次赠送金额（充值时）
-    balance_after = db.Column(db.Float, default=0) # 变动后余额
+    amount = db.Column(Money, default=0)           # 余额变动（已含符号，正加负减）
+    bonus = db.Column(Money, default=0)            # 本次赠送金额（充值时）
+    balance_after = db.Column(Money, default=0)    # 变动后余额
     points_delta = db.Column(db.Integer, default=0)
     points_after = db.Column(db.Integer, default=0)
 
@@ -1488,7 +1528,7 @@ class Payment(db.Model):
     order_id = db.Column(db.Integer, db.ForeignKey('orders.id'), nullable=True, index=True)
     contract_id = db.Column(db.Integer, db.ForeignKey('contract.id'), nullable=True, index=True)
 
-    amount = db.Column(db.Float, default=0)
+    amount = db.Column(Money, default=0)
     direction = db.Column(db.String(10), default='in')  # in=收款 out=退款
     method = db.Column(db.String(20), default='transfer')
     paid_at = db.Column(db.DateTime, default=now_cn, index=True)
@@ -1637,9 +1677,9 @@ class Employee(db.Model):
     name = db.Column(db.String(100), nullable=False, index=True)
     phone = db.Column(db.String(50))
     position = db.Column(db.String(20), default='sales', index=True)
-    base_salary = db.Column(db.Float, default=0)       # 月薪
-    commission_rate = db.Column(db.Float, default=0)   # 提成比例（%），按回款
-    bonus = db.Column(db.Float, default=0)             # 月度奖金/补贴（手工）
+    base_salary = db.Column(Money, default=0)          # 月薪
+    commission_rate = db.Column(db.Float, default=0)   # 提成比例（%），按回款——比率，非金额，保持 Float
+    bonus = db.Column(Money, default=0)                # 月度奖金/补贴（手工）
     hire_date = db.Column(db.Date)
     status = db.Column(db.String(20), default='active', index=True)
     notes = db.Column(db.Text)
@@ -1691,9 +1731,9 @@ class Approval(db.Model):
     type = db.Column(db.String(20), default='discount', index=True)
     order_id = db.Column(db.Integer, db.ForeignKey('orders.id'), nullable=True, index=True)
     employee_id = db.Column(db.Integer, db.ForeignKey('employee.id'), nullable=True, index=True)
-    discount_amount = db.Column(db.Float, default=0)
-    original_amount = db.Column(db.Float, default=0)
-    final_amount = db.Column(db.Float, default=0)
+    discount_amount = db.Column(Money, default=0)
+    original_amount = db.Column(Money, default=0)
+    final_amount = db.Column(Money, default=0)
     reason = db.Column(db.String(300))
     status = db.Column(db.String(20), default='pending', index=True)
     decided_by = db.Column(db.String(100))
@@ -1753,7 +1793,7 @@ class Expense(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     category = db.Column(db.String(20), default='other', index=True)
-    amount = db.Column(db.Float, default=0)
+    amount = db.Column(Money, default=0)
     expense_date = db.Column(db.DateTime, default=now_cn, index=True)
     note = db.Column(db.String(300))
     supplier = db.Column(db.String(100))
@@ -1800,8 +1840,8 @@ class MonthlyPlan(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     month = db.Column(db.String(7), unique=True, nullable=False, index=True)  # YYYY-MM
-    planned_purchase = db.Column(db.Float, default=0)
-    planned_revenue = db.Column(db.Float, default=0)
+    planned_purchase = db.Column(Money, default=0)
+    planned_revenue = db.Column(Money, default=0)
     note = db.Column(db.String(300))
     created_at = db.Column(db.DateTime, default=now_cn)
     updated_at = db.Column(db.DateTime, default=now_cn, onupdate=now_cn)
@@ -1824,7 +1864,7 @@ class Budget(db.Model):
     period_type = db.Column(db.String(10), default='month', index=True)  # month/quarter/year
     month = db.Column(db.String(7), nullable=False, index=True)          # 周期 key：2026-11 / 2026-Q4 / 2026
     category = db.Column(db.String(20), nullable=False)
-    amount = db.Column(db.Float, default=0)
+    amount = db.Column(Money, default=0)
     created_at = db.Column(db.DateTime, default=now_cn)
     updated_at = db.Column(db.DateTime, default=now_cn, onupdate=now_cn)
 
@@ -1847,7 +1887,7 @@ class ReturnItem(db.Model):
     product_id = db.Column(db.Integer, db.ForeignKey('product.id'), nullable=False, index=True)
     product_name = db.Column(db.String(200))
     quantity = db.Column(db.Integer, default=0)
-    unit_price = db.Column(db.Float, default=0)
+    unit_price = db.Column(Money, default=0)
     created_at = db.Column(db.DateTime, default=now_cn)
 
     order = db.relationship('Order', backref=db.backref('return_items', lazy='dynamic'))

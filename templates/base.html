@@ -8,8 +8,13 @@
 </head>
 <body>
     <div class="app-container">
+        <!-- 移动端汉堡按钮 + 侧栏遮罩（≤768px 生效，桌面端隐藏） -->
+        <button class="mobile-menu-btn" id="mobile-menu-btn" aria-label="打开菜单"
+                onclick="toggleSidebar()">☰</button>
+        <div class="sidebar-overlay" id="sidebar-overlay" onclick="closeSidebar()"></div>
+
         <!-- 侧边栏 -->
-        <aside class="sidebar">
+        <aside class="sidebar" id="app-sidebar">
             <div class="sidebar-header">
                 <div class="logo">
                     <span class="logo-icon">👥</span>

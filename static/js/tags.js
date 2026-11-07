@@ -32,13 +32,14 @@ function renderTags() {
 
     grid.innerHTML = tags.map(t => `
         <div class="tag-card">
-            <span class="tag" style="background: ${t.color}20; color: ${t.color}; font-size: 14px; padding: 4px 10px;">
+            <span class="tag" style="background: ${safeColor(t.color)}20; color: ${safeColor(t.color)}; font-size: 14px; padding: 4px 10px;">
                 ${escapeHtml(t.name)}
             </span>
             <div class="flex items-center gap-2">
                 <span class="tag-count">${t.customer_count} 客户</span>
                 <button class="btn btn-icon btn-sm" onclick="openTagModal(${t.id})" title="编辑">✏️</button>
-                <button class="btn btn-icon btn-sm" onclick="deleteTag(${t.id}, '${escapeHtml(t.name)}')" title="删除" style="color: #ef4444;">🗑️</button>
+                <button class="btn btn-icon btn-sm" data-name="${escapeHtml(t.name)}"
+                        onclick="deleteTag(${t.id}, this.dataset.name)" title="删除" style="color: #ef4444;">🗑️</button>
             </div>
         </div>
     `).join('');
@@ -58,11 +59,11 @@ function openTagModal(tagId = null) {
             <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                 ${['#ef4444', '#f97316', '#f59e0b', '#84cc16', '#10b981', '#06b6d4', '#3b82f6', '#6366f1', '#8b5cf6', '#ec4899'].map(color => `
                     <button type="button" class="color-btn" data-color="${color}"
-                            style="width: 28px; height: 28px; border-radius: 50%; border: 2px solid ${tag && tag.color === color ? '#1f2937' : 'transparent'}; background: ${color}; cursor: pointer;"
+                            style="width: 28px; height: 28px; border-radius: 50%; border: 2px solid ${tag && safeColor(tag.color) === color ? '#1f2937' : 'transparent'}; background: ${color}; cursor: pointer;"
                             onclick="selectColor('${color}')"></button>
                 `).join('')}
             </div>
-            <input type="hidden" id="tag-color" value="${tag ? tag.color : '#3b82f6'}">
+            <input type="hidden" id="tag-color" value="${tag ? safeColor(tag.color) : '#3b82f6'}">
         </div>
     `;
 

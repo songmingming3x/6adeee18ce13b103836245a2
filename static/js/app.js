@@ -8,6 +8,27 @@ function escapeHtml(str) {
     return div.innerHTML;
 }
 
+// 颜色白名单：只接受 #RGB / #RRGGBB 或 rgb()/rgba() 数字形式，非法值回落默认色。
+// 标签颜色来自用户输入，直接拼进 style 属性会有注入风险，统一走这里。
+function safeColor(color, fallback = '#3b82f6') {
+    if (typeof color !== 'string') return fallback;
+    const c = color.trim();
+    if (/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(c)) return c;
+    if (/^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(?:,\s*(?:0|1|0?\.\d+)\s*)?\)$/.test(c)) return c;
+    return fallback;
+}
+
+// 标签 chip 的统一输出：名称转义 + 颜色白名单
+function tagChipHtml(tag, extraClass = 'tag-sm') {
+    const name = escapeHtml((tag && tag.name) || '');
+    let color = safeColor(tag && tag.color);
+    if (/^#[0-9a-fA-F]{3}$/.test(color)) {
+        color = '#' + color.slice(1).split('').map(ch => ch + ch).join('');
+    }
+    const bg = /^#[0-9a-fA-F]{6}$/.test(color) ? color + '20' : 'rgba(59, 130, 246, 0.13)';
+    return `<span class="tag ${extraClass}" style="background: ${bg}; color: ${color};">${name}</span>`;
+}
+
 // 获取姓名首字
 function getInitials(name) {
     if (!name) return '?';
@@ -343,4 +364,29 @@ document.addEventListener('DOMContentLoaded', () => {
     maybeAutoOpenReminders();
     // 每分钟刷新角标
     setInterval(() => loadReminders(true), 60000);
+});
+
+// ========== 移动端抽屉侧栏 ==========
+function toggleSidebar() {
+    const sidebar = document.getElementById('app-sidebar');
+    const overlay = document.getElementById('sidebar-overlay');
+    if (!sidebar) return;
+    const willOpen = !sidebar.classList.contains('open');
+    sidebar.classList.toggle('open', willOpen);
+    if (overlay) overlay.classList.toggle('open', willOpen);
+    document.body.style.overflow = willOpen ? 'hidden' : '';
+}
+
+function closeSidebar() {
+    const sidebar = document.getElementById('app-sidebar');
+    const overlay = document.getElementById('sidebar-overlay');
+    if (sidebar) sidebar.classList.remove('open');
+    if (overlay) overlay.classList.remove('open');
+    document.body.style.overflow = '';
+}
+
+// 移动端点击任意菜单项后自动收起侧栏
+document.addEventListener('click', (e) => {
+    if (window.innerWidth > 768) return;
+    if (e.target.closest('.sidebar .nav-item')) closeSidebar();
 });

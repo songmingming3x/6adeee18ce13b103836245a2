@@ -4195,3 +4195,130 @@ input[type="range"]::-webkit-slider-thumb {
 .strip-item:hover { border-color: var(--neon-cyan); }
 .strip-item span { font-size: 10px; color: var(--text-muted); }
 .strip-item strong { font-size: 13px; color: var(--text-primary); font-family: var(--font-mono); }
+
+/* ==========================================================
+   移动端适配（≤768px）：侧栏改为抽屉式，内容区占满宽度
+   ========================================================== */
+.mobile-menu-btn,
+.sidebar-overlay {
+    display: none;
+}
+
+@media (max-width: 768px) {
+    body {
+        overflow-x: hidden;
+    }
+
+    /* 汉堡按钮 */
+    .mobile-menu-btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: fixed;
+        top: 10px;
+        left: 10px;
+        width: 42px;
+        height: 42px;
+        z-index: 120;
+        font-size: 20px;
+        line-height: 1;
+        color: var(--neon-cyan);
+        background: rgba(8, 10, 24, 0.94);
+        border: 1px solid var(--neon-cyan);
+        border-radius: 6px;
+        cursor: pointer;
+    }
+
+    /* 侧栏：默认移出屏幕，加 .open 后滑入 */
+    .sidebar {
+        width: min(82vw, 300px);
+        transform: translateX(-100%);
+        transition: transform 0.25s ease;
+        z-index: 130;
+        overflow-y: auto;
+    }
+    .sidebar.open {
+        transform: translateX(0);
+    }
+
+    /* 遮罩 */
+    .sidebar-overlay {
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 125;
+        background: rgba(0, 0, 0, 0.62);
+    }
+    .sidebar-overlay.open {
+        display: block;
+    }
+
+    .main-content {
+        margin-left: 0;
+        padding: 62px 14px 24px;
+        overflow-x: hidden;
+    }
+
+    .page-header {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 10px;
+        margin-bottom: 20px;
+    }
+    .page-title {
+        font-size: 19px;
+        letter-spacing: 1px;
+    }
+    .page-title::before {
+        margin-right: 6px;
+    }
+    .page-subtitle {
+        margin-left: 0;
+    }
+
+    /* 表格容器横向滚动，避免把整页撑宽 */
+    .table-container {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    /* 两列布局在窄屏统一变单列 */
+    .form-row,
+    .form-grid-2,
+    .detail-grid {
+        grid-template-columns: 1fr;
+    }
+
+    /* 分页条换行居中，不溢出 */
+    .pagination {
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 6px;
+    }
+
+    /* 表单控件不超出屏幕 */
+    input,
+    select,
+    textarea {
+        max-width: 100%;
+    }
+
+    /* 弹窗占满可用宽度 */
+    .modal {
+        width: calc(100vw - 20px) !important;
+        max-width: calc(100vw - 20px) !important;
+    }
+}
+
+@media (max-width: 375px) {
+    .main-content {
+        padding: 58px 10px 20px;
+    }
+    .btn {
+        padding: 8px 12px;
+        font-size: 11px;
+    }
+    .page-title {
+        font-size: 17px;
+    }
+}

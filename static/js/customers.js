@@ -45,7 +45,7 @@ async function loadTags() {
         const select = document.getElementById('filter-tag');
         select.innerHTML = '<option value="">全部标签</option>';
         allTags.forEach(tag => {
-            select.innerHTML += `<option value="${tag.id}">${tag.name}</option>`;
+            select.innerHTML += `<option value="${tag.id}">${escapeHtml(tag.name)}</option>`;
         });
     } catch (e) {
         console.error('加载标签失败', e);
@@ -126,9 +126,7 @@ function renderCustomerGrid(customers) {
     }
 
     grid.innerHTML = customers.map(c => {
-        const tagsHTML = (c.tags || []).slice(0, 3).map(t =>
-            `<span class="tag tag-sm" style="background: ${t.color}20; color: ${t.color};">${t.name}</span>`
-        ).join('');
+        const tagsHTML = (c.tags || []).slice(0, 3).map(t => tagChipHtml(t)).join('');
 
         const priorityDots = Array(5).fill(0).map((_, i) =>
             `<span class="priority-dot ${i < c.priority ? 'active' : ''}"></span>`
@@ -160,7 +158,7 @@ function renderCustomerGrid(customers) {
                     </div>
                     <div class="card-actions" style="display: flex; gap: 6px;">
                         <button class="btn btn-xs" onclick="event.stopPropagation(); openCustomerModal(${c.id})" title="编辑">✏️</button>
-                        <button class="btn btn-xs btn-danger" onclick="event.stopPropagation(); deleteCustomer(${c.id}, '${escapeHtml(c.name)}')" title="删除">🗑️</button>
+                        <button class="btn btn-xs btn-danger" data-name="${escapeHtml(c.name)}" onclick="event.stopPropagation(); deleteCustomer(${c.id}, this.dataset.name)" title="删除">🗑️</button>
                     </div>
                 </div>
             </div>
@@ -183,9 +181,7 @@ function renderCustomerTable(customers) {
     }
 
     tbody.innerHTML = customers.map(c => {
-        const tagsHTML = (c.tags || []).map(t =>
-            `<span class="tag tag-sm" style="background: ${t.color}20; color: ${t.color};">${t.name}</span>`
-        ).join('');
+        const tagsHTML = (c.tags || []).map(t => tagChipHtml(t)).join('');
 
         return `
             <tr>
@@ -213,7 +209,7 @@ function renderCustomerTable(customers) {
                 <td style="color: #9ca3af; font-size: 12px;">${formatDate(c.updated_at)}</td>
                 <td>
                     <button class="btn btn-sm" onclick="event.stopPropagation(); goToDetail(${c.id})">查看</button>
-                    <button class="btn btn-sm btn-danger" onclick="event.stopPropagation(); deleteCustomer(${c.id}, '${escapeHtml(c.name)}')">删除</button>
+                    <button class="btn btn-sm btn-danger" data-name="${escapeHtml(c.name)}" onclick="event.stopPropagation(); deleteCustomer(${c.id}, this.dataset.name)">删除</button>
                 </td>
             </tr>
         `;
@@ -289,7 +285,7 @@ function openCustomerModal(customerId = null) {
     const tagsOptions = allTags.map(t =>
         `<label style="display: inline-flex; align-items: center; gap: 4px; margin-right: 12px; margin-bottom: 6px;">
             <input type="checkbox" value="${t.id}" name="tag_ids" class="tag-checkbox">
-            <span class="tag tag-sm" style="background: ${t.color}20; color: ${t.color};">${t.name}</span>
+            ${tagChipHtml(t)}
         </label>`
     ).join('');
 
