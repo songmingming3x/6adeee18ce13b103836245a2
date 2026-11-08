@@ -65,7 +65,7 @@ function renderLastBackup() {
     const d = new Date(iso);
     const pad = n => String(n).padStart(2, '0');
     el.textContent = `本机最近备份：${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-    el.style.color = 'var(--neon-green)';
+    el.style.color = 'var(--text-primary)';
 }
 
 // ---------- 导出 ----------
@@ -243,6 +243,7 @@ function renderImportResult(kind, data) {
         <div class="import-result">
             <div class="import-result-head">
                 <span class="ok">✅ 新增 ${data.created}</span>
+                ${data.updated ? `<span class="ok">🧾 补全信用代码 ${data.updated}</span>` : ''}
                 <span class="skip">⏭ 跳过 ${data.skipped}</span>
                 <span class="${data.error_count ? 'err' : ''}">⚠️ 失败 ${data.error_count}</span>
             </div>

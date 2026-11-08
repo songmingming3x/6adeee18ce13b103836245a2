@@ -8,6 +8,9 @@ from sqlalchemy.exc import IntegrityError
 from config import Config
 from migrate import run_startup_migrations
 from models import db, Customer, Relationship, Tag, Interaction, RELATIONSHIP_TYPES, CustomerProfile, RADAR_METRICS, Shipment, TrackingEvent, SHIPMENT_STATUS, Product, StockMovement, PRODUCT_STATUS, STOCK_MOVEMENT_TYPES, Career, Order, OrderItem, ORDER_STATUS, Contract, CONTRACT_STATUS
+from models import CustomerPrice
+from models import (Account, FundFlow, ACCOUNT_KINDS, ACCOUNT_HOLDERS,
+                    FUND_DIRECTIONS, FUND_CATEGORIES, FUND_METHODS)
 from models import (now_cn, from_timestamp_cn, Member, MemberTransaction, MEMBER_LEVELS, MEMBER_STATUS,
                     Payment, FollowUp, ContractAttachment, PAYMENT_STATUS, PAYMENT_METHODS, FOLLOWUP_STATUS,
                     Employee, Approval, EMPLOYEE_POSITIONS, EMPLOYEE_STATUS, APPROVAL_STATUS,
@@ -22,6 +25,85 @@ try:
     HAS_PINYIN = True
 except ImportError:
     HAS_PINYIN = False
+
+
+# 合同模板默认值（源自「订购合同」模板，可在新建合同时逐项修改）
+CONTRACT_PARTY_B_DEFAULTS = {
+    'name': '河南羽中仙商贸有限公司',
+    'bank': '平安银行郑州郑汴路支行',
+    'account': '15789373550097',
+    'tax_no': '91410105MAD85QKE8F',
+}
+
+CONTRACT_TERMS_DEFAULTS = {
+    'quality': (
+        '1、乙方所供货品必须全新、无次品，选用面料的内在质量、外观质量均符合国家质量标准及服装行业现行规范。\n'
+        '2、验收标准：乙方货物到达甲方时，甲方对货物的外观质量和包装进行检查；甲方根据产品质量规范标准验收，'
+        '并及时（三个工作日内）提出异议（未提出异议则产品符合甲方要求），乙方在三个工作日内更换有质量问题的产品，'
+        '如货品确有较大质量问题乙方需退回全部供货产品，并赔偿甲方相关经济损失。'
+    ),
+    'delivery': (
+        '1、乙方以汽运方式发货至甲方指定地点，并负责相关运费。运输过程中货物毁损、灭失等各种风险均由乙方承担责任。'
+    ),
+    'settlement': (
+        '合同生效后，甲方支付合同全款到乙方账户，乙方收到款项后安排发货，甲方货物验收后通知乙方开具发票给甲方。'
+    ),
+    'supply_days': 5,
+    'penalty_rate': 5,
+    'guarantee': '如需提供担保，另立合同担保书、作为本合同附件。',
+    'dispute': 'negotiate',
+    'effective': (
+        '1、合同经双方签字盖章后生效，对双方均具法律效力；\n'
+        '2、本合同未尽事宜有双方另行协商签订补充协议；\n'
+        '3、本合同一式贰份，甲乙双方各执壹份，无合同副本。'
+    ),
+}
+
+CONTRACT_DISPUTE_OPTIONS = [
+    {'key': 'negotiate', 'label': '双方协商解决或按相关合同法依法解决',
+     'text': '双方协商解决或按相关合同法依法解决。'},
+    {'key': 'litigation_a', 'label': '向甲方所在地人民法院提起诉讼',
+     'text': '双方协商解决；协商不成的，任何一方均可向甲方所在地人民法院提起诉讼。'},
+    {'key': 'litigation_b', 'label': '向乙方所在地人民法院提起诉讼',
+     'text': '双方协商解决；协商不成的，任何一方均可向乙方所在地人民法院提起诉讼。'},
+    {'key': 'arbitration', 'label': '提交仲裁委员会仲裁',
+     'text': '双方协商解决；协商不成的，提交双方约定的仲裁委员会仲裁。'},
+]
+
+
+def _cn_number(n):
+    """小整数转中文（0~99），用于「万分之五」这类条款文案。"""
+    try:
+        n = int(n)
+    except (TypeError, ValueError):
+        return str(n)
+    digits = '零一二三四五六七八九'
+    if n < 10:
+        return digits[n]
+    if n < 20:
+        return '十' + (digits[n % 10] if n % 10 else '')
+    if n < 100:
+        return digits[n // 10] + '十' + (digits[n % 10] if n % 10 else '')
+    return str(n)
+
+def _contract_terms_payload(raw):
+    """把前端传来的条款数据先与默认值合并，再做类型收敛。"""
+    terms = dict(CONTRACT_TERMS_DEFAULTS)
+    if isinstance(raw, dict):
+        for key in ('quality', 'delivery', 'settlement', 'guarantee', 'effective', 'dispute'):
+            if raw.get(key) is not None:
+                terms[key] = str(raw[key])
+        for key, cast in (('supply_days', int), ('penalty_rate', float)):
+            if raw.get(key) is not None:
+                try:
+                    terms[key] = cast(raw[key])
+                except (TypeError, ValueError):
+                    pass
+    if terms.get('supply_days', 0) < 0:
+        terms['supply_days'] = 0
+    if terms.get('penalty_rate', 0) < 0:
+        terms['penalty_rate'] = 0
+    return terms
 
 
 def _name_pinyin_key(customer):
@@ -90,8 +172,9 @@ def create_app():
     app = Flask(__name__)
     app.config.from_object(Config)
 
-    # 确保 instance 目录存在
-    os.makedirs(os.path.join(app.root_path, 'instance'), exist_ok=True)
+    # 数据目录（数据库 / 密钥 / 合同附件）刻意放在 App 包之外，
+    # 这样「安装到应用程序」整包替换时不会连用户数据一起删掉。
+    os.makedirs(app.config['DATA_DIR'], exist_ok=True)
 
     db.init_app(app)
 
@@ -174,9 +257,26 @@ def create_app():
         customer_columns = [c['name'] for c in inspector.get_columns('customer')]
         if 'owner_id' not in customer_columns:
             db.session.execute(db.text("ALTER TABLE customer ADD COLUMN owner_id INTEGER"))
+        # 开票税号（可为空）
+        if 'tax_no' not in customer_columns:
+            db.session.execute(db.text("ALTER TABLE customer ADD COLUMN tax_no VARCHAR(50) DEFAULT ''"))
         contract_columns = [c['name'] for c in inspector.get_columns('contract')]
         if 'owner_id' not in contract_columns:
             db.session.execute(db.text("ALTER TABLE contract ADD COLUMN owner_id INTEGER"))
+        # 合同模板结构化：甲乙方抬头 + 开户信息 + 条款 JSON
+        contract_new_cols = {
+            'party_a_company': "VARCHAR(200) DEFAULT ''",
+            'party_a_phone': "VARCHAR(50) DEFAULT ''",
+            'party_a_address': "VARCHAR(500) DEFAULT ''",
+            'party_a_tax_no': "VARCHAR(50) DEFAULT ''",
+            'party_b_tax_no': "VARCHAR(50) DEFAULT ''",
+            'party_b_bank': "VARCHAR(200) DEFAULT ''",
+            'party_b_account': "VARCHAR(80) DEFAULT ''",
+            'terms_json': "TEXT DEFAULT '{}'",
+        }
+        for col, ddl in contract_new_cols.items():
+            if col not in contract_columns:
+                db.session.execute(db.text(f"ALTER TABLE contract ADD COLUMN {col} {ddl}"))
         db.session.commit()
 
         # member 表：B2B 等级体系升级（v1~v5）+ 等级锁定字段
@@ -225,11 +325,11 @@ def create_app():
         # 如果没有标签，创建一些默认标签
         if Tag.query.count() == 0:
             default_tags = [
-                {'name': '重要客户', 'color': '#ef4444'},
-                {'name': '潜在客户', 'color': '#f59e0b'},
-                {'name': '合作伙伴', 'color': '#10b981'},
-                {'name': '待跟进', 'color': '#3b82f6'},
-                {'name': 'VIP', 'color': '#8b5cf6'},
+                {'name': '重要客户', 'color': '#D70015'},
+                {'name': '潜在客户', 'color': '#B45309'},
+                {'name': '合作伙伴', 'color': '#1B7F3B'},
+                {'name': '待跟进', 'color': '#0063CC'},
+                {'name': 'VIP', 'color': '#6D28D9'},
             ]
             for t in default_tags:
                 tag = Tag(name=t['name'], color=t['color'])
@@ -244,6 +344,16 @@ def create_app():
     def _template_exists(name):
         import os
         return os.path.exists(os.path.join(app.template_folder, name))
+
+    @app.template_global()
+    def asset(path):
+        """静态资源地址 + 文件修改时间做版本号，避免改完前端还吃浏览器缓存。"""
+        full = os.path.join(app.static_folder, path.lstrip('/'))
+        try:
+            version = int(os.path.getmtime(full))
+        except OSError:
+            version = 1
+        return f'/static/{path.lstrip("/")}?v={version}'
 
     @app.errorhandler(404)
     def not_found(e):
@@ -387,6 +497,7 @@ def create_app():
         customer = Customer(
             name=data['name'],
             company=data.get('company', ''),
+            tax_no=data.get('tax_no', ''),
             title=data.get('title', ''),
             phone=data.get('phone', ''),
             email=data.get('email', ''),
@@ -419,6 +530,7 @@ def create_app():
 
         customer.name = data.get('name', customer.name)
         customer.company = data.get('company', customer.company)
+        customer.tax_no = data.get('tax_no', customer.tax_no)
         customer.title = data.get('title', customer.title)
         customer.phone = data.get('phone', customer.phone)
         customer.email = data.get('email', customer.email)
@@ -686,12 +798,12 @@ def create_app():
     # ========== API: 销售阶段 ==========
 
     SALES_STAGES = [
-        {'key': 'lead',      'label': '线索',   'step': 0, 'color': '#94a3b8', 'icon': '🎯'},
-        {'key': 'interest',  'label': '意向',   'step': 1, 'color': '#3b82f6', 'icon': '💡'},
-        {'key': 'proposal',  'label': '方案',   'step': 2, 'color': '#8b5cf6', 'icon': '📋'},
-        {'key': 'quotation', 'label': '报价',   'step': 3, 'color': '#f59e0b', 'icon': '💰'},
-        {'key': 'won',       'label': '成交',   'step': 4, 'color': '#10b981', 'icon': '🎉'},
-        {'key': 'lost',      'label': '流失',   'step': -1, 'color': '#ef4444', 'icon': '💔'},
+        {'key': 'lead',      'label': '线索',   'step': 0, 'color': '#5B6470', 'icon': '🎯'},
+        {'key': 'interest',  'label': '意向',   'step': 1, 'color': '#0063CC', 'icon': '💡'},
+        {'key': 'proposal',  'label': '方案',   'step': 2, 'color': '#6D28D9', 'icon': '📋'},
+        {'key': 'quotation', 'label': '报价',   'step': 3, 'color': '#B45309', 'icon': '💰'},
+        {'key': 'won',       'label': '成交',   'step': 4, 'color': '#1B7F3B', 'icon': '🎉'},
+        {'key': 'lost',      'label': '流失',   'step': -1, 'color': '#D70015', 'icon': '💔'},
     ]
 
     @app.route('/api/sales-stages', methods=['GET'])
@@ -806,7 +918,7 @@ def create_app():
         if existing:
             return jsonify({'error': '标签已存在'}), 400
 
-        tag = Tag(name=name, color=data.get('color', '#3b82f6'))
+        tag = Tag(name=name, color=data.get('color', '#0063CC'))
         db.session.add(tag)
         db.session.commit()
         return jsonify(tag.to_dict()), 201
@@ -1207,10 +1319,11 @@ def create_app():
         """创建新产品"""
         data = request.get_json()
 
-        # 自动生成 SKU
-        sku = data.get('sku', '').strip()
+        # 自动生成 SKU（加随机后缀：同一秒内连续建多个产品时，纯时间戳会撞车）
+        sku = (data.get('sku') or '').strip()
         if not sku:
-            sku = f'PRD{datetime.now().strftime("%Y%m%d%H%M%S")}'
+            import secrets
+            sku = f'PRD{datetime.now().strftime("%Y%m%d%H%M%S")}{secrets.token_hex(2).upper()}'
 
         # 检查 SKU 唯一性
         if Product.query.filter_by(sku=sku).first():
@@ -2134,6 +2247,15 @@ def create_app():
         data['payment_summary'] = _contract_payment_summary(contract)
         return jsonify(data)
 
+    @app.route('/api/contracts/defaults', methods=['GET'])
+    def contract_defaults():
+        """新建合同时的默认值：乙方（供方）抬头、开户信息、条款文案。"""
+        return jsonify({
+            'party_b': CONTRACT_PARTY_B_DEFAULTS,
+            'terms': CONTRACT_TERMS_DEFAULTS,
+            'dispute_options': CONTRACT_DISPUTE_OPTIONS,
+        })
+
     @app.route('/api/contracts', methods=['POST'])
     def create_contract():
         """创建合同"""
@@ -2187,16 +2309,24 @@ def create_app():
                 start_date=start_date,
                 end_date=end_date,
                 status=data.get('status', 'draft'),
-                party_b_name=data.get('party_b_name', ''),
+                party_a_company=data.get('party_a_company') or customer.company or customer.name,
+                party_a_phone=data.get('party_a_phone') or customer.phone or '',
+                party_a_address=data.get('party_a_address') or customer.address or '',
+                party_a_tax_no=data.get('party_a_tax_no', '') or '',
+                party_b_name=data.get('party_b_name') or CONTRACT_PARTY_B_DEFAULTS['name'],
                 party_b_contact=data.get('party_b_contact', ''),
                 party_b_phone=data.get('party_b_phone', ''),
                 party_b_address=data.get('party_b_address', ''),
+                party_b_tax_no=data.get('party_b_tax_no') or CONTRACT_PARTY_B_DEFAULTS['tax_no'],
+                party_b_bank=data.get('party_b_bank') or CONTRACT_PARTY_B_DEFAULTS['bank'],
+                party_b_account=data.get('party_b_account') or CONTRACT_PARTY_B_DEFAULTS['account'],
                 party_a_signatory=data.get('party_a_signatory', ''),
                 party_b_signatory=data.get('party_b_signatory', ''),
                 notes=data.get('notes', ''),
                 owner_id=data.get('owner_id') or customer.owner_id,
             )
             contract.items = items
+            contract.terms = _contract_terms_payload(data.get('terms'))
 
             # 签署日期
             signed_str = data.get('signed_date')
@@ -2238,10 +2368,15 @@ def create_app():
         if 'signed_date' in data and data['signed_date']:
             contract.signed_date = datetime.strptime(data['signed_date'], '%Y-%m-%d').date()
 
-        for field in ['party_b_name', 'party_b_contact', 'party_b_phone',
-                      'party_b_address', 'party_a_signatory', 'party_b_signatory', 'notes']:
+        for field in ['party_a_company', 'party_a_phone', 'party_a_address', 'party_a_tax_no',
+                      'party_b_name', 'party_b_contact', 'party_b_phone', 'party_b_address',
+                      'party_b_tax_no', 'party_b_bank', 'party_b_account',
+                      'party_a_signatory', 'party_b_signatory', 'notes']:
             if field in data:
                 setattr(contract, field, data[field])
+
+        if 'terms' in data:
+            contract.terms = _contract_terms_payload(data['terms'])
 
         # 更新商品明细
         if 'items' in data:
@@ -2272,168 +2407,186 @@ def create_app():
 
     @app.route('/api/contracts/<int:contract_id>/export', methods=['GET'])
     def export_contract(contract_id):
-        """导出Word合同"""
+        """按「订购合同」模板导出 Word（九条条款 + 产品明细 + 双方落款）"""
         contract = Contract.query.get_or_404(contract_id)
         customer = contract.customer
+        terms = contract.terms or {}
 
         from docx import Document
         from docx.shared import Pt, Cm, RGBColor
         from docx.enum.text import WD_ALIGN_PARAGRAPH
+        from docx.enum.table import WD_TABLE_ALIGNMENT
         from docx.oxml.ns import qn
 
         doc = Document()
 
-        # 设置默认中文字体
-        doc.styles['Normal'].font.name = '宋体'
-        doc.styles['Normal']._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
-        doc.styles['Normal'].font.size = Pt(12)
+        style = doc.styles['Normal']
+        style.font.name = '宋体'
+        style._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+        style.font.size = Pt(11)
 
-        # 标题
-        title = doc.add_heading(contract.title or '购销合同', level=0)
-        title.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        for run in title.runs:
-            run.font.name = '黑体'
-            run._element.rPr.rFonts.set(qn('w:eastAsia'), '黑体')
-            run.font.size = Pt(22)
-            run.font.color.rgb = RGBColor(0, 0, 0)
+        def para(text='', bold=False, size=11, align=None, first_indent=False, after=4):
+            p = doc.add_paragraph()
+            if align is not None:
+                p.alignment = align
+            if first_indent:
+                p.paragraph_format.first_line_indent = Pt(22)
+            p.paragraph_format.space_after = Pt(after)
+            run = p.add_run(text)
+            run.bold = bold
+            run.font.size = Pt(size)
+            run.font.name = '宋体'
+            run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+            return p
 
-        # 合同编号
-        no_p = doc.add_paragraph()
-        no_p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-        no_run = no_p.add_run(f'合同编号：{contract.contract_no}')
-        no_run.font.size = Pt(11)
+        def clause(title, body):
+            if not body:
+                return
+            para(title, bold=True, size=12, after=2)
+            for line in str(body).split('\n'):
+                if line.strip():
+                    para(line.strip(), first_indent=True, after=2)
+            doc.add_paragraph().paragraph_format.space_after = Pt(2)
 
-        doc.add_paragraph()  # 空行
+        # ---------- 标题 ----------
+        para(contract.title or '订 购 合 同', bold=True, size=20,
+             align=WD_ALIGN_PARAGRAPH.CENTER, after=6)
+        para(f'合同编号：{contract.contract_no}', size=10, align=WD_ALIGN_PARAGRAPH.RIGHT, after=12)
 
-        # 甲方乙方
-        p1 = doc.add_paragraph()
-        p1.add_run('甲方（买方）：').bold = True
-        p1.add_run(customer.name)
+        # ---------- 双方 ----------
+        party_a = contract.party_a_company or customer.company or customer.name or ''
+        party_a_phone = contract.party_a_phone or customer.phone or ''
+        party_a_addr = contract.party_a_address or customer.address or ''
+        party_a_tax = contract.party_a_tax_no or ''
 
-        p2 = doc.add_paragraph()
-        p2.add_run('联系电话：').bold = True
-        p2.add_run(customer.phone or '')
+        para(f'甲方（需方）：{party_a}', bold=True, after=2)
+        if party_a_phone:
+            para(f'联系电话：{party_a_phone}', after=2)
+        if party_a_addr:
+            para(f'地址：{party_a_addr}', after=2)
+        para(f'乙方（供方）：{contract.party_b_name or ""}', bold=True, after=2)
+        if contract.party_b_phone:
+            para(f'联系电话：{contract.party_b_phone}', after=2)
+        if contract.party_b_address:
+            para(f'地址：{contract.party_b_address}', after=2)
 
-        p3 = doc.add_paragraph()
-        p3.add_run('地址：').bold = True
-        p3.add_run(customer.address or '')
+        para('经甲、乙双方友好协商，根据《中华人民共和国民法典》及相关法律法规的规定，同意按下列条款签订本合同，'
+             '任何一方不能擅自违反合同条款，否则，违约方须赔偿对方一切有关之经济损失。',
+             first_indent=True, after=10)
+
+        # ---------- 一、订购产品 ----------
+        para('一、订购产品：', bold=True, size=12, after=4)
+        items = contract.items or []
+        table = doc.add_table(rows=1, cols=6)
+        table.style = 'Table Grid'
+        table.alignment = WD_TABLE_ALIGNMENT.CENTER
+        headers = ['产品名称', '数量', '规格', '单价（元）', '金额（元）', '备注']
+        for i, text in enumerate(headers):
+            cell = table.rows[0].cells[i]
+            cell.text = ''
+            run = cell.paragraphs[0].add_run(text)
+            run.bold = True
+            run.font.size = Pt(10)
+
+        for item in items:
+            row = table.add_row().cells
+            row[0].text = str(item.get('name', ''))
+            row[1].text = str(item.get('quantity', ''))
+            row[2].text = str(item.get('spec', '') or '')
+            row[3].text = f"{float(item.get('price', 0) or 0):.2f}"
+            row[4].text = f"{float(item.get('subtotal', 0) or 0):.2f}"
+            row[5].text = str(item.get('note', '') or '')
+
+        total_row = table.add_row().cells
+        total_row[0].text = '总计金额'
+        merged = total_row[1].merge(total_row[4])
+        merged.text = f"大写：{num_to_chinese(contract.total_amount)}　小写：￥{contract.total_amount:.2f}"
+        total_row[5].text = ''
 
         doc.add_paragraph()
+        para(f'合计金额：人民币 {contract.total_amount:.2f} 元（大写：{num_to_chinese(contract.total_amount)}）',
+             bold=True, after=10)
 
-        p4 = doc.add_paragraph()
-        p4.add_run('乙方（卖方）：').bold = True
-        p4.add_run(contract.party_b_name or '本公司')
+        # ---------- 二 ~ 七 ----------
+        clause('二、质量标准：', terms.get('quality'))
+        clause('三、交（提）货地点：', terms.get('delivery'))
 
-        p5 = doc.add_paragraph()
-        p5.add_run('联系电话：').bold = True
-        p5.add_run(contract.party_b_phone or '')
+        # 四、结算方式 + 收款账户 + 发票信息
+        para('四、结算方式：', bold=True, size=12, after=2)
+        if terms.get('settlement'):
+            para(terms['settlement'], first_indent=True, after=4)
+        if contract.party_b_name or contract.party_b_account:
+            para('乙方收款账户：', after=2)
+            para(f'公司名称：{contract.party_b_name or ""}', after=1)
+            if contract.party_b_bank:
+                para(f'开户银行：{contract.party_b_bank}', after=1)
+            if contract.party_b_account:
+                para(f'帐　　号：{contract.party_b_account}', after=1)
+            if contract.party_b_tax_no:
+                para(f'统一社会信用代码：{contract.party_b_tax_no}', after=6)
+        if party_a or party_a_tax:
+            para('甲方发票信息：', after=2)
+            para(f'公司名称：{party_a}', after=1)
+            if party_a_tax:
+                para(f'统一社会信用代码：{party_a_tax}', after=6)
+        doc.add_paragraph().paragraph_format.space_after = Pt(2)
 
-        p6 = doc.add_paragraph()
-        p6.add_run('地址：').bold = True
-        p6.add_run(contract.party_b_address or '')
+        # 五、供货时间
+        supply_days = terms.get('supply_days', 5)
+        penalty_rate = terms.get('penalty_rate', 5)
+        penalty_text = _cn_number(penalty_rate) if float(penalty_rate).is_integer() else penalty_rate
+        clause('五、供货时间：',
+               f'款到后 {supply_days} 日内将货物发出，到货时间以物流运输时间为准；'
+               f'乙方逾期交货的，每逾期一天，应按合同总金额的万分之{penalty_text}向甲方支付违约金；'
+               f'因物流运输导致的延期到货，乙方不承担违约责任。')
 
-        doc.add_paragraph()
+        if terms.get('guarantee'):
+            para('六、' + terms['guarantee'], bold=True, size=12, after=8)
 
-        # 正文
-        doc.add_paragraph('    根据《中华人民共和国民法典》及相关法律法规的规定，甲乙双方本着平等互利、诚实信用的原则，经友好协商，就甲方向乙方购买产品事宜，达成如下协议：')
+        dispute_text = {
+            'negotiate': '双方协商解决或按相关合同法依法解决。',
+            'litigation_a': '双方协商解决；协商不成的，任何一方均可向甲方所在地人民法院提起诉讼。',
+            'litigation_b': '双方协商解决；协商不成的，任何一方均可向乙方所在地人民法院提起诉讼。',
+            'arbitration': '双方协商解决；协商不成的，提交双方约定的仲裁委员会仲裁。',
+        }.get(terms.get('dispute', 'negotiate'), '双方协商解决或按相关合同法依法解决。')
+        para('七、解决合同纠纷的方式：' + dispute_text, bold=True, size=12, after=10)
 
-        doc.add_heading('第一条 合同期限', level=1)
+        # ---------- 八、合同有效期 ----------
+        para('八、合同有效期：', bold=True, size=12, after=2)
         start_str = contract.start_date.strftime('%Y年%m月%d日') if contract.start_date else ''
         end_str = contract.end_date.strftime('%Y年%m月%d日') if contract.end_date else ''
-        doc.add_paragraph(f'    本合同有效期自 {start_str} 起至 {end_str} 止，共计一年。合同期满前30日，如双方均未提出书面终止意见，本合同自动延续一年。')
+        para(f'本合同有效期自 {start_str} 至 {end_str} 止。', first_indent=True, after=10)
 
-        doc.add_heading('第二条 产品信息及价格', level=1)
-        doc.add_paragraph('    甲方向乙方购买以下产品：')
-
-        # 产品表格
-        items = contract.items
-        if items:
-            table = doc.add_table(rows=1, cols=5)
-            table.style = 'Table Grid'
-            hdr = table.rows[0].cells
-            hdr[0].text = '序号'
-            hdr[1].text = '产品名称'
-            hdr[2].text = '规格型号'
-            hdr[3].text = '数量'
-            hdr[4].text = '单价（元）'
-            for i, item in enumerate(items, 1):
-                row = table.add_row().cells
-                row[0].text = str(i)
-                row[1].text = item.get('name', '')
-                row[2].text = item.get('spec', '') or ''
-                row[3].text = str(item.get('quantity', 0))
-                row[4].text = f"{float(item.get('price', 0)):.2f}"
-
-            # 金额总计行
-            total_row = table.add_row().cells
-            total_row[0].merge(total_row[3])
-            total_row[0].text = '合计金额（大写）'
-            total_row[4].text = f"{contract.total_amount:.2f}"
-
-        doc.add_paragraph()
-        doc.add_paragraph(f'    合同总金额：人民币 {contract.total_amount:.2f} 元（大写：{num_to_chinese(contract.total_amount)} 元整）')
-
-        doc.add_heading('第三条 付款方式', level=1)
-        doc.add_paragraph('    甲方应在合同签订后按约定方式向乙方支付货款。')
-
-        doc.add_heading('第四条 交货方式', level=1)
-        doc.add_paragraph('    乙方在收到甲方订单后，按双方约定的时间和方式交付产品。')
-
-        doc.add_heading('第五条 双方权利与义务', level=1)
-        doc.add_paragraph('（一）甲方权利与义务')
-        doc.add_paragraph('    1. 甲方有权要求乙方按合同约定交付产品；')
-        doc.add_paragraph('    2. 甲方应按合同约定支付货款；')
-        doc.add_paragraph('    3. 甲方应及时验收乙方交付的产品。')
-        doc.add_paragraph('（二）乙方权利与义务')
-        doc.add_paragraph('    1. 乙方有权要求甲方按合同约定支付货款；')
-        doc.add_paragraph('    2. 乙方应保证所供产品质量符合约定标准；')
-        doc.add_paragraph('    3. 乙方应按约定时间交付产品。')
-
-        doc.add_heading('第六条 违约责任', level=1)
-        doc.add_paragraph('    任何一方违反本合同约定，应承担相应的违约责任，并赔偿对方因此遭受的损失。')
-
-        doc.add_heading('第七条 争议解决', level=1)
-        doc.add_paragraph('    因本合同引起的或与本合同有关的任何争议，双方应友好协商解决；协商不成的，任何一方均可向乙方所在地人民法院提起诉讼。')
-
-        doc.add_heading('第八条 其他', level=1)
-        doc.add_paragraph('    1. 本合同自双方签字盖章之日起生效。')
-        doc.add_paragraph('    2. 本合同一式两份，甲乙双方各执一份，具有同等法律效力。')
-        doc.add_paragraph('    3. 本合同未尽事宜，由双方另行签订补充协议。')
+        # ---------- 九、生效条件 ----------
+        para('九、合同生效条件', bold=True, size=12, after=2)
+        for line in str(terms.get('effective') or '').split('\n'):
+            if line.strip():
+                para(line.strip(), first_indent=True, after=2)
 
         if contract.notes:
-            doc.add_heading('补充条款', level=1)
-            doc.add_paragraph(f'    {contract.notes}')
+            doc.add_paragraph()
+            para('补充说明：', bold=True, size=12, after=2)
+            para(contract.notes, first_indent=True, after=6)
 
+        # ---------- 落款 ----------
         doc.add_paragraph()
-        doc.add_paragraph()
-
-        # 签署栏
-        sign_table = doc.add_table(rows=6, cols=2)
-        sign_table.style = 'Table Grid'
-
-        # 表头
-        sign_table.rows[0].cells[0].text = '甲方（盖章）'
-        sign_table.rows[0].cells[1].text = '乙方（盖章）'
-
-        sign_table.rows[1].cells[0].text = '单位名称：'
-        sign_table.rows[1].cells[1].text = f'单位名称：{contract.party_b_name or ""}'
-
-        sign_table.rows[2].cells[0].text = f'法定代表人/负责人：{contract.party_a_signatory or ""}'
-        sign_table.rows[2].cells[1].text = f'法定代表人/负责人：{contract.party_b_signatory or ""}'
-
-        sign_table.rows[3].cells[0].text = f'联系电话：{customer.phone or ""}'
-        sign_table.rows[3].cells[1].text = f'联系电话：{contract.party_b_phone or ""}'
-
-        sign_table.rows[4].cells[0].text = ''
-        sign_table.rows[4].cells[1].text = ''
-
+        sign_table = doc.add_table(rows=5, cols=2)
+        sign_table.alignment = WD_TABLE_ALIGNMENT.CENTER
         signed_str = contract.signed_date.strftime('%Y年%m月%d日') if contract.signed_date else ''
-        sign_table.rows[5].cells[0].text = f'签订日期：{signed_str}'
-        sign_table.rows[5].cells[1].text = f'签订日期：{signed_str}'
 
-        # 保存到临时文件并返回
+        rows = [
+            ('甲方：（盖章）', '乙方：（盖章）'),
+            (party_a, contract.party_b_name or ''),
+            (f'代表人签字：{contract.party_a_signatory or ""}', f'代表人签字：{contract.party_b_signatory or ""}'),
+            (f'电话：{party_a_phone}', f'电话：{contract.party_b_phone or ""}'),
+            (f'日期：{signed_str}', f'日期：{signed_str}'),
+        ]
+        for r, (left, right) in enumerate(rows):
+            sign_table.rows[r].cells[0].text = left
+            sign_table.rows[r].cells[1].text = right
+
         import io
-        from flask import send_file
+
         buffer = io.BytesIO()
         doc.save(buffer)
         buffer.seek(0)
@@ -3743,7 +3896,7 @@ def create_app():
                     'name': c.name,
                     'company': c.company,
                     'stage': stage_map.get(c.sales_stage, {}).get('label', c.sales_stage),
-                    'stage_color': stage_map.get(c.sales_stage, {}).get('color', '#8892b0'),
+                    'stage_color': stage_map.get(c.sales_stage, {}).get('color', '#5B6470'),
                     'estimated_value': c.estimated_value or 0,
                     'last_contact': last_time.isoformat() if last_time else None,
                     'days_since': days_since,
@@ -3757,7 +3910,7 @@ def create_app():
             activity.append({
                 'type': 'order',
                 'icon': '🧾',
-                'color': '#00f0ff',
+                'color': '#0071A8',
                 'title': f'新订单 {o.order_no} · ¥{o.total_amount or 0:.2f}',
                 'subtitle': o.customer.name if o.customer else '',
                 'time': o.created_at.isoformat() if o.created_at else None,
@@ -3767,7 +3920,7 @@ def create_app():
             activity.append({
                 'type': 'contract',
                 'icon': '📄',
-                'color': '#b967ff',
+                'color': '#7B3FA0',
                 'title': f'合同 {c.contract_no}',
                 'subtitle': c.title,
                 'time': c.created_at.isoformat() if c.created_at else None,
@@ -3777,7 +3930,7 @@ def create_app():
             activity.append({
                 'type': 'interaction',
                 'icon': '💬',
-                'color': '#05ffa1',
+                'color': '#1B7F3B',
                 'title': f'跟进记录：{i.title or "互动"}',
                 'subtitle': i.customer.name if i.customer else '',
                 'time': i.created_at.isoformat() if i.created_at else None,
@@ -3882,6 +4035,333 @@ def create_app():
             'db_path': db_path,
         })
 
+    # ==========================================================
+    # 资金账户 / 往来流水
+    # ==========================================================
+
+    def _account_sums(account_id):
+        """返回 (流入合计, 流出合计)。"""
+        def _sum(column):
+            return float(db.session.query(
+                db.func.coalesce(db.func.sum(FundFlow.amount), 0)
+            ).filter(column == account_id).scalar() or 0)
+        return _sum(FundFlow.to_account_id), _sum(FundFlow.from_account_id)
+
+    def _account_balance(account):
+        in_total, out_total = _account_sums(account.id)
+        return float(account.opening_balance or 0) + in_total - out_total
+
+    @app.route('/api/accounts', methods=['GET'])
+    def list_accounts():
+        accounts = Account.query.order_by(Account.kind.asc(), Account.id.asc()).all()
+        own, external = [], []
+        for acc in accounts:
+            in_total, out_total = _account_sums(acc.id)
+            balance = float(acc.opening_balance or 0) + in_total - out_total
+            item = acc.to_dict(balance=balance, in_total=in_total, out_total=out_total)
+            (own if acc.kind == 'own' else external).append(item)
+        return jsonify({
+            'own': own,
+            'external': external,
+            'own_total': round(sum(x['balance'] for x in own), 2),
+            'meta': {
+                'kinds': ACCOUNT_KINDS,
+                'holders': ACCOUNT_HOLDERS,
+                'directions': FUND_DIRECTIONS,
+                'categories': FUND_CATEGORIES,
+                'methods': FUND_METHODS,
+            },
+        })
+
+    @app.route('/api/accounts', methods=['POST'])
+    def create_account():
+        data = request.get_json() or {}
+        name = (data.get('name') or '').strip()
+        if not name:
+            return jsonify({'error': '账户名称不能为空'}), 400
+
+        kind = data.get('kind') if data.get('kind') in ('own', 'external') else 'own'
+        holder = data.get('holder') if data.get('holder') in ('company', 'personal') else 'company'
+
+        account = Account(
+            name=name,
+            kind=kind,
+            holder=holder,
+            company_name=(data.get('company_name') or '').strip(),
+            bank_name=(data.get('bank_name') or '').strip(),
+            account_no=(data.get('account_no') or '').strip(),
+            contact=(data.get('contact') or '').strip(),
+            customer_id=data.get('customer_id') or None,
+            opening_balance=round(float(data.get('opening_balance') or 0), 2),
+            status='active',
+            notes=data.get('notes') or '',
+        )
+        db.session.add(account)
+        db.session.commit()
+        return jsonify(account.to_dict(balance=float(account.opening_balance or 0))), 201
+
+    @app.route('/api/accounts/<int:account_id>', methods=['PUT'])
+    def update_account(account_id):
+        account = Account.query.get_or_404(account_id)
+        data = request.get_json() or {}
+        for field in ('name', 'company_name', 'bank_name', 'account_no', 'contact', 'notes'):
+            if field in data:
+                setattr(account, field, (data[field] or '').strip())
+        if data.get('holder') in ('company', 'personal'):
+            account.holder = data['holder']
+        if data.get('status') in ('active', 'archived'):
+            account.status = data['status']
+        if 'customer_id' in data:
+            account.customer_id = data['customer_id'] or None
+        if 'opening_balance' in data:
+            account.opening_balance = round(float(data.get('opening_balance') or 0), 2)
+        account.updated_at = now_cn()
+        db.session.commit()
+        return jsonify(account.to_dict(balance=_account_balance(account)))
+
+    @app.route('/api/accounts/<int:account_id>', methods=['DELETE'])
+    def delete_account(account_id):
+        account = Account.query.get_or_404(account_id)
+        used = FundFlow.query.filter(
+            db.or_(FundFlow.from_account_id == account_id, FundFlow.to_account_id == account_id)
+        ).count()
+        if used:
+            return jsonify({'error': f'该账户已有 {used} 笔流水，不能删除（可改为「停用」）'}), 400
+        db.session.delete(account)
+        db.session.commit()
+        return jsonify({'message': '账户已删除'})
+
+    @app.route('/api/fund-flows', methods=['GET'])
+    def list_fund_flows():
+        query = FundFlow.query
+
+        date_from = request.args.get('date_from')
+        date_to = request.args.get('date_to')
+        if date_from:
+            query = query.filter(FundFlow.flow_date >= datetime.strptime(date_from, '%Y-%m-%d').date())
+        if date_to:
+            query = query.filter(FundFlow.flow_date <= datetime.strptime(date_to, '%Y-%m-%d').date())
+
+        account_id = request.args.get('account_id', type=int)
+        if account_id:
+            query = query.filter(db.or_(FundFlow.from_account_id == account_id,
+                                        FundFlow.to_account_id == account_id))
+
+        direction = request.args.get('direction')
+        if direction in ('in', 'out', 'internal'):
+            query = query.filter(FundFlow.direction == direction)
+
+        keyword = (request.args.get('keyword') or '').strip()
+        if keyword:
+            like = f'%{keyword}%'
+            query = query.filter(db.or_(FundFlow.note.like(like),
+                                        FundFlow.reference_no.like(like),
+                                        FundFlow.flow_no.like(like)))
+
+        summary_in = float(db.session.query(
+            db.func.coalesce(db.func.sum(FundFlow.amount), 0)
+        ).filter(FundFlow.direction == 'in').scalar() or 0)
+
+        page = max(1, request.args.get('page', 1, type=int))
+        per_page = min(200, max(1, request.args.get('per_page', 30, type=int)))
+        total = query.count()
+        flows = query.order_by(FundFlow.flow_date.desc(), FundFlow.id.desc()) \
+            .offset((page - 1) * per_page).limit(per_page).all()
+
+        # 选中过滤条件下的流入/流出合计
+        filtered_in = sum(f.amount or 0 for f in query.all() if f.direction == 'in')
+
+        return jsonify({
+            'flows': [f.to_dict() for f in flows],
+            'total': total,
+            'page': page,
+            'pages': (total + per_page - 1) // per_page,
+            'per_page': per_page,
+            'sum_in': round(float(filtered_in), 2),
+        })
+
+    @app.route('/api/fund-flows', methods=['POST'])
+    def create_fund_flow():
+        data = request.get_json() or {}
+
+        direction = data.get('direction')
+        if direction not in ('in', 'out', 'internal'):
+            return jsonify({'error': '请选择类型：收款 / 付款 / 内部调拨'}), 400
+
+        try:
+            amount = round(float(data.get('amount') or 0), 2)
+        except (TypeError, ValueError):
+            return jsonify({'error': '金额格式不正确'}), 400
+        if amount <= 0:
+            return jsonify({'error': '金额必须大于 0'}), 400
+
+        from_id = data.get('from_account_id') or None
+        to_id = data.get('to_account_id') or None
+        if direction == 'in' and not to_id:
+            return jsonify({'error': '请选择收款的「本公司账户」'}), 400
+        if direction == 'out' and not from_id:
+            return jsonify({'error': '请选择付款的「本公司账户」'}), 400
+        if direction == 'internal' and (not from_id or not to_id):
+            return jsonify({'error': '内部调拨需选择转出和转入账户'}), 400
+        if direction == 'internal' and from_id == to_id:
+            return jsonify({'error': '转出和转入不能是同一个账户'}), 400
+
+        flow_date = now_cn().date()
+        if data.get('flow_date'):
+            try:
+                flow_date = datetime.strptime(data['flow_date'], '%Y-%m-%d').date()
+            except ValueError:
+                return jsonify({'error': '日期格式应为 YYYY-MM-DD'}), 400
+
+        prefix = f'FF{flow_date.strftime("%Y%m%d")}'
+        flow = None
+        for _attempt in range(5):
+            flow = FundFlow(
+                flow_no=_next_doc_no(FundFlow, 'flow_no', prefix),
+                flow_date=flow_date,
+                direction=direction,
+                amount=amount,
+                from_account_id=from_id,
+                to_account_id=to_id,
+                category=data.get('category') or ('transfer' if direction == 'internal' else 'other'),
+                method=data.get('method') or 'bank',
+                customer_id=data.get('customer_id') or None,
+                reference_no=(data.get('reference_no') or '').strip(),
+                note=(data.get('note') or '').strip(),
+            )
+            db.session.add(flow)
+            try:
+                db.session.flush()
+                break
+            except IntegrityError:
+                db.session.rollback()
+                flow = None
+        if flow is None:
+            return jsonify({'error': '流水号生成冲突，请重试'}), 500
+
+        db.session.commit()
+        return jsonify(flow.to_dict()), 201
+
+    @app.route('/api/fund-flows/<int:flow_id>', methods=['DELETE'])
+    def delete_fund_flow(flow_id):
+        flow = FundFlow.query.get_or_404(flow_id)
+        db.session.delete(flow)
+        db.session.commit()
+        return jsonify({'message': '流水已删除'})
+
+    @app.route('/api/export/fund-flows.csv', methods=['GET'])
+    def export_fund_flows_csv():
+        direction_map = {d['key']: d['label'] for d in FUND_DIRECTIONS}
+        flows = FundFlow.query.order_by(FundFlow.flow_date.desc(), FundFlow.id.desc()).limit(5000).all()
+        headers = ['流水号', '日期', '类型', '金额', '转出账户', '转入账户', '分类', '方式', '关联客户', '对方单号', '备注']
+        rows = [[f.flow_no,
+                 f.flow_date.isoformat() if f.flow_date else '',
+                 direction_map.get(f.direction, f.direction),
+                 round(float(f.amount or 0), 2),
+                 f.from_account.name if f.from_account else '',
+                 f.to_account.name if f.to_account else '',
+                 next((c['label'] for c in FUND_CATEGORIES if c['key'] == f.category), f.category),
+                 next((m['label'] for m in FUND_METHODS if m['key'] == f.method), f.method),
+                 f.customer.name if f.customer else '',
+                 f.reference_no or '',
+                 f.note or ''] for f in flows]
+        return _csv_response(f'fund-flows-{datetime.now().strftime("%Y%m%d")}.csv', headers, rows)
+
+    # ==========================================================
+    # 客户专属价
+    # ==========================================================
+
+    @app.route('/api/customer-prices', methods=['GET'])
+    def list_customer_prices():
+        query = CustomerPrice.query
+        customer_id = request.args.get('customer_id', type=int)
+        if customer_id:
+            query = query.filter(CustomerPrice.customer_id == customer_id)
+        product_id = request.args.get('product_id', type=int)
+        if product_id:
+            query = query.filter(CustomerPrice.product_id == product_id)
+        keyword = (request.args.get('keyword') or '').strip()
+        if keyword:
+            query = query.filter(CustomerPrice.product_name.like(f'%{keyword}%'))
+        rows = query.order_by(CustomerPrice.product_name.asc()).all()
+        return jsonify({'prices': [r.to_dict() for r in rows], 'total': len(rows)})
+
+    @app.route('/api/customer-prices', methods=['POST'])
+    def create_customer_price():
+        data = request.get_json() or {}
+        customer_id = data.get('customer_id')
+        if not customer_id or not Customer.query.get(customer_id):
+            return jsonify({'error': '客户不存在'}), 404
+
+        product_id = data.get('product_id') or None
+        product = Product.query.get(product_id) if product_id else None
+        name = (data.get('product_name') or (product.name if product else '') or '').strip()
+        if not name:
+            return jsonify({'error': '请选择或填写产品名称'}), 400
+
+        try:
+            price = round(float(data.get('price') or 0), 2)
+        except (TypeError, ValueError):
+            return jsonify({'error': '价格格式不正确'}), 400
+        if price <= 0:
+            return jsonify({'error': '专属价必须大于 0'}), 400
+
+        spec = (data.get('spec') or (product.spec if product else '') or '').strip()
+
+        # 同一客户 + 同一产品（或同名产品）只保留一条，重复提交视为改价
+        existing = CustomerPrice.query.filter_by(customer_id=customer_id).filter(
+            db.or_(CustomerPrice.product_id == product_id if product_id else False,
+                   CustomerPrice.product_name == name)
+        ).first()
+        if existing:
+            existing.price = price
+            existing.spec = spec or existing.spec
+            existing.min_qty = int(data.get('min_qty') or existing.min_qty or 1)
+            if data.get('note'):
+                existing.note = data.get('note')
+            existing.updated_at = now_cn()
+            db.session.commit()
+            return jsonify(existing.to_dict())
+
+        row = CustomerPrice(
+            customer_id=customer_id,
+            product_id=product_id,
+            product_name=name,
+            spec=spec,
+            price=price,
+            min_qty=int(data.get('min_qty') or 1),
+            note=(data.get('note') or '').strip(),
+        )
+        db.session.add(row)
+        db.session.commit()
+        return jsonify(row.to_dict()), 201
+
+    @app.route('/api/customer-prices/<int:price_id>', methods=['PUT'])
+    def update_customer_price(price_id):
+        row = CustomerPrice.query.get_or_404(price_id)
+        data = request.get_json() or {}
+        if 'price' in data:
+            try:
+                row.price = round(float(data['price']), 2)
+            except (TypeError, ValueError):
+                return jsonify({'error': '价格格式不正确'}), 400
+        if 'min_qty' in data:
+            row.min_qty = int(data.get('min_qty') or 1)
+        if 'spec' in data:
+            row.spec = data.get('spec') or ''
+        if 'note' in data:
+            row.note = data.get('note') or ''
+        row.updated_at = now_cn()
+        db.session.commit()
+        return jsonify(row.to_dict())
+
+    @app.route('/api/customer-prices/<int:price_id>', methods=['DELETE'])
+    def delete_customer_price(price_id):
+        row = CustomerPrice.query.get_or_404(price_id)
+        db.session.delete(row)
+        db.session.commit()
+        return jsonify({'message': '已删除'})
+
     @app.route('/api/backup/db', methods=['GET'])
     def backup_database():
         """在线备份 SQLite：用 sqlite3 backup API 生成一致性快照再下载"""
@@ -3923,14 +4403,14 @@ def create_app():
     def export_customers_csv():
         stage_map = {s['key']: s['label'] for s in SALES_STAGES}
         status_map = {'active': '活跃', 'potential': '潜在', 'inactive': '不活跃'}
-        headers = ['客户ID', '姓名', '公司', '职位', '电话', '邮箱', '地址', '网站',
+        headers = ['客户ID', '姓名', '公司', '统一社会信用代码', '职位', '电话', '邮箱', '地址', '网站',
                    '状态', '销售阶段', '预计金额', '部门', '标签',
                    '会员等级', '会员余额', '会员积分', '创建时间']
         rows = []
         for c in Customer.query.order_by(Customer.id.asc()).all():
             m = c.member_card
             rows.append([
-                c.id, c.name, c.company or '', c.title or '', c.phone or '', c.email or '',
+                c.id, c.name, c.company or '', c.tax_no or '', c.title or '', c.phone or '', c.email or '',
                 c.address or '', c.website or '',
                 status_map.get(c.status, c.status or ''),
                 stage_map.get(c.sales_stage, c.sales_stage or ''),
@@ -4012,9 +4492,9 @@ def create_app():
     def export_import_template(kind):
         """下载导入模板（表头 + 一行示例）"""
         if kind == 'customers':
-            headers = ['姓名', '公司', '职位', '电话', '邮箱', '地址', '网站',
+            headers = ['姓名', '公司', '统一社会信用代码', '职位', '电话', '邮箱', '地址', '网站',
                        '状态', '销售阶段', '预计金额', '部门', '标签', '备注']
-            sample = ['张三', '示例科技有限公司', '采购经理', '13800000000',
+            sample = ['张三', '示例科技有限公司', '91310000MA1FL0000X', '采购经理', '13800000000',
                       'zhangsan@example.com', '上海市浦东新区', 'https://example.com',
                       '活跃', '意向', 50000, '采购部', '重要客户、待跟进', '通过展会认识']
             return _csv_response('customers-template.csv', headers, [sample])
@@ -4094,6 +4574,7 @@ def create_app():
         aliases = {
             'name': ['姓名', '客户姓名', '客户', 'name'],
             'company': ['公司', '公司名称', 'company'],
+            'tax_no': ['统一社会信用代码', '信用代码', '税号', '公司税号', '纳税人识别号', 'taxno', 'tax_id'],
             'title': ['职位', 'title'],
             'phone': ['电话', '手机', '手机号', '联系电话', 'phone'],
             'email': ['邮箱', 'email'],
@@ -4113,9 +4594,9 @@ def create_app():
         status_map = {'活跃': 'active', '潜在': 'potential', '不活跃': 'inactive'}
         stage_map = {s['label']: s['key'] for s in SALES_STAGES}
         stage_keys = {s['key'] for s in SALES_STAGES}
-        tag_colors = ['#05ffa1', '#00f0ff', '#ff2a6d', '#fff200', '#b967ff', '#ff6b00']
+        tag_colors = ['#1B7F3B', '#0071A8', '#C8102E', '#8A6D00', '#7B3FA0', '#B25000']
 
-        created = skipped = 0
+        created = skipped = updated = 0
         errors = []
         for idx, row in enumerate(rows, start=2):
             record = {canon: row.get(raw) for raw, canon in mapping.items()}
@@ -4128,8 +4609,15 @@ def create_app():
             exists = Customer.query.filter(Customer.name == name)
             if phone:
                 exists = exists.filter(Customer.phone == phone)
-            if exists.first():
-                skipped += 1
+            existing = exists.first()
+            if existing:
+                # 已存在：只在库里的税号为空、而 CSV 里有时补全，方便批量补税号
+                row_tax = _cell(record, 'tax_no')
+                if row_tax and not (existing.tax_no or '').strip():
+                    existing.tax_no = row_tax
+                    updated += 1
+                else:
+                    skipped += 1
                 continue
 
             value = _num(_cell(record, 'estimated_value'), 0)
@@ -4146,6 +4634,7 @@ def create_app():
             customer = Customer(
                 name=name,
                 company=_cell(record, 'company') or None,
+                tax_no=_cell(record, 'tax_no') or '',
                 title=_cell(record, 'title') or None,
                 phone=phone or None,
                 email=_cell(record, 'email') or None,
@@ -4179,11 +4668,12 @@ def create_app():
         db.session.commit()
         return jsonify({
             'created': created,
+            'updated': updated,
             'skipped': skipped,
             'total': len(rows),
             'errors': errors[:50],
             'error_count': len(errors),
-            'message': f'导入完成：新增 {created} 条，跳过重复 {skipped} 条，失败 {len(errors)} 条',
+            'message': f'导入完成：新增 {created} 条，补全信用代码 {updated} 条，跳过重复 {skipped} 条，失败 {len(errors)} 条',
         })
 
     @app.route('/api/import/products', methods=['POST'])
@@ -4768,7 +5258,7 @@ def create_app():
             'key': 'overdue_payment',
             'label': '逾期应收',
             'icon': '💰',
-            'color': '#ff2a6d',
+            'color': '#C8102E',
             'count': len(overdue_orders),
             'items': [{
                 'id': o.id,
@@ -4788,7 +5278,7 @@ def create_app():
             'key': 'followup',
             'label': '今日待办',
             'icon': '⏰',
-            'color': '#f59e0b',
+            'color': '#B45309',
             'count': len(followups),
             'items': [{
                 'id': f.id,
@@ -4811,7 +5301,7 @@ def create_app():
             'key': 'contract_expiring',
             'label': '合同到期',
             'icon': '📄',
-            'color': '#b967ff',
+            'color': '#7B3FA0',
             'count': len(contracts),
             'items': [{
                 'id': c.id,
@@ -4830,7 +5320,7 @@ def create_app():
             'key': 'budget_over',
             'label': '预算超支',
             'icon': '📊',
-            'color': '#ff6b00',
+            'color': '#B25000',
             'count': len(over_items),
             'items': [{
                 'id': i['key'],
@@ -4846,7 +5336,7 @@ def create_app():
             'key': 'payable',
             'label': '应付未付',
             'icon': '💳',
-            'color': '#0ea5e9',
+            'color': '#0071A8',
             'count': len(unpaid_expenses),
             'items': [{
                 'id': e.id,
@@ -4868,7 +5358,7 @@ def create_app():
     # ==========================================================
 
     def _contract_upload_dir():
-        path = os.path.join(app.root_path, 'instance', 'uploads', 'contracts')
+        path = os.path.join(app.config['DATA_DIR'], 'uploads', 'contracts')
         os.makedirs(path, exist_ok=True)
         return path
 
@@ -5349,7 +5839,7 @@ def create_app():
                               over=bool(budget > 0 and used > budget),
                               percent=round(used / budget * 100) if budget > 0 else 0))
         items.append({
-            'key': 'salary', 'label': '工资', 'icon': '👥', 'color': '#05ffa1',
+            'key': 'salary', 'label': '工资', 'icon': '👥', 'color': '#1B7F3B',
             'budget': round(saved.get('salary', 0), 2), 'actual': payroll,
             'over': bool(saved.get('salary', 0) > 0 and payroll > saved.get('salary', 0)),
             'percent': round(payroll / saved.get('salary', 1) * 100) if saved.get('salary', 0) > 0 else 0,
@@ -5562,7 +6052,7 @@ def create_app():
         margin = round(profit / revenue * 100, 1) if revenue > 0 else 0
 
         cost_breakdown = [dict(c, amount=0.0) for c in EXPENSE_CATEGORIES]
-        cost_breakdown.append({'key': 'salary', 'label': '工资', 'icon': '👥', 'color': '#05ffa1', 'amount': payroll})
+        cost_breakdown.append({'key': 'salary', 'label': '工资', 'icon': '👥', 'color': '#1B7F3B', 'amount': payroll})
         for item in cost_breakdown:
             if item['key'] != 'salary':
                 for b in breakdown:

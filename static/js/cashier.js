@@ -12,6 +12,95 @@ window._posTotals = { subtotal: 0, discountAmt: 0, memberDiscount: 0, total: 0, 
 function initCashierPage() {
     loadPosProducts();
     loadPosCustomers();
+    renderPosCart();      // 先渲染空购物车提示，模板里不再写死
+    renderCashQuick();
+    bindPosKeys();
+    const search = document.getElementById('pos-search');
+    if (search) setTimeout(() => search.focus(), 150);
+}
+
+/* 键盘优先：收银台是高频操作，尽量不摸鼠标 */
+function bindPosKeys() {
+    // SPA 每次进入收银台都会调用 init，监听器只绑一次，避免重复触发收款
+    if (window._posKeysBound) return;
+    window._posKeysBound = true;
+
+    document.addEventListener('keydown', (e) => {
+        const search = document.getElementById('pos-search');
+        const successOpen = !document.getElementById('pos-success-modal')?.classList.contains('hidden');
+
+        if (successOpen) {
+            if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); closePosSuccess(); }
+            return;
+        }
+
+        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+            e.preventDefault();
+            posCheckout();
+            return;
+        }
+
+        if (e.key === 'Escape') {
+            if (document.activeElement === search && search.value) {
+                search.value = '';
+                filterPosProducts();
+            }
+            return;
+        }
+
+        if (e.key === 'Enter' && document.activeElement === search) {
+            // 回车 = 直接加第一个匹配商品
+            e.preventDefault();
+            const first = window._posVisible && window._posVisible[0];
+            if (first) {
+                addPosToCart(first.id);
+                search.value = '';
+                filterPosProducts();
+                search.focus();
+            }
+            return;
+        }
+
+        // 不在输入框里时，按 / 聚焦搜索
+        const tag = (document.activeElement.tagName || '').toLowerCase();
+        if (e.key === '/' && tag !== 'input' && tag !== 'select' && tag !== 'textarea') {
+            e.preventDefault();
+            search && search.focus();
+        }
+    });
+}
+
+/* 现金快捷金额：整钱 / 50 / 100 / 200 */
+function renderCashQuick() {
+    const box = document.getElementById('pos-cash-quick');
+    if (!box) return;
+    const total = (window._posTotals && window._posTotals.cashDue) || 0;
+    const exact = Math.round(total * 100) / 100;
+    const roundUp = (step) => Math.ceil(exact / step) * step;
+    const chips = [
+        { label: '整钱', value: exact },
+        { label: '¥50', value: 50 },
+        { label: '¥100', value: 100 },
+        { label: '¥200', value: 200 },
+    ];
+    box.innerHTML = chips.map(c =>
+        `<button class="chip" onclick="setCashQuick(${c.value})">${c.label}</button>`
+    ).join('');
+}
+
+function setCashQuick(value) {
+    const input = document.getElementById('pos-cash-received');
+    if (!input) return;
+    input.value = Number(value).toFixed(2);
+    calculateChange();
+}
+
+function clearPosCart() {
+    if (!window._posCart.length) return;
+    window._posCart = [];
+    renderPosCart();
+    const search = document.getElementById('pos-search');
+    search && search.focus();
 }
 
 // 加载产品
@@ -74,7 +163,7 @@ function renderPosMemberPanel() {
         return;
     }
 
-    const lv = m.level_info || { name: '会员', icon: '💳', color: '#00f0ff', discount: 1 };
+    const lv = m.level_info || { name: '会员', icon: '💳', color: '#0071A8', discount: 1 };
     const frozen = m.status === 'frozen';
     const rate = Number(m.discount_rate || 1);
     const offText = rate < 1 ? `${(rate * 10).toFixed(1)} 折` : '无折扣';
@@ -88,7 +177,7 @@ function renderPosMemberPanel() {
             <span class="pos-member-no">${escapeHtml(m.member_no)}</span>
         </div>
         <div class="pos-member-body">
-            <div>余额 <strong style="color: var(--neon-green);">¥${formatPosNumber(m.balance)}</strong></div>
+            <div>余额 <strong style="color: var(--text-primary);">¥${formatPosNumber(m.balance)}</strong></div>
             <div>积分 <strong>${m.points || 0}</strong></div>
             <div>折扣 <strong style="color: ${lv.color};">${offText}</strong></div>
         </div>
@@ -160,6 +249,7 @@ function renderPosProducts() {
         return;
     }
 
+    window._posVisible = list;
     grid.innerHTML = list.map(p => `
         <div class="pos-product-card" onclick="addPosToCart(${p.id})">
             <div class="pos-product-name">${escapeHtml(p.name)}</div>
@@ -299,13 +389,18 @@ function calculatePosTotal() {
     if (cashLabel) cashLabel.textContent = memberPay > 0 ? '还需收现金' : '实收金额';
 
     window._posTotals = { subtotal, discountAmt, memberDiscount, total, memberPay, cashDue };
+
+    const payLabel = document.getElementById('pos-checkout-label');
+    if (payLabel) payLabel.textContent = `收款 ¥${formatPosNumber(cashDue)}`;
+
+    renderCashQuick();
     calculatePosChange();
 }
 
 // 支付方式选择
 function selectPosPayMethod(method) {
     window._posPayMethod = method;
-    document.querySelectorAll('.pay-btn').forEach(btn => {
+    document.querySelectorAll('.pos-segmented .seg').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.method === method);
     });
 
@@ -324,8 +419,16 @@ function calculatePosChange() {
 
     const changeEl = document.getElementById('pos-change');
     if (changeEl) {
-        changeEl.textContent = `¥${formatPosNumber(Math.max(0, change))}`;
-        changeEl.style.color = change < 0 ? '#ef4444' : 'var(--neon-green)';
+        // 收少了直接告诉他"还差多少"，别显示 0 让人以为够了
+        if (change < 0) {
+            changeEl.textContent = `还差 ¥${formatPosNumber(Math.abs(change))}`;
+            changeEl.style.color = 'var(--red-ink)';
+            changeEl.style.fontSize = '15px';
+        } else {
+            changeEl.textContent = `¥${formatPosNumber(change)}`;
+            changeEl.style.color = 'var(--text-primary)';
+            changeEl.style.fontSize = '';
+        }
     }
 }
 
@@ -376,6 +479,15 @@ async function posCheckout() {
         // 显示成功弹窗
         document.getElementById('pos-success-order-no').textContent = result.order_no;
         document.getElementById('pos-success-amount').textContent = `¥${formatPosNumber(result.total_amount)}`;
+
+        // 注意：这里不要再声明 cashReceived，外层已有同名变量，
+        // 重复声明会形成暂时性死区（TDZ），导致请求体里引用它时抛 ReferenceError。
+        const changeRow = document.getElementById('pos-success-change-row');
+        if (changeRow) {
+            const change = Math.max(0, Math.round((cashReceived - cashDue) * 100) / 100);
+            document.getElementById('pos-success-change').textContent = `¥${formatPosNumber(change)}`;
+            changeRow.style.display = (window._posPayMethod === 'cash' && change > 0) ? 'block' : 'none';
+        }
         const memberRow = document.getElementById('pos-success-member-row');
         if (memberRow) {
             if (result.member_paid > 0) {
@@ -392,7 +504,9 @@ async function posCheckout() {
         // 错误已在 api 函数中弹 toast
     } finally {
         btn.disabled = false;
-        btn.textContent = '💰 确认收款';
+        const label = document.getElementById('pos-checkout-label');
+        const due = (window._posTotals && window._posTotals.cashDue) || 0;
+        if (label) label.textContent = `收款 ¥${formatPosNumber(due)}`;
     }
 }
 
@@ -413,6 +527,9 @@ function closePosSuccess() {
     renderPosCart();
     // 刷新产品库存
     loadPosProducts();
+    // 连单场景：立刻回到搜索框
+    const search = document.getElementById('pos-search');
+    if (search) setTimeout(() => search.focus(), 60);
 }
 
 // 工具函数
@@ -429,6 +546,12 @@ function formatPosNumber(num) {
 }
 
 // 旧函数名兼容（HTML模板里用的旧名字）
+window.addPosToCart = addPosToCart;      // 模板/卡片用的是内部名，必须一起挂出去
+window.changePosQty = changePosQty;
+window.removePosFromCart = removePosFromCart;
+window.filterPosCategory = filterPosCategory;
+window.clearPosCart = clearPosCart;
+window.setCashQuick = setCashQuick;
 window.addToCart = addPosToCart;
 window.changeQty = changePosQty;
 window.removeFromCart = removePosFromCart;

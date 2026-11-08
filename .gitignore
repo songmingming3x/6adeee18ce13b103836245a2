@@ -1,11 +1,9 @@
 __pycache__/
 *.py[cod]
 .DS_Store
-instance/*.db
-instance/*.db-journal
-instance/*.db-wal
-instance/*.db-shm
+# 运行时数据目录（数据库 / 密钥 / 附件）。新版已迁到 ~/Library/Application Support/CRM，
+# 这里整体忽略，避免像 crm.db.20261104_184555.bak 这样的备份再被提交进仓库。
+instance/
 *.log
 .venv/
 venv/
-instance/secret_key

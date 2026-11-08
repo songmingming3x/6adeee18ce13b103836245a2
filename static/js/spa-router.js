@@ -22,6 +22,7 @@ const SpaRouter = (() => {
         '/data': 'initDataPage',
         '/team': 'initTeamPage',
         '/finance': 'initFinancePage',
+        '/accounts': 'initAccountsPage',
     };
 
     // 页面销毁函数映射（离开页面时调用）

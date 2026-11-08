@@ -15,26 +15,26 @@
 <!-- 概览 -->
 <div class="kpi-grid" id="data-kpi">
     <div class="kpi-card">
-        <div class="kpi-icon" style="color: var(--neon-cyan);">🗄️</div>
-        <div class="kpi-value" id="data-db-size" style="color: var(--neon-cyan);">-</div>
+        <div class="kpi-icon" style="color: var(--text-primary);">🗄️</div>
+        <div class="kpi-value" id="data-db-size" style="color: var(--text-primary);">-</div>
         <div class="kpi-label">数据库大小</div>
         <div class="kpi-sub" id="data-db-updated">-</div>
     </div>
     <div class="kpi-card">
-        <div class="kpi-icon" style="color: var(--neon-green);">👥</div>
+        <div class="kpi-icon" style="color: var(--text-primary);">👥</div>
         <div class="kpi-value" id="data-customers">0</div>
         <div class="kpi-label">客户</div>
         <div class="kpi-sub" id="data-members">会员 0</div>
     </div>
     <div class="kpi-card">
-        <div class="kpi-icon" style="color: var(--neon-yellow);">🛒</div>
-        <div class="kpi-value" id="data-products" style="color: var(--neon-yellow);">0</div>
+        <div class="kpi-icon" style="color: var(--text-primary);">🛒</div>
+        <div class="kpi-value" id="data-products" style="color: var(--text-primary);">0</div>
         <div class="kpi-label">产品</div>
         <div class="kpi-sub" id="data-orders">订单 0</div>
     </div>
     <div class="kpi-card">
-        <div class="kpi-icon" style="color: var(--neon-pink);">🧾</div>
-        <div class="kpi-value" id="data-contracts" style="color: var(--neon-pink);">0</div>
+        <div class="kpi-icon" style="color: var(--red-ink);">🧾</div>
+        <div class="kpi-value" id="data-contracts" style="color: var(--text-primary);">0</div>
         <div class="kpi-label">合同</div>
         <div class="kpi-sub" id="data-shipments">运单 0</div>
     </div>
@@ -55,8 +55,9 @@
             <span class="data-hint" id="last-backup">本机还没备份过</span>
         </div>
         <p class="data-tip">
-            恢复方法：先停掉服务 → 把备份文件改名为 <code>crm.db</code> 放回
-            <code>instance/</code> 目录 → 重新启动。
+            恢复方法：先停掉服务 → 把备份文件改名为 <code>crm.db</code> 放回数据目录 → 重新启动。<br>
+            数据目录（App 包外，重装不会丢）：macOS 为
+            <code>~/Library/Application Support/CRM/</code>，Windows 为 <code>%APPDATA%\CRM\</code>。
         </p>
     </div>
 
@@ -174,5 +175,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/data.js?v=data1"></script>
+<script src="{{ asset('js/data.js') }}"></script>
 {% endblock %}

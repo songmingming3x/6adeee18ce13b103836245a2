@@ -23,12 +23,12 @@ function fmtInt(n) {
 
 function getLevelMeta(key) {
     const levels = (_memberMeta && _memberMeta.levels) || [];
-    return levels.find(l => l.key === key) || { key: 'v1', name: '普通会员', icon: '🎫', color: '#8892b0', discount: 1 };
+    return levels.find(l => l.key === key) || { key: 'v1', name: '普通会员', icon: '🎫', color: '#5B6470', discount: 1 };
 }
 
 function getSegmentMeta(key) {
     const segs = (_memberMeta && _memberMeta.segments) || [];
-    return segs.find(s => s.key === key) || { key: key, label: key, color: '#8892b0', icon: '•', advice: '' };
+    return segs.find(s => s.key === key) || { key: key, label: key, color: '#5B6470', icon: '•', advice: '' };
 }
 
 function initMembersPage() {
@@ -394,12 +394,12 @@ function renderMemberDetail(m) {
     const frozen = m.status === 'frozen';
 
     const txs = (m.transactions || []).map(t => {
-        const info = t.type_info || { icon: '📝', label: t.type, color: '#8892b0' };
+        const info = t.type_info || { icon: '📝', label: t.type, color: '#5B6470' };
         const amountText = Math.abs(t.amount) >= 0.01
-            ? `<div class="tx-amount" style="color: ${t.amount > 0 ? 'var(--neon-green)' : 'var(--neon-pink)'};">${t.amount > 0 ? '+' : '-'}¥${fmtMoney(Math.abs(t.amount))}</div>`
+            ? `<div class="tx-amount" style="color: ${t.amount > 0 ? '#1B7F3B' : '#D70015'};">${t.amount > 0 ? '+' : '-'}¥${fmtMoney(Math.abs(t.amount))}</div>`
             : '';
         const pointsText = t.points_delta
-            ? `<div class="tx-points" style="color: ${t.points_delta > 0 ? 'var(--neon-yellow)' : 'var(--neon-orange)'};">${t.points_delta > 0 ? '+' : ''}${t.points_delta} 积分</div>`
+            ? `<div class="tx-points" style="color: ${t.points_delta > 0 ? '#8A6D00' : '#B25000'};">${t.points_delta > 0 ? '+' : ''}${t.points_delta} 积分</div>`
             : '';
         return `
             <div class="tx-item">
@@ -433,7 +433,7 @@ function renderMemberDetail(m) {
                     <div class="member-no">${escapeHtml(m.member_no)}${cust.company ? ' · ' + escapeHtml(cust.company) : ''}</div>
                 </div>
                 <div style="text-align: right;">
-                    <div class="member-balance-num" style="font-size: 26px; color: ${lv.color};">¥${fmtMoney(g.amount)}</div>
+                    <div class="member-balance-num" style="font-size: 26px;">¥${fmtMoney(g.amount)}</div>
                     <div class="member-balance-label">近 12 个月采购</div>
                     <div style="margin-top: 6px; font-size: 12px; color: var(--text-secondary);">✨ ${fmtInt(m.points)} 积分 · 可抵 ¥${fmtMoney(m.points_value)}</div>
                 </div>

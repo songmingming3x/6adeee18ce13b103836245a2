@@ -155,12 +155,13 @@ async function loadOrderStats() {
             const countEl = card.querySelector('.stat-count');
             if (countEl) {
                 countEl.textContent = statusCounts[statusKey] !== undefined ? statusCounts[statusKey] : 0;
-                countEl.style.color = color;
-                countEl.style.textShadow = `0 0 8px ${color}, 0 0 16px ${color}80`;
+                countEl.style.color = '';
+                countEl.style.textShadow = 'none';   // 浅色主题：不再发光
             }
             const iconEl = card.querySelector('.stat-icon');
             if (iconEl) {
-                iconEl.style.filter = `drop-shadow(0 0 4px ${color})`;
+                iconEl.style.filter = 'grayscale(1)';
+                iconEl.style.opacity = '0.55';
             }
         });
     } catch (err) {
@@ -269,9 +270,9 @@ function renderOrderCard(order) {
 
             <!-- 目标达成印章（已完成/已取消状态显示） -->
             ${order.status === 'completed' ? `
-            <div class="stamp-complete" style="border-color: #ef4444; color: #ef4444; text-shadow: 0 0 8px rgba(239,68,68,0.5);">
-                <div class="stamp-inner" style="border-color: #ef4444;">
-                    <div class="stamp-text-main" style="color: #ef4444;">目標達成</div>
+            <div class="stamp-complete" style="border-color: #D70015; color: #D70015; text-shadow: 0 0 8px rgba(239,68,68,0.5);">
+                <div class="stamp-inner" style="border-color: #D70015;">
+                    <div class="stamp-text-main" style="color: #D70015;">目標達成</div>
                 </div>
             </div>
             ` : order.status === 'cancelled' ? `
@@ -288,24 +289,24 @@ function renderOrderCard(order) {
                 <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 14px;">
                     <div>
                         <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 6px;">
-                            <span style="font-family: var(--font-mono); font-size: 18px; color: var(--neon-cyan); text-shadow: 0 0 8px rgba(0,240,255,0.4); letter-spacing: 1px; font-weight: 700;">
+                            <span style="font-family: var(--font-mono); font-size: 18px; color: var(--text-primary); text-shadow: 0 0 8px rgba(0, 113, 168, 0.2); letter-spacing: 1px; font-weight: 700;">
                                 ${escapeHtml(order.order_no)}
                             </span>
                             <span class="tag" style="border-color: ${statusInfo.color}; color: ${statusInfo.color}; background: ${statusInfo.color}15; text-shadow: 0 0 4px ${statusInfo.color};">
                                 ${statusInfo.icon} ${statusInfo.label}
                             </span>
                             ${order.payment_status && order.payment_status !== 'paid' ? `
-                            <span class="payment-badge" style="color: ${order.payment_status === 'unpaid' ? 'var(--neon-pink)' : 'var(--neon-yellow)'}; border-color: currentColor;">
+                            <span class="payment-badge" style="color: ${order.payment_status === 'unpaid' ? '#D70015' : '#8A6D00'}; border-color: currentColor;">
                                 ${order.payment_status === 'unpaid' ? '未收款' : '部分收款'} ¥${Number((order.total_amount || 0) - (order.received_amount || 0)).toFixed(2)}
-                            </span>` : (order.payment_status === 'paid' ? '<span class="payment-badge" style="color: var(--neon-green); border-color: currentColor;">已收清</span>' : '')}
+                            </span>` : (order.payment_status === 'paid' ? '<span class="payment-badge" style="color: var(--text-primary); border-color: currentColor;">已收清</span>' : '')}
                         </div>
                         <div style="font-size: 13px; color: var(--text-secondary);">
-                            <span style="color: var(--neon-magenta);">▸</span> ${escapeHtml(order.customer_name || '未知客户')}
+                            <span style="color: var(--text-primary);">▸</span> ${escapeHtml(order.customer_name || '未知客户')}
                             ${order.customer_company ? ` · ${escapeHtml(order.customer_company)}` : ''}
                         </div>
                     </div>
                     <div style="text-align: right;">
-                        <div style="font-family: var(--font-display); font-size: 24px; font-weight: 900; color: var(--neon-green); text-shadow: 0 0 8px rgba(5,255,161,0.4); line-height: 1.2;">
+                        <div style="font-family: var(--font-display); font-size: 24px; font-weight: 900; color: var(--text-primary); text-shadow: 0 0 8px rgba(27, 127, 59, 0.2); line-height: 1.2;">
                             ¥${amount}
                         </div>
                         <div style="font-size: 11px; font-family: var(--font-mono); color: var(--text-muted); margin-top: 4px;">
@@ -315,7 +316,7 @@ function renderOrderCard(order) {
                 </div>
 
                 <!-- 进度条 -->
-                <div style="position: relative; height: 6px; background: rgba(0,240,255,0.1); margin-bottom: 14px; overflow: hidden; clip-path: polygon(0 0, 100% 0, 99% 100%, 1% 100%);">
+                <div style="position: relative; height: 6px; background: rgba(0, 113, 168, 0.065); margin-bottom: 14px; overflow: hidden; clip-path: polygon(0 0, 100% 0, 99% 100%, 1% 100%);">
                     <div style="position: absolute; top: 0; left: 0; height: 100%; width: ${progress}%;
                          background: linear-gradient(90deg, ${statusInfo.color}, var(--neon-cyan));
                          box-shadow: 0 0 10px ${statusInfo.color};
@@ -346,7 +347,7 @@ function renderOrderCard(order) {
 
                 <!-- 操作按钮 -->
                 ${canAdvance ? `
-                <div style="margin-top: 14px; padding-top: 12px; border-top: 1px dashed rgba(0,240,255,0.15); display: flex; justify-content: flex-end; gap: 10px;">
+                <div style="margin-top: 14px; padding-top: 12px; border-top: 1px dashed rgba(0, 113, 168, 0.088); display: flex; justify-content: flex-end; gap: 10px;">
                     <button class="btn btn-sm"
                             onclick="event.stopPropagation(); openOrderDetail(${order.id})"
                             style="font-size: 11px; padding: 6px 14px;">
@@ -354,12 +355,12 @@ function renderOrderCard(order) {
                     </button>
                     <button class="btn btn-sm btn-primary"
                             onclick="event.stopPropagation(); advanceOrder(${order.id}, this)"
-                            style="font-size: 11px; padding: 6px 14px; border-color: ${nextStatus ? nextStatus.color : 'var(--neon-cyan)'}; color: ${nextStatus ? nextStatus.color : 'var(--neon-cyan)'};">
+                            style="font-size: 11px; padding: 6px 14px;">
                         ⏭️ 推进到 ${nextStatus ? nextStatus.icon + ' ' + nextStatus.label : ''}
                     </button>
                 </div>
                 ` : `
-                <div style="margin-top: 14px; padding-top: 12px; border-top: 1px dashed rgba(0,240,255,0.15); display: flex; justify-content: flex-end;">
+                <div style="margin-top: 14px; padding-top: 12px; border-top: 1px dashed rgba(0, 113, 168, 0.088); display: flex; justify-content: flex-end;">
                     <button class="btn btn-sm"
                             onclick="event.stopPropagation(); openOrderDetail(${order.id})"
                             style="font-size: 11px; padding: 6px 14px;">
@@ -409,7 +410,7 @@ function renderPagination() {
         pagesHTML += `
             <button class="btn btn-sm"
                     onclick="goToPage(${i})"
-                    style="${isActive ? 'border-color: var(--neon-cyan); color: var(--neon-cyan); box-shadow: 0 0 10px rgba(0,240,255,0.3);' : ''}">
+                    style="${isActive ? 'border-color: var(--text-primary); color: var(--text-primary); box-shadow: 0 0 10px rgba(0, 113, 168, 0.155);' : ''}">
                 ${i}
             </button>
         `;
@@ -485,7 +486,7 @@ function showCreateOrderModal() {
         <div style="max-height: 65vh; overflow-y: auto; padding-right: 8px;">
             <!-- 客户选择 -->
             <div class="form-group">
-                <label class="form-label">选择客户 <span style="color: #ef4444;">*</span></label>
+                <label class="form-label">选择客户 <span style="color: #D70015;">*</span></label>
                 <select class="form-input" id="co-customer" onchange="onCreateOrderCustomerChange()">
                     <option value="">请选择客户</option>
                     ${customerOptions}
@@ -511,10 +512,10 @@ function showCreateOrderModal() {
             <!-- 商品列表 -->
             <div style="margin: 20px 0 12px;">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-                    <label class="form-label" style="margin: 0;">商品明细 <span style="color: #ef4444;">*</span></label>
+                    <label class="form-label" style="margin: 0;">商品明细 <span style="color: #D70015;">*</span></label>
                     <button class="btn btn-sm btn-primary" onclick="addCreateOrderItem()">+ 添加商品</button>
                 </div>
-                <div id="co-items-list" style="border: 1px solid rgba(0,240,255,0.15); border-radius: 8px; padding: 12px; background: rgba(0,240,255,0.03);">
+                <div id="co-items-list" style="border: 1px solid rgba(0, 113, 168, 0.088); border-radius: 8px; padding: 12px; background: rgba(0, 113, 168, 0.034);">
                     <div style="text-align: center; color: var(--text-muted); font-size: 12px; padding: 20px 0;" id="co-items-empty">
                         点击上方"添加商品"按钮添加订单商品
                     </div>
@@ -530,20 +531,20 @@ function showCreateOrderModal() {
                 <div style="display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 13px;">
                     <span style="color: var(--text-secondary);">折扣</span>
                     <div style="display: flex; align-items: center; gap: 6px;">
-                        <span style="color: #f59e0b;">-¥</span>
-                        <input type="number" id="co-discount" value="0" min="0" style="width: 80px; background: transparent; border: 1px solid rgba(245,158,11,0.3); border-radius: 4px; padding: 3px 6px; color: #f59e0b; font-size: 12px; text-align: right;" oninput="calculateCreateOrderTotal()">
+                        <span style="color: #B45309;">-¥</span>
+                        <input type="number" id="co-discount" value="0" min="0" style="width: 80px; background: transparent; border: 1px solid rgba(245,158,11,0.3); border-radius: 4px; padding: 3px 6px; color: #B45309; font-size: 12px; text-align: right;" oninput="calculateCreateOrderTotal()">
                     </div>
                 </div>
                 <div style="display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 13px;">
                     <span style="color: var(--text-secondary);">运费</span>
                     <div style="display: flex; align-items: center; gap: 6px;">
-                        <span style="color: var(--neon-cyan);">+¥</span>
-                        <input type="number" id="co-shipping" value="0" min="0" style="width: 80px; background: transparent; border: 1px solid rgba(0,240,255,0.3); border-radius: 4px; padding: 3px 6px; color: var(--neon-cyan); font-size: 12px; text-align: right;" oninput="calculateCreateOrderTotal()">
+                        <span style="color: var(--text-primary);">+¥</span>
+                        <input type="number" id="co-shipping" value="0" min="0" style="width: 80px; background: transparent; border: 1px solid rgba(0, 113, 168, 0.155); border-radius: 4px; padding: 3px 6px; color: var(--text-primary); font-size: 12px; text-align: right;" oninput="calculateCreateOrderTotal()">
                     </div>
                 </div>
                 <div style="border-top: 1px dashed rgba(10,255,161,0.2); margin: 10px 0; padding-top: 10px; display: flex; justify-content: space-between; align-items: center;">
                     <span style="font-size: 14px; font-weight: 600;">订单总额</span>
-                    <span id="co-total" style="font-size: 22px; font-weight: 900; color: var(--neon-green); text-shadow: 0 0 10px rgba(10,255,161,0.5);">¥0.00</span>
+                    <span id="co-total" style="font-size: 22px; font-weight: 900; color: var(--text-primary); text-shadow: 0 0 10px rgba(10,255,161,0.5);">¥0.00</span>
                 </div>
             </div>
 
@@ -557,7 +558,7 @@ function showCreateOrderModal() {
 
     const footer = `
         <button class="btn" onclick="closeModal()">取消</button>
-        <button class="btn btn-primary" id="co-submit-btn" onclick="submitCreateOrder()">🚀 创建订单</button>
+        <button class="btn btn-primary" id="co-submit-btn" onclick="submitCreateOrder()">创建订单</button>
     `;
 
     openModal('📝 新建订单', content, footer);
@@ -606,11 +607,11 @@ function addCreateOrderItem() {
             <div>
                 <input type="number" class="form-input co-item-price" value="0" min="0" style="font-size: 12px; padding: 6px 8px; text-align: right;" oninput="onCreateOrderPriceChange(${itemId})">
             </div>
-            <div style="text-align: right; font-size: 13px; color: var(--neon-green); font-weight: 600; padding-bottom: 6px;" class="co-item-subtotal">
+            <div style="text-align: right; font-size: 13px; color: var(--text-primary); font-weight: 600; padding-bottom: 6px;" class="co-item-subtotal">
                 ¥0.00
             </div>
             <div style="text-align: center; padding-bottom: 6px;">
-                <button class="btn btn-sm" style="padding: 4px 8px; color: #ef4444; border-color: rgba(239,68,68,0.3);" onclick="removeCreateOrderItem(${itemId})">✕</button>
+                <button class="btn btn-sm" style="padding: 4px 8px; color: #D70015; border-color: rgba(239,68,68,0.3);" onclick="removeCreateOrderItem(${itemId})">✕</button>
             </div>
         </div>
     `;
@@ -828,12 +829,12 @@ style.textContent = `
     .stat-card:hover {
         transform: translateY(-2px);
         border-color: var(--stat-color, var(--neon-cyan));
-        box-shadow: 0 4px 20px rgba(0, 240, 255, 0.2);
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
     }
     .stat-card-active {
         border-width: 2px;
-        background: rgba(0, 240, 255, 0.08);
-        box-shadow: 0 0 20px rgba(0, 240, 255, 0.3);
+        background: rgba(0, 0, 0, 0.04);
+        box-shadow: 0 0 20px rgba(0, 0, 0, 0.12);
     }
     .stat-card .stat-icon {
         font-size: 26px;
@@ -858,7 +859,7 @@ style.textContent = `
     }
     .order-card:hover {
         transform: translateX(4px);
-        box-shadow: -4px 0 20px rgba(0, 240, 255, 0.15);
+        box-shadow: -4px 0 20px rgba(0, 0, 0, 0.06);
     }
 
     /* ========== 目标达成印章（怪物猎人风格） ========== */
@@ -876,17 +877,17 @@ style.textContent = `
     .stamp-complete .stamp-inner {
         width: 100%;
         height: 100%;
-        border: 3px solid #05ffa1;
+        border: 3px solid #1B7F3B;
         border-radius: 50%;
-        background: radial-gradient(circle, rgba(5,255,161,0.15) 0%, rgba(5,255,161,0.05) 60%, transparent 100%);
+        background: radial-gradient(circle, rgba(27, 127, 59, 0.088) 0%, rgba(27, 127, 59, 0.043) 60%, transparent 100%);
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
         box-shadow:
-            0 0 15px rgba(5,255,161,0.4),
-            0 0 30px rgba(5,255,161,0.2),
-            inset 0 0 15px rgba(5,255,161,0.1);
+            0 0 15px rgba(27, 127, 59, 0.2),
+            0 0 30px rgba(27, 127, 59, 0.11),
+            inset 0 0 15px rgba(27, 127, 59, 0.065);
         position: relative;
         animation: stampAppear 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) 0.2s both;
     }
@@ -897,7 +898,7 @@ style.textContent = `
         left: 4px;
         right: 4px;
         bottom: 4px;
-        border: 1px dashed rgba(5,255,161,0.4);
+        border: 1px dashed rgba(27, 127, 59, 0.2);
         border-radius: 50%;
     }
     .stamp-complete .stamp-inner::after {
@@ -907,23 +908,23 @@ style.textContent = `
         left: -2px;
         right: -2px;
         bottom: -2px;
-        border: 1px solid rgba(5,255,161,0.3);
+        border: 1px solid rgba(27, 127, 59, 0.155);
         border-radius: 50%;
     }
     .stamp-text-main {
         font-family: var(--font-display);
         font-size: 18px;
         font-weight: 900;
-        color: #05ffa1;
-        text-shadow: 0 0 6px #05ffa1, 0 0 12px rgba(5,255,161,0.6);
+        color: #1B7F3B;
+        text-shadow: 0 0 6px #1B7F3B, 0 0 12px rgba(27, 127, 59, 0.22);
         letter-spacing: 2px;
         line-height: 1.2;
     }
     .stamp-text-sub {
         font-family: var(--font-mono);
         font-size: 9px;
-        color: rgba(5,255,161,0.8);
-        text-shadow: 0 0 4px rgba(5,255,161,0.4);
+        color: rgba(27, 127, 59, 0.22);
+        text-shadow: 0 0 4px rgba(27, 127, 59, 0.2);
         letter-spacing: 1px;
         margin-top: 2px;
     }
@@ -954,7 +955,7 @@ style.textContent = `
     .stamp-cancelled .stamp-inner-cancel {
         width: 100%;
         height: 100%;
-        border: 2px solid #ef4444;
+        border: 2px solid #D70015;
         border-radius: 4px;
         background: rgba(239,68,68,0.1);
         display: flex;
@@ -979,7 +980,7 @@ style.textContent = `
         font-family: var(--font-display);
         font-size: 16px;
         font-weight: 900;
-        color: #ef4444;
+        color: #D70015;
         text-shadow: 0 0 6px rgba(239,68,68,0.6);
         letter-spacing: 2px;
         line-height: 1;

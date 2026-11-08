@@ -52,6 +52,11 @@ def finance_page():
     return render_template('finance.html', active_page='finance')
 
 
+@pages_bp.route('/accounts')
+def accounts_page():
+    return render_template('accounts.html', active_page='accounts')
+
+
 @pages_bp.route('/tags')
 def tags_page():
     return render_template('tags.html', active_page='tags')

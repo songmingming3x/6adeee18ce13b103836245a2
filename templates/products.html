@@ -9,7 +9,7 @@
         <div class="page-subtitle">PRODUCT INVENTORY SYSTEM // REAL-TIME MONITORING</div>
     </div>
     <button class="btn btn-primary" onclick="openCreateProduct()">+ 新建产品</button>
-    <button class="btn" onclick="openBatchIn()" style="margin-left: 8px; border-color: var(--neon-green); color: var(--neon-green);">📥 批量入库</button>
+    <button class="btn" onclick="openBatchIn()" style="margin-left: 8px; border-color: var(--text-primary); color: var(--text-primary);">📥 批量入库</button>
 </div>
 
 <!-- 统计概览卡片 -->
@@ -25,10 +25,10 @@
 <!-- 销售排行榜 -->
 <div class="sales-ranking-section" style="margin-bottom: 28px;">
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
-        <div class="detail-section-title" style="font-family: var(--font-display); font-size: 14px; letter-spacing: 1.5px; color: var(--neon-magenta);">
-            <span style="color: var(--neon-yellow);">SALES</span> RANKING v2.077
+        <div class="detail-section-title" style="font-family: var(--font-display); font-size: 14px; letter-spacing: 1.5px; color: var(--text-primary);">
+            <span style="color: var(--text-primary);">SALES</span> RANKING v2.077
         </div>
-        <div class="ranking-period-tabs" style="display: flex; gap: 2px; background: rgba(0,0,0,0.3); padding: 3px; border: 1px solid rgba(0,240,255,0.2); clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);">
+        <div class="ranking-period-tabs" style="display: flex; gap: 2px; background: rgba(0, 0, 0, 0.054); padding: 3px; border: 1px solid rgba(0, 113, 168, 0.11); clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);">
             <button class="ranking-tab active" data-period="week" onclick="switchSalesPeriod('week')">周</button>
             <button class="ranking-tab" data-period="month" onclick="switchSalesPeriod('month')">月</button>
             <button class="ranking-tab" data-period="quarter" onclick="switchSalesPeriod('quarter')">季</button>
@@ -40,7 +40,7 @@
     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
         <!-- 畅销榜 -->
         <div class="ranking-panel">
-            <div class="ranking-panel-header" style="color: var(--neon-green);">
+            <div class="ranking-panel-header" style="color: var(--text-primary);">
                 <span>🏆 畅销 TOP</span>
                 <span class="ranking-panel-sub" id="top-sellers-sub">加载中...</span>
             </div>
@@ -51,7 +51,7 @@
 
         <!-- 滞销榜 -->
         <div class="ranking-panel">
-            <div class="ranking-panel-header" style="color: var(--neon-pink);">
+            <div class="ranking-panel-header" style="color: var(--red-ink);">
                 <span>💤 滞销预警</span>
                 <span class="ranking-panel-sub" id="low-sellers-sub">加载中...</span>
             </div>
@@ -136,7 +136,7 @@
         <div class="modal-body">
             <div class="form-group">
                 <label class="form-label">产品</label>
-                <div id="movement-product-name" style="font-family: var(--font-mono); color: var(--neon-cyan); padding: 10px 14px; background: rgba(0,240,255,0.05); border: 1px solid rgba(0,240,255,0.2);">--</div>
+                <div id="movement-product-name" style="font-family: var(--font-mono); color: var(--text-primary); padding: 10px 14px; background: rgba(0, 113, 168, 0.043); border: 1px solid rgba(0, 113, 168, 0.11);">--</div>
             </div>
             <div class="form-row">
                 <div class="form-group">
@@ -170,7 +170,7 @@
     <div class="modal-content modal-large">
         <div class="modal-header">
             <h3 style="font-family: var(--font-display); letter-spacing: 1px;">
-                <span style="color: var(--neon-green);">BATCH</span> STOCK IN v2.077
+                <span style="color: var(--text-primary);">BATCH</span> STOCK IN v2.077
             </h3>
             <button class="modal-close" onclick="closeBatchIn()">✕</button>
         </div>
@@ -185,7 +185,7 @@
                     placeholder="支持格式：&#10;SKU:数量 （分号分隔） 如：PRD-PH-001:10; PRD-PH-002:5&#10;SKU 数量 （空格/制表符分隔，一行一个）&#10;SKU,数量 （逗号分隔，CSV 格式）&#10;连续输入相同SKU自动累加数量"
                     oninput="parseBatchInput()"></textarea>
                 <div style="margin-top: 6px; display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; color: var(--text-muted); font-family: var(--font-mono);">
-                    <span>识别：<span style="color: var(--neon-cyan);">空格</span> <span style="color: var(--neon-cyan);">逗号</span> <span style="color: var(--neon-cyan);">冒号</span> <span style="color: var(--neon-cyan);">等号</span> <span style="color: var(--neon-cyan);">分号/换行</span></span>
+                    <span>识别：<span style="color: var(--text-primary);">空格</span> <span style="color: var(--text-primary);">逗号</span> <span style="color: var(--text-primary);">冒号</span> <span style="color: var(--text-primary);">等号</span> <span style="color: var(--text-primary);">分号/换行</span></span>
                 </div>
             </div>
 
@@ -202,29 +202,29 @@
             </div>
 
             <!-- 解析结果统计 -->
-            <div id="batch-parse-summary" style="display: none; margin-bottom: 12px; padding: 10px 12px; background: rgba(0,240,255,0.05); border: 1px solid rgba(0,240,255,0.2); clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));">
+            <div id="batch-parse-summary" style="display: none; margin-bottom: 12px; padding: 10px 12px; background: rgba(0, 113, 168, 0.043); border: 1px solid rgba(0, 113, 168, 0.11); clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));">
                 <div style="display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; font-family: var(--font-mono);">
-                    <span>解析行数: <span id="batch-total-lines" style="color: var(--neon-cyan);">0</span></span>
-                    <span>有效产品: <span id="batch-valid-count" style="color: var(--neon-green);">0</span></span>
-                    <span>总数量: <span id="batch-total-qty" style="color: var(--neon-magenta);">0</span></span>
-                    <span>总金额: <span id="batch-total-amount" style="color: var(--neon-yellow);">¥0</span></span>
-                    <span>错误: <span id="batch-error-count" style="color: var(--neon-pink);">0</span></span>
+                    <span>解析行数: <span id="batch-total-lines" style="color: var(--text-primary);">0</span></span>
+                    <span>有效产品: <span id="batch-valid-count" style="color: var(--text-primary);">0</span></span>
+                    <span>总数量: <span id="batch-total-qty" style="color: var(--text-primary);">0</span></span>
+                    <span>总金额: <span id="batch-total-amount" style="color: var(--text-primary);">¥0</span></span>
+                    <span>错误: <span id="batch-error-count" style="color: var(--red-ink);">0</span></span>
                 </div>
             </div>
 
             <!-- 预览表格 -->
             <div id="batch-preview-container" style="display: none;">
-                <div style="font-family: var(--font-display); font-size: 11px; color: var(--neon-cyan); letter-spacing: 1px; margin-bottom: 8px;">
+                <div style="font-family: var(--font-display); font-size: 11px; color: var(--text-primary); letter-spacing: 1px; margin-bottom: 8px;">
                     ▸ 预览确认
                 </div>
-                <div id="batch-preview-table" style="max-height: 240px; overflow-y: auto; border: 1px solid rgba(0,240,255,0.15);">
+                <div id="batch-preview-table" style="max-height: 240px; overflow-y: auto; border: 1px solid rgba(0, 113, 168, 0.088);">
                     <!-- 动态生成 -->
                 </div>
             </div>
         </div>
         <div class="modal-footer">
             <button class="btn" onclick="closeBatchIn()">取消</button>
-            <button class="btn btn-primary" id="batch-submit-btn" onclick="submitBatchIn()" style="border-color: var(--neon-green); color: var(--neon-green); background: transparent;" disabled>
+            <button class="btn btn-primary" id="batch-submit-btn" onclick="submitBatchIn()" disabled>
                 📥 确认批量入库
             </button>
         </div>
@@ -233,5 +233,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/products.js?v=finalfix81"></script>
+<script src="{{ asset('js/products.js') }}"></script>
 {% endblock %}

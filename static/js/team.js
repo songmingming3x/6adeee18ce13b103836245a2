@@ -88,7 +88,7 @@ function renderEmployees() {
     }
 
     grid.innerHTML = _employees.map(e => {
-        const pos = e.position_info || { icon: '👤', label: e.position, color: '#00f0ff' };
+        const pos = e.position_info || { icon: '👤', label: e.position, color: '#0071A8' };
         const m = e.metrics || {};
         return `
         <div class="employee-card" style="--pos-color: ${pos.color};" onclick="openEmployeeModal(${e.id})">
@@ -101,14 +101,14 @@ function renderEmployees() {
                 <span class="employee-rate">${e.commission_rate || 0}%</span>
             </div>
             <div class="employee-metrics">
-                <div><span>本月回款</span><strong style="color: var(--neon-green);">¥${compactMoney(m.received_amount)}</strong></div>
+                <div><span>本月回款</span><strong style="color: var(--text-primary);">¥${compactMoney(m.received_amount)}</strong></div>
                 <div><span>本月签约</span><strong>¥${compactMoney(m.signed_amount)}</strong></div>
-                <div><span>本月提成</span><strong style="color: var(--neon-yellow);">¥${fmtMoney(m.commission)}</strong></div>
+                <div><span>本月提成</span><strong style="color: var(--text-primary);">¥${fmtMoney(m.commission)}</strong></div>
                 <div><span>名下客户</span><strong>${m.customer_count || 0}</strong></div>
             </div>
             <div class="employee-foot">
                 <span>底薪 ¥${compactMoney(e.base_salary)}</span>
-                <span style="color: ${(m.overdue || 0) > 0 ? 'var(--neon-pink)' : 'var(--text-muted)'};">
+                <span style="color: ${(m.overdue || 0) > 0 ? '#D70015' : 'var(--text-muted)'};">
                     逾期 ¥${compactMoney(m.overdue)}
                 </span>
             </div>
@@ -216,14 +216,14 @@ async function loadPayroll() {
             <td>${r.employee.position_info.icon} ${r.employee.position_info.label}</td>
             <td>¥${fmtMoney(r.base_salary)}</td>
             <td>¥${fmtMoney(r.metrics.received_amount)}</td>
-            <td style="color: var(--neon-yellow);">¥${fmtMoney(r.commission)}</td>
+            <td style="color: var(--text-primary);">¥${fmtMoney(r.commission)}</td>
             <td>¥${fmtMoney(r.bonus)}</td>
-            <td style="color: var(--neon-green); font-weight: 600;">¥${fmtMoney(r.total)}</td>
+            <td style="color: var(--text-primary); font-weight: 600;">¥${fmtMoney(r.total)}</td>
         </tr>
     `).join('');
 
     const el = document.getElementById('payroll-total');
-    if (el) el.innerHTML = `共 ${data.headcount} 人 · 应发合计 <strong style="color: var(--neon-green);">¥${fmtMoney(data.total)}</strong>`;
+    if (el) el.innerHTML = `共 ${data.headcount} 人 · 应发合计 <strong style="color: var(--text-primary);">¥${fmtMoney(data.total)}</strong>`;
     loadTeam(month);
 }
 

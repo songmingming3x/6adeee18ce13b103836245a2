@@ -65,12 +65,11 @@
                     <tr>
                         <th>姓名</th>
                         <th>公司</th>
-                        <th>职位</th>
+                        <th>统一社会信用代码</th>
                         <th>联系方式</th>
                         <th>销售阶段</th>
                         <th>标签</th>
                         <th>优先级</th>
-                        <th>更新时间</th>
                         <th>操作</th>
                     </tr>
                 </thead>
@@ -89,5 +88,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/customers.js?v=finalfix81"></script>
+<script src="{{ asset('js/customers.js') }}"></script>
 {% endblock %}

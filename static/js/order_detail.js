@@ -10,11 +10,11 @@ let allPaymentMethods = [];
 
 // 状态样式映射
 const statusStyleMap = {
-    pending:   { bg: 'rgba(245, 158, 11, 0.15)',  color: '#f59e0b', border: 'rgba(245, 158, 11, 0.3)' },
-    confirmed: { bg: 'rgba(59, 130, 246, 0.15)',  color: '#3b82f6', border: 'rgba(59, 130, 246, 0.3)' },
-    shipped:   { bg: 'rgba(139, 92, 246, 0.15)',  color: '#8b5cf6', border: 'rgba(139, 92, 246, 0.3)' },
-    completed: { bg: 'rgba(16, 185, 129, 0.15)',  color: '#10b981', border: 'rgba(16, 185, 129, 0.3)' },
-    cancelled: { bg: 'rgba(239, 68, 68, 0.15)',   color: '#ef4444', border: 'rgba(239, 68, 68, 0.3)' },
+    pending:   { bg: 'rgba(245, 158, 11, 0.15)',  color: '#B45309', border: 'rgba(245, 158, 11, 0.3)' },
+    confirmed: { bg: 'rgba(59, 130, 246, 0.15)',  color: '#0063CC', border: 'rgba(59, 130, 246, 0.3)' },
+    shipped:   { bg: 'rgba(139, 92, 246, 0.15)',  color: '#6D28D9', border: 'rgba(139, 92, 246, 0.3)' },
+    completed: { bg: 'rgba(16, 185, 129, 0.15)',  color: '#1B7F3B', border: 'rgba(16, 185, 129, 0.3)' },
+    cancelled: { bg: 'rgba(239, 68, 68, 0.15)',   color: '#D70015', border: 'rgba(239, 68, 68, 0.3)' },
 };
 
 // ========== 初始化入口 ==========
@@ -84,7 +84,7 @@ function renderHeader() {
     header.innerHTML = `
         <div class="detail-info" style="flex: 1; position: relative; z-index: 1;">
             <div style="display: flex; align-items: center; gap: 16px; margin-bottom: 8px;">
-                <h2 data-text="${escapeHtml(orderData.order_no)}" style="font-family: var(--font-mono); font-size: 28px; font-weight: 900; color: var(--neon-cyan); text-shadow: 0 0 10px rgba(0,240,255,0.5); letter-spacing: 2px; position: relative; display: inline-block; margin: 0;">
+                <h2 data-text="${escapeHtml(orderData.order_no)}" style="font-family: var(--font-mono); font-size: 28px; font-weight: 900; color: var(--text-primary); text-shadow: 0 0 10px rgba(0, 113, 168, 0.22); letter-spacing: 2px; position: relative; display: inline-block; margin: 0;">
                     ${escapeHtml(orderData.order_no)}
                 </h2>
                 <span class="tag" style="border-color: ${style.color}; color: ${style.color}; background: ${style.bg}; text-shadow: 0 0 6px ${style.color}; font-size: 12px; padding: 4px 14px;">
@@ -92,15 +92,15 @@ function renderHeader() {
                 </span>
             </div>
             <div style="font-size: 13px; color: var(--text-secondary); font-family: var(--font-mono);">
-                <span style="color: var(--neon-magenta);">▸</span> ORDER DETAIL // ORDER #${orderData.id}
+                <span style="color: var(--text-primary);">▸</span> ORDER DETAIL // ORDER #${orderData.id}
             </div>
         </div>
 
         <!-- 目标达成大印章（详情页版） -->
         ${orderData.status === 'completed' ? `
-        <div class="stamp-big-complete" style="border-color: #ef4444; color: #ef4444; text-shadow: 0 0 10px rgba(239,68,68,0.5);">
-            <div class="stamp-big-inner" style="border-color: #ef4444;">
-                <div class="stamp-big-main" style="color: #ef4444;">目標達成</div>
+        <div class="stamp-big-complete" style="border-color: #D70015; color: #D70015; text-shadow: 0 0 10px rgba(239,68,68,0.5);">
+            <div class="stamp-big-inner" style="border-color: #D70015;">
+                <div class="stamp-big-main" style="color: #D70015;">目標達成</div>
             </div>
         </div>
         ` : orderData.status === 'cancelled' ? `
@@ -114,8 +114,8 @@ function renderHeader() {
 
         <div class="detail-actions" style="position: relative; z-index: 1;">
             <button class="btn btn-primary" id="advance-btn-header" onclick="advanceOrder()">⏭️ 推进状态</button>
-            <button class="btn" id="cancel-btn-header" onclick="cancelOrder()" style="border-color: #ef4444; color: #ef4444;">❌ 取消订单</button>
-            <button class="btn" id="delete-btn-header" onclick="deleteOrder()" style="border-color: #ef4444; color: #ef4444;">🗑️ 删除</button>
+            <button class="btn" id="cancel-btn-header" onclick="cancelOrder()" style="border-color: #D70015; color: #D70015;">❌ 取消订单</button>
+            <button class="btn" id="delete-btn-header" onclick="deleteOrder()" style="border-color: #D70015; color: #D70015;">🗑️ 删除</button>
         </div>
     `;
 
@@ -181,7 +181,7 @@ function renderProgress() {
         container.innerHTML = `
             <div style="text-align: center; padding: 20px 0;">
                 <div style="font-size: 48px; margin-bottom: 12px; opacity: 0.6;">❌</div>
-                <div style="font-family: var(--font-display); font-size: 16px; color: #ef4444; letter-spacing: 2px; text-shadow: 0 0 8px rgba(239,68,68,0.4);">
+                <div style="font-family: var(--font-display); font-size: 16px; color: #D70015; letter-spacing: 2px; text-shadow: 0 0 8px rgba(239,68,68,0.4);">
                     订单已取消
                 </div>
                 <div style="font-size: 12px; color: var(--text-muted); margin-top: 6px; font-family: var(--font-mono);">
@@ -227,7 +227,7 @@ function renderShippingInfo() {
             </li>
             <li>
                 <span class="info-label">联系电话</span>
-                <span class="info-value" style="font-family: var(--font-mono); color: var(--neon-cyan);">${escapeHtml(orderData.contact_phone || '--')}</span>
+                <span class="info-value" style="font-family: var(--font-mono); color: var(--text-primary);">${escapeHtml(orderData.contact_phone || '--')}</span>
             </li>
             <li style="border-bottom: none;">
                 <span class="info-label">收货地址</span>
@@ -272,13 +272,13 @@ function renderItems() {
                     ${item.product_spec ? ' · ' + escapeHtml(item.product_spec) : ''}
                 </div>
             </td>
-            <td style="text-align: right; font-family: var(--font-mono); color: var(--neon-cyan);">¥${parseFloat(item.unit_price).toFixed(2)}</td>
+            <td style="text-align: right; font-family: var(--font-mono); color: var(--text-primary);">¥${parseFloat(item.unit_price).toFixed(2)}</td>
             <td style="text-align: center; font-family: var(--font-mono);">
-                <span style="display: inline-block; min-width: 40px; padding: 4px 12px; background: rgba(0,240,255,0.1); border: 1px solid rgba(0,240,255,0.2); color: var(--neon-cyan);">
+                <span style="display: inline-block; min-width: 40px; padding: 4px 12px; background: rgba(0, 113, 168, 0.065); border: 1px solid rgba(0, 113, 168, 0.11); color: var(--text-primary);">
                     ${item.quantity}
                 </span>
             </td>
-            <td style="text-align: right; font-family: var(--font-mono); font-weight: 600; color: var(--neon-magenta); text-shadow: 0 0 4px rgba(255,0,255,0.3);">
+            <td style="text-align: right; font-family: var(--font-mono); font-weight: 600; color: var(--text-primary); text-shadow: 0 0 4px rgba(162, 28, 175, 0.155);">
                 ¥${parseFloat(item.subtotal).toFixed(2)}
             </td>
         </tr>
@@ -287,12 +287,12 @@ function renderItems() {
     container.innerHTML = `
         <table style="width: 100%; border-collapse: collapse;">
             <thead>
-                <tr style="border-bottom: 1px solid rgba(0,240,255,0.2);">
-                    <th style="padding: 10px 8px; text-align: left; font-family: var(--font-display); font-size: 11px; color: var(--neon-cyan); letter-spacing: 1px; text-transform: uppercase; width: 40px;">#</th>
-                    <th style="padding: 10px 8px; text-align: left; font-family: var(--font-display); font-size: 11px; color: var(--neon-cyan); letter-spacing: 1px; text-transform: uppercase;">产品信息</th>
-                    <th style="padding: 10px 8px; text-align: right; font-family: var(--font-display); font-size: 11px; color: var(--neon-cyan); letter-spacing: 1px; text-transform: uppercase; width: 100px;">单价</th>
-                    <th style="padding: 10px 8px; text-align: center; font-family: var(--font-display); font-size: 11px; color: var(--neon-cyan); letter-spacing: 1px; text-transform: uppercase; width: 80px;">数量</th>
-                    <th style="padding: 10px 8px; text-align: right; font-family: var(--font-display); font-size: 11px; color: var(--neon-cyan); letter-spacing: 1px; text-transform: uppercase; width: 110px;">小计</th>
+                <tr style="border-bottom: 1px solid rgba(0, 113, 168, 0.11);">
+                    <th style="padding: 10px 8px; text-align: left; font-family: var(--font-display); font-size: 11px; color: var(--text-primary); letter-spacing: 1px; text-transform: uppercase; width: 40px;">#</th>
+                    <th style="padding: 10px 8px; text-align: left; font-family: var(--font-display); font-size: 11px; color: var(--text-primary); letter-spacing: 1px; text-transform: uppercase;">产品信息</th>
+                    <th style="padding: 10px 8px; text-align: right; font-family: var(--font-display); font-size: 11px; color: var(--text-primary); letter-spacing: 1px; text-transform: uppercase; width: 100px;">单价</th>
+                    <th style="padding: 10px 8px; text-align: center; font-family: var(--font-display); font-size: 11px; color: var(--text-primary); letter-spacing: 1px; text-transform: uppercase; width: 80px;">数量</th>
+                    <th style="padding: 10px 8px; text-align: right; font-family: var(--font-display); font-size: 11px; color: var(--text-primary); letter-spacing: 1px; text-transform: uppercase; width: 110px;">小计</th>
                 </tr>
             </thead>
             <tbody>
@@ -300,7 +300,7 @@ function renderItems() {
             </tbody>
         </table>
         <!-- 金额汇总 -->
-        <div style="margin-top: 16px; padding-top: 16px; border-top: 1px dashed rgba(0,240,255,0.15);">
+        <div style="margin-top: 16px; padding-top: 16px; border-top: 1px dashed rgba(0, 113, 168, 0.088);">
             <div style="display: flex; justify-content: flex-end; gap: 24px; margin-bottom: 8px;">
                 <span style="color: var(--text-secondary); font-size: 13px;">商品小计</span>
                 <span style="font-family: var(--font-mono); color: var(--text-primary);">¥${parseFloat(orderData.subtotal).toFixed(2)}</span>
@@ -308,18 +308,18 @@ function renderItems() {
             ${orderData.discount > 0 ? `
             <div style="display: flex; justify-content: flex-end; gap: 24px; margin-bottom: 8px;">
                 <span style="color: var(--text-secondary); font-size: 13px;">折扣</span>
-                <span style="font-family: var(--font-mono); color: var(--neon-green);">-¥${parseFloat(orderData.discount).toFixed(2)}</span>
+                <span style="font-family: var(--font-mono); color: var(--text-primary);">-¥${parseFloat(orderData.discount).toFixed(2)}</span>
             </div>
             ` : ''}
             <div style="display: flex; justify-content: flex-end; gap: 24px; margin-bottom: 8px;">
                 <span style="color: var(--text-secondary); font-size: 13px;">运费</span>
-                <span style="font-family: var(--font-mono); color: ${orderData.shipping_fee > 0 ? 'var(--neon-yellow)' : 'var(--text-primary)'};">
+                <span style="font-family: var(--font-mono); color: ${orderData.shipping_fee > 0 ? '#8A6D00' : 'var(--text-primary)'};">
                     ${orderData.shipping_fee > 0 ? '+¥' + parseFloat(orderData.shipping_fee).toFixed(2) : '免运费'}
                 </span>
             </div>
-            <div style="display: flex; justify-content: flex-end; gap: 24px; padding-top: 10px; border-top: 1px solid rgba(0,240,255,0.15);">
+            <div style="display: flex; justify-content: flex-end; gap: 24px; padding-top: 10px; border-top: 1px solid rgba(0, 113, 168, 0.088);">
                 <span style="font-weight: 600; color: var(--text-primary); font-size: 14px;">订单总额</span>
-                <span style="font-family: var(--font-mono); font-size: 20px; font-weight: 900; color: var(--neon-magenta); text-shadow: 0 0 10px rgba(255,0,255,0.4);">
+                <span style="font-family: var(--font-mono); font-size: 20px; font-weight: 900; color: var(--text-primary); text-shadow: 0 0 10px rgba(162, 28, 175, 0.2);">
                     ¥${parseFloat(orderData.total_amount).toFixed(2)}
                 </span>
             </div>
@@ -349,7 +349,7 @@ function renderShipment() {
 
     sectionContainer.style.display = '';
     const progress = shipment.progress || 0;
-    const statusInfo = shipment.status_info || { color: '#8b5cf6', label: '运输中', icon: '🚚' };
+    const statusInfo = shipment.status_info || { color: '#6D28D9', label: '运输中', icon: '🚚' };
 
     // 最新一条轨迹
     const events = shipment.tracking_events || [];
@@ -360,11 +360,11 @@ function renderShipment() {
     container.innerHTML = `
         <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px;">
             <div>
-                <div style="font-family: var(--font-mono); font-size: 16px; color: var(--neon-cyan); text-shadow: 0 0 6px rgba(0,240,255,0.4); margin-bottom: 4px;">
+                <div style="font-family: var(--font-mono); font-size: 16px; color: var(--text-primary); text-shadow: 0 0 6px rgba(0, 113, 168, 0.2); margin-bottom: 4px;">
                     ${escapeHtml(shipment.tracking_number || '--')}
                 </div>
                 <div style="font-size: 12px; color: var(--text-secondary);">
-                    承运商: <span style="color: var(--neon-magenta);">${escapeHtml(shipment.carrier || '--')}</span>
+                    承运商: <span style="color: var(--text-primary);">${escapeHtml(shipment.carrier || '--')}</span>
                 </div>
             </div>
             <span class="tag" style="border-color: ${statusInfo.color}; color: ${statusInfo.color}; background: ${statusInfo.color}20; text-shadow: 0 0 4px ${statusInfo.color};">
@@ -373,7 +373,7 @@ function renderShipment() {
         </div>
 
         <!-- 进度条 -->
-        <div style="position: relative; height: 6px; background: rgba(0,240,255,0.1); margin-bottom: 12px; overflow: hidden; clip-path: polygon(0 0, 100% 0, 99% 100%, 1% 100%);">
+        <div style="position: relative; height: 6px; background: rgba(0, 113, 168, 0.065); margin-bottom: 12px; overflow: hidden; clip-path: polygon(0 0, 100% 0, 99% 100%, 1% 100%);">
             <div style="position: absolute; top: 0; left: 0; height: 100%; width: ${progress}%;
                  background: linear-gradient(90deg, ${statusInfo.color}, var(--neon-cyan));
                  box-shadow: 0 0 10px ${statusInfo.color};
@@ -392,7 +392,7 @@ function renderShipment() {
 
         <!-- 最新轨迹 -->
         ${latestEvent ? `
-        <div style="padding: 10px 12px; background: rgba(139, 92, 246, 0.08); border-left: 2px solid #8b5cf6; margin-bottom: 12px; border-radius: 0 4px 4px 0;">
+        <div style="padding: 10px 12px; background: rgba(139, 92, 246, 0.08); border-left: 2px solid #6D28D9; margin-bottom: 12px; border-radius: 0 4px 4px 0;">
             <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 2px;">
                 📍 ${escapeHtml(latestEvent.location || '')} · ${formatShortDate(latestEvent.event_time)}
             </div>
@@ -430,7 +430,7 @@ function renderNotes() {
         `;
     } else {
         container.innerHTML = `
-            <div style="padding: 12px 16px; background: rgba(255,242,0,0.05); border-left: 2px solid var(--neon-yellow); font-size: 13px; color: var(--text-primary); line-height: 1.6;">
+            <div style="padding: 12px 16px; background: rgba(138, 109, 0, 0.043); border-left: 2px solid var(--neon-yellow); font-size: 13px; color: var(--text-primary); line-height: 1.6;">
                 ${escapeHtml(notes)}
             </div>
         `;
@@ -450,13 +450,13 @@ function renderCustomerInfo() {
     }
 
     container.innerHTML = `
-        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px dashed rgba(0,240,255,0.1);">
+        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px dashed rgba(0, 113, 168, 0.065);">
             <div class="avatar detail-avatar" style="width: 48px; height: 48px; font-size: 20px; background: ${getAvatarColor(customer.name)}; color: white; border-radius: 50%; display: flex; align-items: center; justify-content-center; font-weight: 600; flex-shrink: 0;">
                 ${getInitials(customer.name)}
             </div>
             <div style="flex: 1; min-width: 0;">
                 <div style="font-weight: 600; color: var(--text-primary); margin-bottom: 2px;">${escapeHtml(customer.name)}</div>
-                <div style="font-size: 12px; color: var(--neon-cyan); font-family: var(--font-mono);">${escapeHtml(customer.title || '--')}</div>
+                <div style="font-size: 12px; color: var(--text-primary); font-family: var(--font-mono);">${escapeHtml(customer.title || '--')}</div>
             </div>
         </div>
         <ul class="info-list" style="font-size: 12px;">
@@ -466,7 +466,7 @@ function renderCustomerInfo() {
             </li>
             <li>
                 <span class="info-label" style="width: 70px; font-size: 11px;">电话</span>
-                <span class="info-value" style="font-family: var(--font-mono); color: var(--neon-cyan); font-size: 12px;">${escapeHtml(customer.phone || '--')}</span>
+                <span class="info-value" style="font-family: var(--font-mono); color: var(--text-primary); font-size: 12px;">${escapeHtml(customer.phone || '--')}</span>
             </li>
             <li style="border-bottom: none;">
                 <span class="info-label" style="width: 70px; font-size: 11px;">邮箱</span>
@@ -492,9 +492,9 @@ function renderAmount() {
     if (!container || !orderData) return;
 
     container.innerHTML = `
-        <div style="margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px dashed rgba(0,240,255,0.1);">
+        <div style="margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px dashed rgba(0, 113, 168, 0.065);">
             <div style="font-family: var(--font-display); font-size: 10px; color: var(--text-muted); letter-spacing: 1px; text-transform: uppercase; margin-bottom: 8px;">订单总额</div>
-            <div style="font-family: var(--font-mono); font-size: 28px; font-weight: 900; color: var(--neon-magenta); text-shadow: 0 0 12px rgba(255,0,255,0.4);">
+            <div style="font-family: var(--font-mono); font-size: 28px; font-weight: 900; color: var(--text-primary); text-shadow: 0 0 12px rgba(162, 28, 175, 0.2);">
                 ¥${parseFloat(orderData.total_amount).toFixed(2)}
             </div>
         </div>
@@ -505,15 +505,15 @@ function renderAmount() {
             </li>
             <li>
                 <span class="info-label" style="width: 70px; font-size: 11px;">折扣</span>
-                <span class="info-value" style="font-family: var(--font-mono); color: var(--neon-green);">-¥${parseFloat(orderData.discount).toFixed(2)}</span>
+                <span class="info-value" style="font-family: var(--font-mono); color: var(--text-primary);">-¥${parseFloat(orderData.discount).toFixed(2)}</span>
             </li>
             <li>
                 <span class="info-label" style="width: 70px; font-size: 11px;">运费</span>
-                <span class="info-value" style="font-family: var(--font-mono); color: var(--neon-yellow);">+¥${parseFloat(orderData.shipping_fee).toFixed(2)}</span>
+                <span class="info-value" style="font-family: var(--font-mono); color: var(--text-primary);">+¥${parseFloat(orderData.shipping_fee).toFixed(2)}</span>
             </li>
             <li style="border-bottom: none;">
                 <span class="info-label" style="width: 70px; font-size: 11px;">商品件数</span>
-                <span class="info-value" style="font-family: var(--font-mono); color: var(--neon-cyan);">${orderData.item_count || 0} 件</span>
+                <span class="info-value" style="font-family: var(--font-mono); color: var(--text-primary);">${orderData.item_count || 0} 件</span>
             </li>
         </ul>
     `;
@@ -529,7 +529,7 @@ function renderOrderInfo() {
         <ul class="info-list" style="font-size: 12px;">
             <li>
                 <span class="info-label" style="width: 70px; font-size: 11px;">订单ID</span>
-                <span class="info-value" style="font-family: var(--font-mono); color: var(--neon-cyan);">#${orderData.id}</span>
+                <span class="info-value" style="font-family: var(--font-mono); color: var(--text-primary);">#${orderData.id}</span>
             </li>
             <li>
                 <span class="info-label" style="width: 70px; font-size: 11px;">下单时间</span>
@@ -575,7 +575,7 @@ function renderBottomActions() {
 
     if (canCancel) {
         buttonsHTML += `
-            <button class="btn btn-lg" onclick="cancelOrder()" style="border-color: #ef4444; color: #ef4444;">
+            <button class="btn btn-lg" onclick="cancelOrder()" style="border-color: #D70015; color: #D70015;">
                 ❌ 取消订单
             </button>
         `;
@@ -656,8 +656,8 @@ function openShipConfirmModal() {
             <label class="form-label">快递公司</label>
             <input type="text" class="form-input" id="ship-carrier-input" placeholder="如：顺丰、京东物流" value="系统发货">
         </div>
-        <div style="padding: 10px 14px; background: rgba(0,240,255,0.05); border: 1px solid rgba(0,240,255,0.15); font-size: 12px; color: var(--text-secondary); line-height: 1.6;">
-            <div style="color: var(--neon-cyan); margin-bottom: 4px;">⚠️ 发货后将自动：</div>
+        <div style="padding: 10px 14px; background: rgba(0, 113, 168, 0.043); border: 1px solid rgba(0, 113, 168, 0.088); font-size: 12px; color: var(--text-secondary); line-height: 1.6;">
+            <div style="color: var(--text-primary); margin-bottom: 4px;">⚠️ 发货后将自动：</div>
             <div>• 生成物流运单</div>
             <div>• 扣减产品库存</div>
             <div>• 生成库存变动记录</div>
@@ -711,10 +711,10 @@ function openCompleteConfirmModal() {
             <div style="font-size: 48px; margin-bottom: 16px;">🎉</div>
             <div style="font-size: 16px; color: var(--text-primary); margin-bottom: 8px;">确认订单已完成？</div>
             <div style="font-size: 13px; color: var(--text-secondary);">
-                订单号: <span style="color: var(--neon-cyan); font-family: var(--font-mono);">${escapeHtml(orderData.order_no)}</span>
+                订单号: <span style="color: var(--text-primary); font-family: var(--font-mono);">${escapeHtml(orderData.order_no)}</span>
             </div>
             <div style="font-size: 13px; color: var(--text-secondary); margin-top: 4px;">
-                金额: <span style="color: var(--neon-magenta); font-family: var(--font-mono);">¥${parseFloat(orderData.total_amount).toFixed(2)}</span>
+                金额: <span style="color: var(--text-primary); font-family: var(--font-mono);">¥${parseFloat(orderData.total_amount).toFixed(2)}</span>
             </div>
         </div>
     `;
@@ -754,7 +754,7 @@ function cancelOrder() {
             <div style="font-size: 48px; margin-bottom: 16px;">❌</div>
             <div style="font-size: 16px; color: var(--text-primary); margin-bottom: 8px;">确认取消此订单？</div>
             <div style="font-size: 13px; color: var(--text-secondary);">
-                订单号: <span style="color: var(--neon-cyan); font-family: var(--font-mono);">${escapeHtml(orderData.order_no)}</span>
+                订单号: <span style="color: var(--text-primary); font-family: var(--font-mono);">${escapeHtml(orderData.order_no)}</span>
             </div>
             <div style="margin-top: 12px; padding: 10px 14px; background: rgba(239,68,68,0.05); border: 1px solid rgba(239,68,68,0.2); font-size: 12px; color: #f87171; text-align: left;">
                 ⚠️ 取消后订单将无法恢复，但已发货的物流单不受影响。
@@ -764,7 +764,7 @@ function cancelOrder() {
 
     const footer = `
         <button class="btn" onclick="closeModal()">再想想</button>
-        <button class="btn" style="border-color: #ef4444; color: #ef4444;" onclick="confirmCancelOrder()">确认取消</button>
+        <button class="btn" style="border-color: #D70015; color: #D70015;" onclick="confirmCancelOrder()">确认取消</button>
     `;
 
     openModal('取消订单', content, footer);
@@ -797,7 +797,7 @@ function deleteOrder() {
             <div style="font-size: 48px; margin-bottom: 16px;">🗑️</div>
             <div style="font-size: 16px; color: var(--text-primary); margin-bottom: 8px;">确认删除此订单？</div>
             <div style="font-size: 13px; color: var(--text-secondary); margin-bottom: 12px;">
-                订单号: <span style="color: var(--neon-cyan); font-family: var(--font-mono);">${escapeHtml(orderData.order_no)}</span>
+                订单号: <span style="color: var(--text-primary); font-family: var(--font-mono);">${escapeHtml(orderData.order_no)}</span>
             </div>
             <div style="padding: 10px 14px; background: rgba(239,68,68,0.05); border: 1px solid rgba(239,68,68,0.2); font-size: 12px; color: #f87171; text-align: left; line-height: 1.6;">
                 ⚠️ 此操作不可恢复！<br>
@@ -808,7 +808,7 @@ function deleteOrder() {
 
     const footer = `
         <button class="btn" onclick="closeModal()">取消</button>
-        <button class="btn" style="border-color: #ef4444; color: #ef4444;" onclick="confirmDeleteOrder()">确认删除</button>
+        <button class="btn" style="border-color: #D70015; color: #D70015;" onclick="confirmDeleteOrder()">确认删除</button>
     `;
 
     openModal('删除订单', content, footer);
@@ -919,11 +919,11 @@ function openItemsEditModal() {
             <td style="padding: 6px; width: 20%;">
                 <input type="number" class="form-input edit-item-qty" value="${item.quantity}" min="1" style="font-size: 12px; padding: 6px 10px; text-align: center;" onchange="updateItemSubtotal(this)">
             </td>
-            <td style="padding: 6px; width: 20%; text-align: right; font-family: var(--font-mono); color: var(--neon-cyan); font-size: 12px;">
+            <td style="padding: 6px; width: 20%; text-align: right; font-family: var(--font-mono); color: var(--text-primary); font-size: 12px;">
                 <span class="edit-item-price">¥${parseFloat(item.unit_price).toFixed(2)}</span>
             </td>
             <td style="padding: 6px; width: 15%;">
-                <button class="btn btn-sm" onclick="removeEditItem(this)" style="border-color: #ef4444; color: #ef4444; padding: 4px 10px; font-size: 12px;">删除</button>
+                <button class="btn btn-sm" onclick="removeEditItem(this)" style="border-color: #D70015; color: #D70015; padding: 4px 10px; font-size: 12px;">删除</button>
             </td>
         </tr>
     `).join('');
@@ -932,10 +932,10 @@ function openItemsEditModal() {
         <div style="max-height: 400px; overflow-y: auto;">
             <table style="width: 100%;" id="edit-items-table">
                 <thead>
-                    <tr style="border-bottom: 1px solid rgba(0,240,255,0.2);">
-                        <th style="padding: 8px; text-align: left; font-size: 11px; color: var(--neon-cyan); letter-spacing: 1px; text-transform: uppercase;">产品</th>
-                        <th style="padding: 8px; text-align: center; font-size: 11px; color: var(--neon-cyan); letter-spacing: 1px; text-transform: uppercase;">数量</th>
-                        <th style="padding: 8px; text-align: right; font-size: 11px; color: var(--neon-cyan); letter-spacing: 1px; text-transform: uppercase;">单价</th>
+                    <tr style="border-bottom: 1px solid rgba(0, 113, 168, 0.11);">
+                        <th style="padding: 8px; text-align: left; font-size: 11px; color: var(--text-primary); letter-spacing: 1px; text-transform: uppercase;">产品</th>
+                        <th style="padding: 8px; text-align: center; font-size: 11px; color: var(--text-primary); letter-spacing: 1px; text-transform: uppercase;">数量</th>
+                        <th style="padding: 8px; text-align: right; font-size: 11px; color: var(--text-primary); letter-spacing: 1px; text-transform: uppercase;">单价</th>
                         <th style="padding: 8px; width: 60px;"></th>
                     </tr>
                 </thead>
@@ -945,12 +945,12 @@ function openItemsEditModal() {
             </table>
         </div>
         <div style="margin-top: 12px; display: flex; justify-content: space-between; align-items: center;">
-            <button class="btn btn-sm" onclick="addEditItem()" style="border-color: var(--neon-green); color: var(--neon-green);">+ 添加商品</button>
+            <button class="btn btn-sm" onclick="addEditItem()" style="border-color: var(--text-primary); color: var(--text-primary);">+ 添加商品</button>
             <div style="font-size: 13px; color: var(--text-secondary);">
-                合计: <span id="edit-total-amount" style="font-family: var(--font-mono); color: var(--neon-magenta); font-weight: 600;">¥${parseFloat(orderData.total_amount).toFixed(2)}</span>
+                合计: <span id="edit-total-amount" style="font-family: var(--font-mono); color: var(--text-primary); font-weight: 600;">¥${parseFloat(orderData.total_amount).toFixed(2)}</span>
             </div>
         </div>
-        <div style="margin-top: 12px; padding-top: 12px; border-top: 1px dashed rgba(0,240,255,0.1);">
+        <div style="margin-top: 12px; padding-top: 12px; border-top: 1px dashed rgba(0, 113, 168, 0.065);">
             <div class="form-row">
                 <div class="form-group">
                     <label class="form-label">折扣金额</label>
@@ -991,11 +991,11 @@ function addEditItem() {
         <td style="padding: 6px; width: 20%;">
             <input type="number" class="form-input edit-item-qty" value="1" min="1" style="font-size: 12px; padding: 6px 10px; text-align: center;" onchange="updateItemSubtotal(this)">
         </td>
-        <td style="padding: 6px; width: 20%; text-align: right; font-family: var(--font-mono); color: var(--neon-cyan); font-size: 12px;">
+        <td style="padding: 6px; width: 20%; text-align: right; font-family: var(--font-mono); color: var(--text-primary); font-size: 12px;">
             <span class="edit-item-price">¥0.00</span>
         </td>
         <td style="padding: 6px; width: 15%;">
-            <button class="btn btn-sm" onclick="removeEditItem(this)" style="border-color: #ef4444; color: #ef4444; padding: 4px 10px; font-size: 12px;">删除</button>
+            <button class="btn btn-sm" onclick="removeEditItem(this)" style="border-color: #D70015; color: #D70015; padding: 4px 10px; font-size: 12px;">删除</button>
         </td>
     `;
     tbody.appendChild(tr);
@@ -1207,17 +1207,17 @@ style.textContent = `
     .stamp-big-complete .stamp-big-inner {
         width: 100%;
         height: 100%;
-        border: 4px solid #05ffa1;
+        border: 4px solid #1B7F3B;
         border-radius: 50%;
-        background: radial-gradient(circle, rgba(5,255,161,0.12) 0%, rgba(5,255,161,0.03) 65%, transparent 100%);
+        background: radial-gradient(circle, rgba(27, 127, 59, 0.074) 0%, rgba(27, 127, 59, 0.034) 65%, transparent 100%);
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
         box-shadow:
-            0 0 20px rgba(5,255,161,0.35),
-            0 0 45px rgba(5,255,161,0.15),
-            inset 0 0 20px rgba(5,255,161,0.08);
+            0 0 20px rgba(27, 127, 59, 0.177),
+            0 0 45px rgba(27, 127, 59, 0.088),
+            inset 0 0 20px rgba(27, 127, 59, 0.056);
         position: relative;
     }
     .stamp-big-complete .stamp-big-inner::before {
@@ -1227,7 +1227,7 @@ style.textContent = `
         left: 6px;
         right: 6px;
         bottom: 6px;
-        border: 1px dashed rgba(5,255,161,0.35);
+        border: 1px dashed rgba(27, 127, 59, 0.177);
         border-radius: 50%;
     }
     .stamp-big-complete .stamp-big-inner::after {
@@ -1237,23 +1237,23 @@ style.textContent = `
         left: -3px;
         right: -3px;
         bottom: -3px;
-        border: 1px solid rgba(5,255,161,0.25);
+        border: 1px solid rgba(27, 127, 59, 0.133);
         border-radius: 50%;
     }
     .stamp-big-main {
         font-family: var(--font-display);
         font-size: 24px;
         font-weight: 900;
-        color: #05ffa1;
-        text-shadow: 0 0 8px #05ffa1, 0 0 16px rgba(5,255,161,0.5);
+        color: #1B7F3B;
+        text-shadow: 0 0 8px #1B7F3B, 0 0 16px rgba(27, 127, 59, 0.22);
         letter-spacing: 3px;
         line-height: 1.1;
     }
     .stamp-big-sub {
         font-family: var(--font-mono);
         font-size: 11px;
-        color: rgba(5,255,161,0.7);
-        text-shadow: 0 0 4px rgba(5,255,161,0.3);
+        color: rgba(27, 127, 59, 0.22);
+        text-shadow: 0 0 4px rgba(27, 127, 59, 0.155);
         letter-spacing: 2px;
         margin-top: 4px;
     }
@@ -1276,7 +1276,7 @@ style.textContent = `
         transform: translateX(-50%);
         font-family: var(--font-mono);
         font-size: 9px;
-        color: rgba(5,255,161,0.5);
+        color: rgba(27, 127, 59, 0.22);
         letter-spacing: 0.5px;
     }
 
@@ -1296,7 +1296,7 @@ style.textContent = `
     .stamp-big-cancelled .stamp-big-cancel-inner {
         width: 100%;
         height: 100%;
-        border: 3px solid #ef4444;
+        border: 3px solid #D70015;
         border-radius: 6px;
         background: rgba(239,68,68,0.08);
         display: flex;
@@ -1320,7 +1320,7 @@ style.textContent = `
         font-family: var(--font-display);
         font-size: 22px;
         font-weight: 900;
-        color: #ef4444;
+        color: #D70015;
         text-shadow: 0 0 8px rgba(239,68,68,0.5);
         letter-spacing: 3px;
         line-height: 1;
@@ -1365,7 +1365,7 @@ function renderPayment() {
     const received = Number(o.received_amount || 0);
     const rest = Math.max(0, Math.round((total - received) * 100) / 100);
     const pct = total > 0 ? Math.min(100, Math.round(received / total * 100)) : 0;
-    const status = o.payment_status_info || { label: '未收款', color: '#ef4444', icon: '🔴' };
+    const status = o.payment_status_info || { label: '未收款', color: '#D70015', icon: '🔴' };
     const overdue = Number(o.overdue_days || 0);
     const dueText = o.due_date ? `账期至 ${String(o.due_date).substring(0, 10)}` : '未设账期';
     const canPay = total > 0 && rest > 0.01;
@@ -1373,10 +1373,10 @@ function renderPayment() {
     const list = (paymentData.payments || []).map(p => `
         <div class="payment-item">
             <div class="payment-item-main">
-                <span class="payment-item-amount" style="${p.direction === 'out' ? 'color: var(--neon-pink);' : ''}">
+                <span class="payment-item-amount" style="${p.direction === 'out' ? 'color: var(--red-ink);' : ''}">
                     ${p.direction === 'out' ? '-¥' : '+¥'}${payMoney(p.amount)}
                 </span>
-                ${p.direction === 'out' ? '<span class="payment-badge" style="color: var(--neon-pink); border-color: currentColor;">退款</span>' : ''}
+                ${p.direction === 'out' ? '<span class="payment-badge" style="color: var(--red-ink); border-color: currentColor;">退款</span>' : ''}
                 <span class="payment-item-method">${p.method_info ? p.method_info.icon + ' ' + p.method_info.label : p.method}</span>
                 <span class="payment-item-time">${String(p.paid_at || '').replace('T', ' ').substring(0, 16)}</span>
                 ${p.note ? `<span class="payment-item-note">${escapeHtml(p.note)}</span>` : ''}
@@ -1388,21 +1388,21 @@ function renderPayment() {
     box.innerHTML = `
         <div class="payment-summary">
             <div><span>订单金额</span><strong>¥${payMoney(total)}</strong></div>
-            <div><span>已收</span><strong style="color: var(--neon-green);">¥${payMoney(received)}</strong></div>
-            <div><span>未收</span><strong style="color: ${rest > 0 ? 'var(--neon-pink)' : 'var(--text-muted)'};">¥${payMoney(rest)}</strong></div>
+            <div><span>已收</span><strong style="color: var(--text-primary);">¥${payMoney(received)}</strong></div>
+            <div><span>未收</span><strong style="color: ${rest > 0 ? '#D70015' : 'var(--text-muted)'};">¥${payMoney(rest)}</strong></div>
             <div>
                 <span>状态</span>
                 <strong style="color: ${status.color};">${status.icon} ${status.label}</strong>
             </div>
         </div>
-        <div class="payment-bar"><div style="width: ${pct}%; background: ${rest > 0 ? 'var(--neon-yellow)' : 'var(--neon-green)'};"></div></div>
+        <div class="payment-bar"><div style="width: ${pct}%; background: ${rest > 0 ? '#8A6D00' : '#1B7F3B'};"></div></div>
         <div class="payment-meta">
             <span>${dueText}
                 <button class="btn btn-xs" style="margin-left: 8px;" onclick="openDueDateModal()">改账期</button>
             </span>
-            ${overdue > 0 ? `<span style="color: var(--neon-pink);">⚠️ 已逾期 ${overdue} 天</span>` : ''}
+            ${overdue > 0 ? `<span style="color: var(--red-ink);">⚠️ 已逾期 ${overdue} 天</span>` : ''}
         </div>
-        ${canPay ? '' : '<div class="payment-meta" style="color: var(--neon-green);">✅ 已收清，无需再收款</div>'}
+        ${canPay ? '' : '<div class="payment-meta" style="color: var(--text-primary);">✅ 已收清，无需再收款</div>'}
         <div class="payment-list">${list}</div>
     `;
 

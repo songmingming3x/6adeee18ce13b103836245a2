@@ -16,38 +16,38 @@
 <!-- 经营核心 -->
 <div class="dash-kpi-grid">
     <div class="kpi-card" onclick="spaNavigate('/finance')" style="cursor: pointer;">
-        <div class="kpi-icon" style="color: var(--neon-green);">💵</div>
-        <div class="kpi-value" id="dash-revenue" style="color: var(--neon-green);">¥0</div>
+        <div class="kpi-icon" style="color: var(--text-primary);">💵</div>
+        <div class="kpi-value" id="dash-revenue" style="color: var(--text-primary);">¥0</div>
         <div class="kpi-label">本月营收</div>
         <div class="kpi-sub" id="dash-revenue-total">本年累计 ¥0</div>
     </div>
     <div class="kpi-card" onclick="spaNavigate('/finance')" style="cursor: pointer;">
-        <div class="kpi-icon" style="color: var(--neon-pink);">💸</div>
-        <div class="kpi-value" id="dash-cost" style="color: var(--neon-pink);">¥0</div>
+        <div class="kpi-icon" style="color: var(--red-ink);">💸</div>
+        <div class="kpi-value" id="dash-cost" style="color: var(--text-primary);">¥0</div>
         <div class="kpi-label">本月成本</div>
         <div class="kpi-sub" id="dash-cost-sub">工资 ¥0 · 支出 ¥0</div>
     </div>
     <div class="kpi-card" onclick="spaNavigate('/finance')" style="cursor: pointer;">
-        <div class="kpi-icon" style="color: var(--neon-cyan);">📊</div>
-        <div class="kpi-value" id="dash-profit" style="color: var(--neon-cyan);">¥0</div>
+        <div class="kpi-icon" style="color: var(--text-primary);">📊</div>
+        <div class="kpi-value" id="dash-profit" style="color: var(--text-primary);">¥0</div>
         <div class="kpi-label">本月利润</div>
         <div class="kpi-sub" id="dash-profit-sub">利润率 0%</div>
     </div>
     <div class="kpi-card" onclick="spaNavigate('/finance')" style="cursor: pointer;">
-        <div class="kpi-icon" style="color: var(--neon-yellow);">🏦</div>
-        <div class="kpi-value" id="dash-cash" style="color: var(--neon-yellow);">¥0</div>
+        <div class="kpi-icon" style="color: var(--text-primary);">🏦</div>
+        <div class="kpi-value" id="dash-cash" style="color: var(--text-primary);">¥0</div>
         <div class="kpi-label">本月回款</div>
         <div class="kpi-sub" id="dash-cash-sub">现金净额 ¥0</div>
     </div>
     <div class="kpi-card" onclick="spaNavigate('/finance')" style="cursor: pointer;">
-        <div class="kpi-icon" style="color: #ff6b00;">📉</div>
-        <div class="kpi-value" id="dash-receivable" style="color: #ff6b00;">¥0</div>
+        <div class="kpi-icon" style="color: #B25000;">📉</div>
+        <div class="kpi-value" id="dash-receivable" style="color: var(--text-primary);">¥0</div>
         <div class="kpi-label">应收（客户欠我们）</div>
         <div class="kpi-sub" id="dash-receivable-sub">0 单未收清</div>
     </div>
     <div class="kpi-card" onclick="spaNavigate('/finance')" style="cursor: pointer;">
-        <div class="kpi-icon" style="color: #0ea5e9;">💳</div>
-        <div class="kpi-value" id="dash-payable" style="color: #0ea5e9;">¥0</div>
+        <div class="kpi-icon" style="color: #0071A8;">💳</div>
+        <div class="kpi-value" id="dash-payable" style="color: var(--text-primary);">¥0</div>
         <div class="kpi-label">应付（我们欠供应商）</div>
         <div class="kpi-sub" id="dash-payable-sub">0 笔未付</div>
     </div>
@@ -159,5 +159,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/dashboard.js?v=dash2"></script>
+<script src="{{ asset('js/dashboard.js') }}"></script>
 {% endblock %}

@@ -67,7 +67,7 @@ function renderKpis(d, fin) {
         set('dash-cost-sub', `工资 ¥${compactMoney(fin.payroll)} · 支出 ¥${compactMoney(fin.expense_total)}`);
         set('dash-profit', `¥${compactMoney(fin.profit)}`);
         set('dash-profit-sub', `利润率 ${fin.margin}% · 上月 ¥${compactMoney(fin.prev ? fin.prev.profit : 0)}`);
-        document.getElementById('dash-profit').style.color = fin.profit >= 0 ? 'var(--neon-cyan)' : 'var(--neon-pink)';
+        document.getElementById('dash-profit').style.color = fin.profit >= 0 ? 'var(--text-primary)' : 'var(--red-ink)';
         set('dash-cash', `¥${compactMoney(fin.cash_in)}`);
         set('dash-cash-sub', `现金净额 ¥${compactMoney(fin.cash_net)}`);
         set('dash-receivable', `¥${compactMoney(fin.receivable.total)}`);
@@ -76,11 +76,11 @@ function renderKpis(d, fin) {
         set('dash-payable-sub', `${fin.payable.count} 笔未付`);
 
         document.getElementById('dash-overdue').textContent = `¥${compactMoney(fin.receivable.overdue || 0)}`;
-        document.getElementById('dash-overdue').style.color = (fin.receivable.overdue || 0) > 0 ? 'var(--neon-pink)' : 'var(--text-muted)';
+        document.getElementById('dash-overdue').style.color = (fin.receivable.overdue || 0) > 0 ? 'var(--red-ink)' : 'var(--text-muted)';
 
         const overCount = fin.budget ? fin.budget.over_count : 0;
         document.getElementById('dash-budget-over').textContent = `${overCount} 项`;
-        document.getElementById('dash-budget-over').style.color = overCount > 0 ? 'var(--neon-orange)' : 'var(--text-muted)';
+        document.getElementById('dash-budget-over').style.color = overCount > 0 ? 'var(--orange-ink)' : 'var(--text-muted)';
 
         document.getElementById('dash-approvals').textContent = (fin.pending_approvals || 0);
     }
@@ -129,9 +129,9 @@ function renderTrendV2(trend) {
                 <div class="fin-bar cost" style="width: ${Math.max(1, p.cost / max * 100)}%;" title="成本 ¥${fmtMoney(p.cost)}"></div>
             </div>
             <div class="fin-trend-nums">
-                <span style="color: var(--neon-green);">¥${compactMoney(p.revenue)}</span>
-                <span style="color: var(--neon-pink);">¥${compactMoney(p.cost)}</span>
-                <span style="color: ${p.profit >= 0 ? 'var(--neon-cyan)' : 'var(--neon-pink)'};">${p.profit >= 0 ? '+' : ''}${compactMoney(p.profit)}</span>
+                <span style="color: var(--text-primary);">¥${compactMoney(p.revenue)}</span>
+                <span style="color: var(--text-primary);">¥${compactMoney(p.cost)}</span>
+                <span style="color: ${p.profit >= 0 ? 'var(--text-primary)' : 'var(--red)'};">${p.profit >= 0 ? '+' : ''}${compactMoney(p.profit)}</span>
             </div>
         </div>
     `).join('');
@@ -157,15 +157,15 @@ async function loadFinance() {
         box.innerHTML = `
             <div class="finance-metric">
                 <span>本月回款</span>
-                <strong style="color: var(--neon-green);">¥${fmtMoney(d.month_received)}</strong>
+                <strong style="color: var(--text-primary);">¥${fmtMoney(d.month_received)}</strong>
             </div>
             <div class="finance-metric">
                 <span>应收总额</span>
-                <strong style="color: var(--neon-yellow);">¥${fmtMoney(d.receivable_total)}</strong>
+                <strong style="color: var(--text-primary);">¥${fmtMoney(d.receivable_total)}</strong>
             </div>
             <div class="finance-metric">
                 <span>逾期应收</span>
-                <strong style="color: ${d.overdue_total > 0 ? 'var(--neon-pink)' : 'var(--text-muted)'};">¥${fmtMoney(d.overdue_total)}</strong>
+                <strong style="color: ${d.overdue_total > 0 ? 'var(--red)' : 'var(--text-muted)'};">¥${fmtMoney(d.overdue_total)}</strong>
                 <span class="finance-sub">${d.overdue_count} 单逾期</span>
             </div>
         `;
@@ -208,12 +208,12 @@ async function loadTodos() {
         countEl.textContent = summary.overdue > 0
             ? `${summary.pending} 待办 · ${summary.overdue} 逾期`
             : `${summary.pending} 待办`;
-        countEl.style.color = summary.overdue > 0 ? 'var(--neon-pink)' : '';
+        countEl.style.color = summary.overdue > 0 ? 'var(--red-ink)' : '';
     }
     const riskTodo = document.getElementById('dash-todo-risk');
     if (riskTodo) {
         riskTodo.textContent = summary.pending || 0;
-        riskTodo.style.color = (summary.overdue || 0) > 0 ? 'var(--neon-pink)' : '';
+        riskTodo.style.color = (summary.overdue || 0) > 0 ? 'var(--red-ink)' : '';
     }
     if (!list) return;
 

@@ -2,6 +2,7 @@
 {% block title %}合同详情 - CRM{% endblock %}
 
 {% block content %}
+{% include "_contract_modal.html" %}
 <div id="contract-detail-container">
     <div class="loading-state" style="padding: 60px; text-align: center;">
         <div class="loading-spinner"></div>
@@ -12,6 +13,6 @@
 
 {% block scripts %}
 <script>window._contractDetailId = {{ contract_id }};</script>
-<script src="/static/js/contracts.js?v=contract2"></script>
-<script src="/static/js/contract_detail.js?v=contract2"></script>
+<script src="{{ asset('js/contracts.js') }}"></script>
+<script src="{{ asset('js/contract_detail.js') }}"></script>
 {% endblock %}

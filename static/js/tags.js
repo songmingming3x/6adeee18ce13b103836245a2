@@ -39,7 +39,7 @@ function renderTags() {
                 <span class="tag-count">${t.customer_count} 客户</span>
                 <button class="btn btn-icon btn-sm" onclick="openTagModal(${t.id})" title="编辑">✏️</button>
                 <button class="btn btn-icon btn-sm" data-name="${escapeHtml(t.name)}"
-                        onclick="deleteTag(${t.id}, this.dataset.name)" title="删除" style="color: #ef4444;">🗑️</button>
+                        onclick="deleteTag(${t.id}, this.dataset.name)" title="删除" style="color: #D70015;">🗑️</button>
             </div>
         </div>
     `).join('');
@@ -57,13 +57,13 @@ function openTagModal(tagId = null) {
         <div class="form-group">
             <label class="form-label">标签颜色</label>
             <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                ${['#ef4444', '#f97316', '#f59e0b', '#84cc16', '#10b981', '#06b6d4', '#3b82f6', '#6366f1', '#8b5cf6', '#ec4899'].map(color => `
+                ${['#D70015', '#f97316', '#B45309', '#84cc16', '#1B7F3B', '#06b6d4', '#0063CC', '#6366f1', '#6D28D9', '#ec4899'].map(color => `
                     <button type="button" class="color-btn" data-color="${color}"
-                            style="width: 28px; height: 28px; border-radius: 50%; border: 2px solid ${tag && safeColor(tag.color) === color ? '#1f2937' : 'transparent'}; background: ${color}; cursor: pointer;"
+                            style="width: 28px; height: 28px; border-radius: 50%; border: 2px solid ${tag && safeColor(tag.color) === color ? '#1d1d1f' : 'transparent'}; background: ${color}; cursor: pointer;"
                             onclick="selectColor('${color}')"></button>
                 `).join('')}
             </div>
-            <input type="hidden" id="tag-color" value="${tag ? safeColor(tag.color) : '#3b82f6'}">
+            <input type="hidden" id="tag-color" value="${tag ? safeColor(tag.color) : '#0063CC'}">
         </div>
     `;
 
@@ -78,7 +78,7 @@ function openTagModal(tagId = null) {
 function selectColor(color) {
     document.getElementById('tag-color').value = color;
     document.querySelectorAll('.color-btn').forEach(btn => {
-        btn.style.borderColor = btn.dataset.color === color ? '#1f2937' : 'transparent';
+        btn.style.borderColor = btn.dataset.color === color ? '#1d1d1f' : 'transparent';
     });
 }
 

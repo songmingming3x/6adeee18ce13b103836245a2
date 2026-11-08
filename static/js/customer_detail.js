@@ -14,12 +14,12 @@ let radarMetrics = [];
 
 // 销售阶段样式映射
 const stageStyleMap = {
-    lead:      { bg: 'rgba(148, 163, 184, 0.15)', color: '#94a3b8', border: 'rgba(148, 163, 184, 0.3)' },
-    interest:  { bg: 'rgba(59, 130, 246, 0.15)',  color: '#3b82f6', border: 'rgba(59, 130, 246, 0.3)' },
-    proposal:  { bg: 'rgba(139, 92, 246, 0.15)',  color: '#8b5cf6', border: 'rgba(139, 92, 246, 0.3)' },
-    quotation: { bg: 'rgba(245, 158, 11, 0.15)',  color: '#f59e0b', border: 'rgba(245, 158, 11, 0.3)' },
-    won:       { bg: 'rgba(16, 185, 129, 0.15)',  color: '#10b981', border: 'rgba(16, 185, 129, 0.3)' },
-    lost:      { bg: 'rgba(239, 68, 68, 0.15)',   color: '#ef4444', border: 'rgba(239, 68, 68, 0.3)' },
+    lead:      { bg: 'rgba(148, 163, 184, 0.15)', color: '#5B6470', border: 'rgba(148, 163, 184, 0.3)' },
+    interest:  { bg: 'rgba(59, 130, 246, 0.15)',  color: '#0063CC', border: 'rgba(59, 130, 246, 0.3)' },
+    proposal:  { bg: 'rgba(139, 92, 246, 0.15)',  color: '#6D28D9', border: 'rgba(139, 92, 246, 0.3)' },
+    quotation: { bg: 'rgba(245, 158, 11, 0.15)',  color: '#B45309', border: 'rgba(245, 158, 11, 0.3)' },
+    won:       { bg: 'rgba(16, 185, 129, 0.15)',  color: '#1B7F3B', border: 'rgba(16, 185, 129, 0.3)' },
+    lost:      { bg: 'rgba(239, 68, 68, 0.15)',   color: '#D70015', border: 'rgba(239, 68, 68, 0.3)' },
 };
 
 // 初始化（支持 SPA 无刷新跳转：从 URL 解析客户 id）
@@ -87,6 +87,7 @@ function renderAll() {
     renderRelStats();
     renderTimeInfo();
     renderRadarChart();
+    loadCustomerPrices();
     renderProfileStrategy();
     loadShipmentsQuick();
     renderOrgChart();
@@ -115,7 +116,7 @@ async function loadMemberCard() {
 
 function getMemberLevelInfo(key) {
     const levels = (customerMemberMeta && customerMemberMeta.levels) || [];
-    return levels.find(l => l.key === key) || { name: '普通会员', icon: '🎫', color: '#8892b0', discount: 1 };
+    return levels.find(l => l.key === key) || { name: '普通会员', icon: '🎫', color: '#5B6470', discount: 1 };
 }
 
 function renderMemberCard() {
@@ -149,12 +150,12 @@ function renderMemberCard() {
                 <span style="font-size: 11px; color: var(--text-muted); font-family: var(--font-mono);">${escapeHtml(m.member_no)}</span>
             </div>
             <div style="display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px;">
-                <span style="font-family: var(--font-display); font-size: 24px; font-weight: 700; color: ${lv.color};">¥${cdMoney((m.growth || {}).amount)}</span>
+                <span style="font-family: var(--font-display); font-size: 24px; font-weight: 700; color: var(--text-primary);">¥${cdMoney((m.growth || {}).amount)}</span>
                 <span style="font-size: 11px; color: var(--text-muted);">近 12 月采购</span>
             </div>
             <div style="display: flex; justify-content: space-between; font-size: 11px; color: var(--text-secondary); font-family: var(--font-mono); margin-bottom: 6px;">
                 <span>近 12 月采购</span>
-                <span style="color: ${lv.color};">¥${cdMoney((m.growth || {}).amount)} / ${(m.growth || {}).orders || 0} 单</span>
+                <span style="color: var(--text-secondary);">¥${cdMoney((m.growth || {}).amount)} / ${(m.growth || {}).orders || 0} 单</span>
             </div>
             <div style="display: flex; justify-content: space-between; font-size: 11px; color: var(--text-secondary); font-family: var(--font-mono); margin-bottom: 10px;">
                 <span>✨ ${m.points || 0} 积分 · 抵 ¥${cdMoney(m.points_value)}</span>
@@ -269,7 +270,7 @@ function renderShipmentsQuick(shipments) {
     // 更新标题数量
     const titleEl = document.getElementById('shipments-quick-title');
     if (titleEl && customerData && customerData.company) {
-        titleEl.innerHTML = `公司物流 <span style="color: var(--neon-cyan); font-size: 11px;">[${customerData.company}]</span>`;
+        titleEl.innerHTML = `公司物流 <span style="color: var(--text-primary); font-size: 11px;">[${customerData.company}]</span>`;
     }
 
     if (!shipments || shipments.length === 0) {
@@ -286,16 +287,16 @@ function renderShipmentsQuick(shipments) {
     const recent = shipments.slice(0, 5);
 
     container.innerHTML = recent.map(s => {
-        const color = s.status_info ? s.status_info.color : '#8892b0';
+        const color = s.status_info ? s.status_info.color : '#5B6470';
         const label = s.status_info ? s.status_info.label : '未知';
         const icon = s.status_info ? s.status_info.icon : '📦';
         const progress = s.progress || 0;
 
         return `
-            <div style="padding: 10px 0; border-bottom: 1px dashed rgba(0,240,255,0.1); cursor: pointer;"
+            <div style="padding: 10px 0; border-bottom: 1px dashed rgba(0, 113, 168, 0.065); cursor: pointer;"
                  onclick="window.location.href='/shipments'">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                    <span style="font-family: var(--font-mono); font-size: 11px; color: var(--neon-cyan);">
+                    <span style="font-family: var(--font-mono); font-size: 11px; color: var(--text-primary);">
                         ${escapeHtml(s.tracking_number).slice(0, 14)}
                     </span>
                     <span style="font-size: 9px; padding: 2px 6px; border: 1px solid ${color}; color: ${color}; font-family: var(--font-display); letter-spacing: 0.5px; text-shadow: 0 0 4px ${color};">
@@ -304,11 +305,11 @@ function renderShipmentsQuick(shipments) {
                 </div>
                 <!-- 收件人 + 物品 -->
                 <div style="font-size: 10px; color: var(--text-secondary); margin-bottom: 6px;">
-                    <span style="color: var(--neon-magenta);">◈</span> ${escapeHtml(s.customer_name || '未知')}
+                    <span style="color: var(--text-primary);">◈</span> ${escapeHtml(s.customer_name || '未知')}
                     <span style="color: var(--text-muted);"> · ${escapeHtml(s.content || '').slice(0, 18) || '无物品信息'}</span>
                 </div>
                 <!-- 迷你进度条 -->
-                <div style="height: 3px; background: rgba(0,240,255,0.1); position: relative;">
+                <div style="height: 3px; background: rgba(0, 113, 168, 0.065); position: relative;">
                     <div style="position: absolute; left: 0; top: 0; height: 100%; width: ${progress}%;
                          background: linear-gradient(90deg, ${color}, var(--neon-cyan));
                          box-shadow: 0 0 4px ${color};"></div>
@@ -316,7 +317,7 @@ function renderShipmentsQuick(shipments) {
             </div>
         `;
     }).join('') + (shipments.length > 5 ? `
-        <div style="text-align: center; padding-top: 8px; font-size: 11px; color: var(--neon-cyan); cursor: pointer;"
+        <div style="text-align: center; padding-top: 8px; font-size: 11px; color: var(--text-primary); cursor: pointer;"
              onclick="window.location.href='/shipments'">
             查看全部 ${shipments.length} 个运单 →
         </div>
@@ -329,9 +330,9 @@ function renderHeader() {
     const tagsHTML = (c.tags || []).map(t => tagChipHtml(t, '')).join('');
 
     const statusMap = {
-        'active': { text: '活跃', color: '#10b981' },
-        'potential': { text: '潜在', color: '#f59e0b' },
-        'inactive': { text: '不活跃', color: '#9ca3af' },
+        'active': { text: '活跃', color: '#1B7F3B' },
+        'potential': { text: '潜在', color: '#B45309' },
+        'inactive': { text: '不活跃', color: '#6B7280' },
     };
     const status = statusMap[c.status] || statusMap.active;
 
@@ -345,7 +346,7 @@ function renderHeader() {
                 ${escapeHtml(c.company || '')} ${c.company && c.title ? ' · ' : ''} ${escapeHtml(c.title || '')}
             </div>
             <div class="mb-2">${tagsHTML}</div>
-            <div style="display: flex; gap: 16px; font-size: 13px; color: #6b7280;">
+            <div style="display: flex; gap: 16px; font-size: 13px; color: #5B6470;">
                 <span>状态: <span style="color: ${status.color};">● ${status.text}</span></span>
                 <span>优先级: ${'⭐'.repeat(c.priority)}</span>
                 <span>关系数: ${(c.relationships || []).length}</span>
@@ -365,6 +366,7 @@ function renderBasicInfo() {
         { label: '电话', value: c.phone, icon: '📱' },
         { label: '邮箱', value: c.email, icon: '📧' },
         { label: '公司', value: c.company, icon: '🏢' },
+        { label: '统一社会信用代码', value: c.tax_no, icon: '🧾' },
         { label: '职位', value: c.title, icon: '💼' },
         { label: '地址', value: c.address, icon: '📍' },
         { label: '网站', value: c.website, icon: '🌐', isLink: true },
@@ -376,7 +378,7 @@ function renderBasicInfo() {
                 <li>
                     <span class="info-label">${i.icon} ${i.label}</span>
                     <span class="info-value">
-                        ${i.isLink ? `<a href="${escapeHtml(i.value)}" target="_blank" style="color: #3b82f6;">${escapeHtml(i.value)}</a>` : escapeHtml(i.value)}
+                        ${i.isLink ? `<a href="${escapeHtml(i.value)}" target="_blank" style="color: #0063CC;">${escapeHtml(i.value)}</a>` : escapeHtml(i.value)}
                     </span>
                 </li>
             `).join('')}
@@ -468,7 +470,7 @@ function renderSalesStage() {
         </div>
         ${currentStage === 'lost' ? `
             <div style="margin-top: 16px; padding: 12px; background: rgba(239, 68, 68, 0.1);
-                        border-left: 3px solid #ef4444; border-radius: 4px; font-size: 13px;
+                        border-left: 3px solid #D70015; border-radius: 4px; font-size: 13px;
                         color: var(--text-secondary);">
                 ⚠️ 该客户已标记为流失，可在推进阶段中重新激活
             </div>
@@ -607,7 +609,7 @@ function renderRelationships() {
 
     const html = Object.entries(grouped).map(([type, items]) => `
         <div style="margin-bottom: 16px;">
-            <div style="font-size: 13px; color: #6b7280; margin-bottom: 8px; font-weight: 500;">
+            <div style="font-size: 13px; color: #5B6470; margin-bottom: 8px; font-weight: 500;">
                 ${typeLabelMap[type] || type} (${items.length})
             </div>
             ${items.map(r => renderRelationshipItem(r)).join('')}
@@ -640,20 +642,20 @@ function renderRelationshipItem(rel) {
             </div>
             <div style="flex: 1; min-width: 0;">
                 <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 2px;">
-                    <a href="/customers/${other.id}" style="font-weight: 500; color: #1f2937; text-decoration: none;">
+                    <a href="/customers/${other.id}" style="font-weight: 500; color: #1d1d1f; text-decoration: none;">
                         ${escapeHtml(other.name)}
                     </a>
                     <span class="rel-type-badge">${icon} ${typeLabel} ${directionText}</span>
                 </div>
-                <div style="font-size: 12px; color: #9ca3af;">
+                <div style="font-size: 12px; color: #6B7280;">
                     ${escapeHtml(other.company || other.title || '—')}
                 </div>
-                ${rel.notes ? `<div style="font-size: 12px; color: #6b7280; margin-top: 4px;">${escapeHtml(rel.notes)}</div>` : ''}
+                ${rel.notes ? `<div style="font-size: 12px; color: #5B6470; margin-top: 4px;">${escapeHtml(rel.notes)}</div>` : ''}
             </div>
             <div class="rel-strength" title="关系强度: ${rel.strength}/5">
                 ${strengthStars}
             </div>
-            <button class="btn btn-icon btn-sm" onclick="deleteRelationship(${rel.id})" title="删除关系" style="color: #ef4444;">
+            <button class="btn btn-icon btn-sm" onclick="deleteRelationship(${rel.id})" title="删除关系" style="color: #D70015;">
                 ×
             </button>
         </div>
@@ -675,7 +677,7 @@ function renderContracts() {
         if (header) {
             const titleEl = header.querySelector('.detail-section-title');
             if (titleEl) {
-                titleEl.innerHTML = `📄 合同记录 <span style="color: var(--neon-cyan); font-size: 11px;">[${total}]</span>`;
+                titleEl.innerHTML = `📄 合同记录 <span style="color: var(--text-primary); font-size: 11px;">[${total}]</span>`;
             }
         }
 
@@ -697,13 +699,13 @@ function renderContracts() {
             <div class="order-card" onclick="goToContractDetail(${c.id})" style="padding: 12px; border: 1px solid var(--border-color); border-radius: 8px; margin-bottom: 8px; cursor: pointer;">
                 <div style="display: flex; justify-content: space-between; align-items: center;">
                     <div>
-                        <div style="font-family: var(--font-mono); color: var(--neon-cyan); font-size: 12px;">${escapeHtml(c.contract_no)}</div>
+                        <div style="font-family: var(--font-mono); color: var(--text-primary); font-size: 12px;">${escapeHtml(c.contract_no)}</div>
                         <div style="font-size: 14px; font-weight: 600; margin-top: 2px;">${escapeHtml(c.title)}</div>
                     </div>
                     <span style="font-size: 12px; color: ${status.color};">${status.icon} ${status.label}</span>
                 </div>
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 6px;">
-                    <span style="color: var(--neon-pink); font-weight: 600; font-size: 14px;">¥${parseFloat(c.total_amount).toFixed(2)}</span>
+                    <span style="color: var(--red-ink); font-weight: 600; font-size: 14px;">¥${parseFloat(c.total_amount).toFixed(2)}</span>
                     <span style="font-size: 11px; color: var(--text-tertiary);">${start} ~ ${end}</span>
                 </div>
             </div>
@@ -745,7 +747,7 @@ function renderOrders() {
     if (header) {
         const titleEl = header.querySelector('.detail-section-title');
         if (titleEl) {
-            titleEl.innerHTML = `🧾 订单记录 <span style="color: var(--neon-cyan); font-size: 11px;">[${orderCount}]</span>`;
+            titleEl.innerHTML = `🧾 订单记录 <span style="color: var(--text-primary); font-size: 11px;">[${orderCount}]</span>`;
         }
     }
 
@@ -760,18 +762,18 @@ function renderOrders() {
     }
 
     section.innerHTML = orders.map(o => {
-        const color = o.status_info ? o.status_info.color : '#8892b0';
+        const color = o.status_info ? o.status_info.color : '#5B6470';
         const label = o.status_info ? o.status_info.label : '未知';
         const icon = o.status_info ? o.status_info.icon : '🧾';
         const date = o.order_date ? o.order_date.slice(0, 10) : '';
 
         return `
-            <div style="padding: 12px 0; border-bottom: 1px dashed rgba(0,240,255,0.1); cursor: pointer;"
+            <div style="padding: 12px 0; border-bottom: 1px dashed rgba(0, 113, 168, 0.065); cursor: pointer;"
                  onclick="goToOrderFromCustomer(${o.id})"
-                 onmouseover="this.style.background='rgba(0,240,255,0.05)'; this.style.margin='0 -12px'; this.style.paddingLeft='12px'; this.style.paddingRight='12px';"
+                 onmouseover="this.style.background='rgba(0, 113, 168, 0.043)'; this.style.margin='0 -12px'; this.style.paddingLeft='12px'; this.style.paddingRight='12px';"
                  onmouseout="this.style.background=''; this.style.margin=''; this.style.paddingLeft='0'; this.style.paddingRight='0';">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                    <span style="font-family: var(--font-mono); font-size: 12px; color: var(--neon-cyan); font-weight: 600;">
+                    <span style="font-family: var(--font-mono); font-size: 12px; color: var(--text-primary); font-weight: 600;">
                         ${escapeHtml(o.order_no)}
                     </span>
                     <span style="font-size: 10px; padding: 2px 8px; border: 1px solid ${color}; color: ${color}; font-family: var(--font-display); letter-spacing: 0.5px; text-shadow: 0 0 4px ${color};">
@@ -788,10 +790,10 @@ function renderOrders() {
                         </div>
                     </div>
                     <div style="text-align: right;">
-                        <div style="font-size: 16px; font-weight: 700; color: var(--neon-green); text-shadow: 0 0 8px rgba(5,255,161,0.5); margin-bottom: 4px;">
+                        <div style="font-size: 16px; font-weight: 700; color: var(--text-primary); text-shadow: 0 0 8px rgba(27, 127, 59, 0.22); margin-bottom: 4px;">
                             ¥${(o.total_amount || 0).toLocaleString()}
                         </div>
-                        <span style="font-size: 10px; color: var(--neon-cyan); font-family: var(--font-mono);">查看 →</span>
+                        <span style="font-size: 10px; color: var(--text-primary); font-family: var(--font-mono);">查看 →</span>
                     </div>
                 </div>
             </div>
@@ -845,11 +847,11 @@ function renderInteractions() {
         }
 
         const typeMap = {
-            'call': { label: '电话', color: '#3b82f6' },
-            'email': { label: '邮件', color: '#8b5cf6' },
-            'meeting': { label: '会议', color: '#10b981' },
-            'note': { label: '备注', color: '#f59e0b' },
-            'task': { label: '任务', color: '#ef4444' },
+            'call': { label: '电话', color: '#0063CC' },
+            'email': { label: '邮件', color: '#6D28D9' },
+            'meeting': { label: '会议', color: '#1B7F3B' },
+            'note': { label: '备注', color: '#B45309' },
+            'task': { label: '任务', color: '#D70015' },
         };
 
         section.innerHTML = data.map(i => {
@@ -866,7 +868,7 @@ function renderInteractions() {
                     ${i.content ? `<div class="interaction-content">${escapeHtml(i.content)}</div>` : ''}
                     <div style="text-align: right; margin-top: 6px;">
                         <button class="btn btn-icon btn-sm" onclick="deleteInteraction(${i.id})"
-                                style="font-size: 11px; color: #ef4444;">删除</button>
+                                style="font-size: 11px; color: #D70015;">删除</button>
                     </div>
                 </div>
             `;
@@ -880,7 +882,7 @@ function renderTags() {
     const section = document.getElementById('tags-section');
 
     if (tags.length === 0) {
-        section.innerHTML = '<div style="color: #9ca3af; font-size: 13px;">暂无标签</div>';
+        section.innerHTML = '<div style="color: #6B7280; font-size: 13px;">暂无标签</div>';
         return;
     }
 
@@ -910,19 +912,19 @@ function renderRelStats() {
     const html = `
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px;">
             <div style="text-align: center; padding: 12px; background: #f9fafb; border-radius: 8px;">
-                <div style="font-size: 24px; font-weight: 600; color: #3b82f6;">${total}</div>
-                <div style="font-size: 12px; color: #6b7280;">总关系数</div>
+                <div style="font-size: 24px; font-weight: 600; color: #0063CC;">${total}</div>
+                <div style="font-size: 12px; color: #5B6470;">总关系数</div>
             </div>
             <div style="text-align: center; padding: 12px; background: #f9fafb; border-radius: 8px;">
-                <div style="font-size: 24px; font-weight: 600; color: #f59e0b;">${avgStrength}</div>
-                <div style="font-size: 12px; color: #6b7280;">平均强度</div>
+                <div style="font-size: 24px; font-weight: 600; color: #B45309;">${avgStrength}</div>
+                <div style="font-size: 12px; color: #5B6470;">平均强度</div>
             </div>
         </div>
         ${Object.keys(typeCount).length > 0 ? `
             <div style="font-size: 13px; font-weight: 500; margin-bottom: 8px; color: #374151;">关系类型分布</div>
             ${Object.entries(typeCount).map(([type, count]) => `
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 13px;">
-                    <span style="color: #6b7280;">${typeLabelMap[type] || type}</span>
+                    <span style="color: #5B6470;">${typeLabelMap[type] || type}</span>
                     <span style="font-weight: 500;">${count}</span>
                 </div>
             `).join('')}
@@ -1188,6 +1190,11 @@ function openCustomerModal(customerId) {
                     <input type="text" class="form-input" id="f-company">
                 </div>
             </div>
+            <div class="form-group">
+                <label class="form-label">统一社会信用代码</label>
+                <input type="text" class="form-input" id="f-tax-no" placeholder="18 位统一社会信用代码，开票用，可留空">
+            </div>
+
             <div class="form-row">
                 <div class="form-group">
                     <label class="form-label">职位</label>
@@ -1252,12 +1259,14 @@ function openCustomerModal(customerId) {
         const c = customerData;
         document.getElementById('f-name').value = c.name || '';
         document.getElementById('f-company').value = c.company || '';
+        document.getElementById('f-tax-no').value = c.tax_no || '';
         document.getElementById('f-title').value = c.title || '';
         document.getElementById('f-phone').value = c.phone || '';
         document.getElementById('f-email').value = c.email || '';
         document.getElementById('f-address').value = c.address || '';
         document.getElementById('f-website').value = c.website || '';
-        document.getElementById('f-priority').value = c.priority;
+        const _pr = parseInt(c.priority, 10);
+            document.getElementById('f-priority').value = (_pr >= 1 && _pr <= 5) ? _pr : 3;
         document.getElementById('f-status').value = c.status;
         document.getElementById('f-notes').value = c.notes || '';
 
@@ -1281,12 +1290,13 @@ function saveCustomerEdit(customerId) {
     const data = {
         name,
         company: document.getElementById('f-company').value.trim(),
+        tax_no: document.getElementById('f-tax-no').value.trim(),
         title: document.getElementById('f-title').value.trim(),
         phone: document.getElementById('f-phone').value.trim(),
         email: document.getElementById('f-email').value.trim(),
         address: document.getElementById('f-address').value.trim(),
         website: document.getElementById('f-website').value.trim(),
-        priority: parseInt(document.getElementById('f-priority').value),
+        priority: parseInt(document.getElementById('f-priority').value) || 3,
         status: document.getElementById('f-status').value,
         notes: document.getElementById('f-notes').value.trim(),
         tag_ids: tagIds,
@@ -1305,17 +1315,27 @@ function renderRadarChart() {
     const canvas = document.getElementById('radar-canvas');
     if (!canvas || !customerProfile || radarMetrics.length === 0) return;
 
+    // ---- 按设备像素比放大画布，否则 retina 屏上文字和线条都是虚的 ----
+    const dpr = window.devicePixelRatio || 1;
+    const cssW = canvas.clientWidth || 400;
+    const cssH = canvas.clientHeight || cssW;
+    if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+        canvas.width = Math.round(cssW * dpr);
+        canvas.height = Math.round(cssH * dpr);
+    }
     const ctx = canvas.getContext('2d');
-    const w = canvas.width;
-    const h = canvas.height;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);   // 之后全部按 CSS 像素坐标绘制
+
+    const w = cssW;
+    const h = cssH;
     const cx = w / 2;
     const cy = h / 2;
-    const maxRadius = Math.min(w, h) * 0.38;
+    const maxRadius = Math.min(w, h) * 0.34;
     const numAxes = radarMetrics.length;
 
     ctx.clearRect(0, 0, w, h);
 
-    // 绘制网格背景层（4层）
+    // ---- 网格（4 层，纯灰）----
     for (let level = 4; level >= 1; level--) {
         const r = maxRadius * (level / 4);
         ctx.beginPath();
@@ -1327,26 +1347,27 @@ function renderRadarChart() {
             else ctx.lineTo(x, y);
         }
         ctx.closePath();
-        const alpha = 0.03 + (4 - level) * 0.02;
-        ctx.fillStyle = `rgba(0, 240, 255, ${alpha})`;
-        ctx.fill();
-        ctx.strokeStyle = level === 4 ? 'rgba(0, 240, 255, 0.25)' : 'rgba(0, 240, 255, 0.1)';
-        ctx.lineWidth = level === 4 ? 2 : 1;
+        if (level === 4) {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.015)';
+            ctx.fill();
+        }
+        ctx.strokeStyle = level === 4 ? 'rgba(0, 0, 0, 0.16)' : 'rgba(0, 0, 0, 0.06)';
+        ctx.lineWidth = 1;
         ctx.stroke();
     }
 
-    // 绘制轴线
+    // ---- 轴线 ----
     for (let i = 0; i < numAxes; i++) {
         const angle = (Math.PI * 2 * i / numAxes) - Math.PI / 2;
         ctx.beginPath();
         ctx.moveTo(cx, cy);
         ctx.lineTo(cx + Math.cos(angle) * maxRadius, cy + Math.sin(angle) * maxRadius);
-        ctx.strokeStyle = 'rgba(0, 240, 255, 0.15)';
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.07)';
         ctx.lineWidth = 1;
         ctx.stroke();
     }
 
-    // 绘制数据多边形
+    // ---- 数据多边形 ----
     ctx.beginPath();
     for (let i = 0; i < numAxes; i++) {
         const metric = radarMetrics[i];
@@ -1361,22 +1382,18 @@ function renderRadarChart() {
     }
     ctx.closePath();
 
-    // 渐变填充
     const gradient = ctx.createRadialGradient(cx, cy, 0, cx, cy, maxRadius);
-    gradient.addColorStop(0, 'rgba(255, 0, 255, 0.3)');
-    gradient.addColorStop(1, 'rgba(0, 240, 255, 0.15)');
+    gradient.addColorStop(0, 'rgba(0, 122, 255, 0.18)');
+    gradient.addColorStop(1, 'rgba(0, 122, 255, 0.05)');
     ctx.fillStyle = gradient;
     ctx.fill();
 
-    // 发光描边
-    ctx.strokeStyle = '#00f0ff';
+    ctx.strokeStyle = '#007AFF';
     ctx.lineWidth = 2;
-    ctx.shadowColor = '#00f0ff';
-    ctx.shadowBlur = 10;
+    ctx.lineJoin = 'round';
     ctx.stroke();
-    ctx.shadowBlur = 0;
 
-    // 绘制数据点
+    // ---- 数据点：统一系统蓝，不做彩虹色 ----
     for (let i = 0; i < numAxes; i++) {
         const metric = radarMetrics[i];
         const value = customerProfile[metric.key] || 5;
@@ -1386,76 +1403,47 @@ function renderRadarChart() {
         const x = cx + Math.cos(angle) * r;
         const y = cy + Math.sin(angle) * r;
 
-        // 外圈光晕
         ctx.beginPath();
-        ctx.arc(x, y, 6, 0, Math.PI * 2);
-        ctx.fillStyle = metric.color + '40';
+        ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
         ctx.fill();
-
-        // 内点
-        ctx.beginPath();
-        ctx.arc(x, y, 4, 0, Math.PI * 2);
-        ctx.fillStyle = metric.color;
-        ctx.shadowColor = metric.color;
-        ctx.shadowBlur = 8;
-        ctx.fill();
-        ctx.shadowBlur = 0;
+        ctx.strokeStyle = '#007AFF';
+        ctx.lineWidth = 2;
+        ctx.stroke();
     }
 
-    // 绘制轴标签
+    // ---- 轴标签：深灰文字，无发光 ----
+    ctx.textBaseline = 'middle';
     for (let i = 0; i < numAxes; i++) {
         const metric = radarMetrics[i];
         const value = customerProfile[metric.key] || 5;
         const angle = (Math.PI * 2 * i / numAxes) - Math.PI / 2;
-        const labelRadius = maxRadius + 28;
+        const labelRadius = maxRadius + 26;
         const x = cx + Math.cos(angle) * labelRadius;
         const y = cy + Math.sin(angle) * labelRadius;
 
-        ctx.save();
-        ctx.translate(x, y);
-
-        // 根据角度调整文字对齐
         const cos = Math.cos(angle);
         let textAlign = 'center';
         if (cos > 0.5) textAlign = 'left';
         else if (cos < -0.5) textAlign = 'right';
 
         ctx.textAlign = textAlign;
-        ctx.textBaseline = 'middle';
+        const offsetX = cos > 0.5 ? 4 : (cos < -0.5 ? -4 : 0);
 
-        // 图标
-        ctx.font = '16px sans-serif';
-        ctx.fillText(metric.icon, cos > 0.5 ? -12 : (cos < -0.5 ? 12 : 0), -10);
+        ctx.font = '600 12px -apple-system, "PingFang SC", "Helvetica Neue", sans-serif';
+        ctx.fillStyle = '#1d1d1f';
+        ctx.fillText(metric.label, x + offsetX, y - 7);
 
-        // 标签文字
-        ctx.font = 'bold 11px Orbitron, sans-serif';
-        ctx.fillStyle = metric.color;
-        ctx.shadowColor = metric.color;
-        ctx.shadowBlur = 4;
-        ctx.fillText(metric.label, cos > 0.5 ? 12 : (cos < -0.5 ? -12 : 0), 8);
-        ctx.shadowBlur = 0;
-
-        // 数值
-        ctx.font = '10px monospace';
-        ctx.fillStyle = '#e0e0e0';
-        ctx.fillText(`${value}/10`, cos > 0.5 ? 12 : (cos < -0.5 ? -12 : 0), 22);
-
-        ctx.restore();
+        ctx.font = '500 11px -apple-system, "PingFang SC", sans-serif';
+        ctx.fillStyle = '#8e8e93';
+        ctx.fillText(`${value}/10`, x + offsetX, y + 9);
     }
 
-    // 中心装饰
-    ctx.beginPath();
-    ctx.arc(cx, cy, 8, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(255, 0, 255, 0.5)';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
+    // ---- 中心点：一个安静的小圆点 ----
     ctx.beginPath();
     ctx.arc(cx, cy, 3, 0, Math.PI * 2);
-    ctx.fillStyle = '#ff00ff';
-    ctx.shadowColor = '#ff00ff';
-    ctx.shadowBlur = 6;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.045)';
     ctx.fill();
-    ctx.shadowBlur = 0;
 }
 
 // ========== 应对策略渲染 ==========
@@ -1470,19 +1458,19 @@ function renderProfileStrategy() {
 
     section.innerHTML = `
         <div style="margin-bottom: 16px;">
-            <div style="font-family: var(--font-display); font-size: 11px; color: var(--neon-green); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 8px; display: flex; align-items: center; gap: 6px;">
-                <span style="color: var(--neon-green); text-shadow: 0 0 6px var(--neon-green);">▸</span>
+            <div style="font-family: var(--font-display); font-size: 11px; color: var(--text-primary); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 8px; display: flex; align-items: center; gap: 6px;">
+                <span style="color: var(--text-primary); text-shadow: 0 0 6px var(--neon-green);">▸</span>
                 应对策略
             </div>
-            <div style="font-size: 13px; color: var(--text-primary); line-height: 1.7; background: rgba(5, 255, 161, 0.05); border: 1px solid rgba(5, 255, 161, 0.2); padding: 12px; border-left: 2px solid var(--neon-green);">
+            <div style="font-size: 13px; color: var(--text-primary); line-height: 1.7; background: rgba(27, 127, 59, 0.043); border: 1px solid rgba(27, 127, 59, 0.11); padding: 12px; border-left: 2px solid var(--neon-green);">
                 ${customerProfile.strategy ? escapeHtml(strategy).replace(/\\n/g, '<br>') : '<span style="color: var(--text-muted); font-style: italic;">暂无</span>'}
             </div>
         </div>
 
         ${strengths ? `
         <div style="margin-bottom: 16px;">
-            <div style="font-family: var(--font-display); font-size: 11px; color: var(--neon-cyan); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 8px; display: flex; align-items: center; gap: 6px;">
-                <span style="color: var(--neon-cyan); text-shadow: 0 0 6px var(--neon-cyan);">▸</span>
+            <div style="font-family: var(--font-display); font-size: 11px; color: var(--text-primary); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 8px; display: flex; align-items: center; gap: 6px;">
+                <span style="color: var(--text-primary); text-shadow: 0 0 6px var(--neon-cyan);">▸</span>
                 特点优势
             </div>
             <div style="font-size: 12px; color: var(--text-secondary); line-height: 1.6;">
@@ -1493,8 +1481,8 @@ function renderProfileStrategy() {
 
         ${weaknesses ? `
         <div>
-            <div style="font-family: var(--font-display); font-size: 11px; color: var(--neon-pink); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 8px; display: flex; align-items: center; gap: 6px;">
-                <span style="color: var(--neon-pink); text-shadow: 0 0 6px var(--neon-pink);">▸</span>
+            <div style="font-family: var(--font-display); font-size: 11px; color: var(--red-ink); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 8px; display: flex; align-items: center; gap: 6px;">
+                <span style="color: var(--red-ink); text-shadow: 0 0 6px var(--neon-pink);">▸</span>
                 注意事项
             </div>
             <div style="font-size: 12px; color: var(--text-secondary); line-height: 1.6;">
@@ -1503,7 +1491,7 @@ function renderProfileStrategy() {
         </div>
         ` : ''}
 
-        <div style="margin-top: 16px; padding-top: 12px; border-top: 1px dashed rgba(0, 240, 255, 0.15);">
+        <div style="margin-top: 16px; padding-top: 12px; border-top: 1px dashed rgba(0, 0, 0, 0.06);">
             <div style="font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); letter-spacing: 1px;">
                 LAST UPDATE: ${formatDate(customerProfile.updated_at)}
             </div>
@@ -1537,13 +1525,13 @@ function openProfileModal() {
     const content = `
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
             <div>
-                <div style="font-family: var(--font-display); font-size: 12px; color: var(--neon-cyan); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid rgba(0, 240, 255, 0.2);">
+                <div style="font-family: var(--font-display); font-size: 12px; color: var(--text-primary); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid rgba(0, 0, 0, 0.08);">
                     📡 雷达图指标
                 </div>
                 ${slidersHTML}
             </div>
             <div>
-                <div style="font-family: var(--font-display); font-size: 12px; color: var(--neon-green); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid rgba(5, 255, 161, 0.2);">
+                <div style="font-family: var(--font-display); font-size: 12px; color: var(--text-primary); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid rgba(27, 127, 59, 0.11);">
                     🎯 应对策略
                 </div>
                 <div class="form-group">
@@ -2053,7 +2041,7 @@ function openCareerModal(careerId) {
                 </div>
             </div>
             <div class="form-group">
-                <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; font-family: var(--font-display); font-size: 11px; color: var(--neon-green); letter-spacing: 1px; text-transform: uppercase;">
+                <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; font-family: var(--font-display); font-size: 11px; color: var(--text-primary); letter-spacing: 1px; text-transform: uppercase;">
                     <input type="checkbox" id="career-is-current" onchange="toggleEndDate()">
                     <span>💼 当前在职</span>
                 </label>
@@ -2311,9 +2299,9 @@ async function loadStatement() {
     box.innerHTML = `
         <div class="payment-summary" style="grid-template-columns: repeat(4, 1fr); margin-bottom: 10px;">
             <div><span>订单金额</span><strong>¥${cdMoney(s.order_total)}</strong></div>
-            <div><span>已收</span><strong style="color: var(--neon-green);">¥${cdMoney(s.received)}</strong></div>
-            <div><span>应收</span><strong style="color: ${s.receivable > 0 ? 'var(--neon-yellow)' : 'var(--text-muted)'};">¥${cdMoney(s.receivable)}</strong></div>
-            <div><span>逾期</span><strong style="color: ${overdue ? 'var(--neon-pink)' : 'var(--text-muted)'};">¥${cdMoney(s.overdue)}</strong></div>
+            <div><span>已收</span><strong style="color: var(--text-primary);">¥${cdMoney(s.received)}</strong></div>
+            <div><span>应收</span><strong style="color: ${s.receivable > 0 ? '#8A6D00' : 'var(--text-muted)'};">¥${cdMoney(s.receivable)}</strong></div>
+            <div><span>逾期</span><strong style="color: ${overdue ? '#D70015' : 'var(--text-muted)'};">¥${cdMoney(s.overdue)}</strong></div>
         </div>
         <div class="payment-meta">
             <span>${s.unpaid_count} 单未收清 / 共 ${s.order_count} 单</span>
@@ -2323,12 +2311,12 @@ async function loadStatement() {
             ${(_statement.orders || []).filter(o => o.payment_status !== 'paid').slice(0, 4).map(o => `
                 <div class="payment-item" style="cursor: pointer;" onclick="spaNavigate('/orders/${o.id}')">
                     <div class="payment-item-main">
-                        <span style="font-family: var(--font-mono); color: var(--neon-cyan); font-size: 12px;">${o.order_no}</span>
+                        <span style="font-family: var(--font-mono); color: var(--text-primary); font-size: 12px;">${o.order_no}</span>
                         <span class="payment-item-time">${String(o.order_date || '').substring(0, 10)}</span>
-                        ${o.overdue_days > 0 ? `<span style="color: var(--neon-pink); font-size: 11px;">逾期 ${o.overdue_days} 天</span>` : ''}
+                        ${o.overdue_days > 0 ? `<span style="color: var(--red-ink); font-size: 11px;">逾期 ${o.overdue_days} 天</span>` : ''}
                     </div>
                     <div style="text-align: right; font-family: var(--font-mono);">
-                        <div style="color: var(--neon-yellow); font-size: 12px;">未收 ¥${cdMoney(o.receivable)}</div>
+                        <div style="color: var(--text-primary); font-size: 12px;">未收 ¥${cdMoney(o.receivable)}</div>
                     </div>
                 </div>
             `).join('') || '<div class="payment-empty">✅ 该客户没有未收款项</div>'}
@@ -2370,7 +2358,127 @@ window.submitFollowup = submitFollowup;
 window.completeFollowup = completeFollowup;
 window.deleteFollowup = deleteFollowup;
 window.exportStatement = exportStatement;
+
+/* ========== 客户专属价 ========== */
+let _custPrices = [];
+let _allPriceProducts = [];
+
+async function loadCustomerPrices() {
+    const box = document.getElementById('customer-price-section');
+    if (!box || !currentCustomerId) return;
+    try {
+        const res = await api(`/api/customer-prices?customer_id=${currentCustomerId}`);
+        _custPrices = res.prices || [];
+        renderCustomerPrices();
+    } catch (e) {}
+}
+
+function renderCustomerPrices() {
+    const box = document.getElementById('customer-price-section');
+    if (!box) return;
+
+    if (!_custPrices.length) {
+        box.innerHTML = `<div style="font-size:13px; color:var(--text-secondary); padding:8px 0;">
+            还没有专属价。添加后，新建合同时选这个客户会自动带出协议价。
+        </div>`;
+        return;
+    }
+
+    box.innerHTML = `
+        <div class="table-responsive">
+            <table class="data-table">
+                <thead>
+                    <tr><th>产品</th><th>规格</th><th style="text-align:right;">专属价</th><th>备注</th><th style="text-align:right;">操作</th></tr>
+                </thead>
+                <tbody>
+                    ${_custPrices.map(p => `
+                        <tr>
+                            <td>${escapeHtml(p.product_name)}</td>
+                            <td style="color:var(--text-secondary);">${escapeHtml(p.spec || '—')}</td>
+                            <td style="text-align:right; font-weight:600; font-variant-numeric:tabular-nums;">¥${cdMoney(p.price)}</td>
+                            <td style="color:var(--text-tertiary); font-size:12px;">${escapeHtml(p.note || '')}</td>
+                            <td style="text-align:right;">
+                                <button class="btn btn-xs" onclick="deleteCustomerPrice(${p.id})">删除</button>
+                            </td>
+                        </tr>`).join('')}
+                </tbody>
+            </table>
+        </div>`;
+}
+
+async function openCustomerPriceModal() {
+    document.getElementById('customer-price-modal').classList.remove('hidden');
+    document.getElementById('cp-price').value = '';
+    document.getElementById('cp-spec').value = '';
+    document.getElementById('cp-note').value = '';
+
+    const sel = document.getElementById('cp-product');
+    if (!_allPriceProducts.length) {
+        try {
+            const res = await api('/api/products?per_page=500');
+            _allPriceProducts = Array.isArray(res) ? res : (res.products || []);
+        } catch (e) { _allPriceProducts = []; }
+    }
+    sel.innerHTML = `<option value="">请选择产品</option>` + _allPriceProducts
+        .map(p => `<option value="${p.id}" data-price="${p.selling_price || 0}" data-spec="${escapeHtml(p.spec || '')}">${escapeHtml(p.name)}</option>`)
+        .join('');
+}
+
+function closeCustomerPriceModal() {
+    document.getElementById('customer-price-modal').classList.add('hidden');
+}
+
+function onCustomerPriceProductChange() {
+    const sel = document.getElementById('cp-product');
+    const opt = sel.options[sel.selectedIndex];
+    if (!opt) return;
+    if (!document.getElementById('cp-price').value) {
+        document.getElementById('cp-price').value = opt.dataset.price || '';
+    }
+    if (!document.getElementById('cp-spec').value) {
+        document.getElementById('cp-spec').value = opt.dataset.spec || '';
+    }
+}
+
+async function saveCustomerPrice() {
+    const sel = document.getElementById('cp-product');
+    const productId = parseInt(sel.value);
+    const price = parseFloat(document.getElementById('cp-price').value || 0);
+    if (!productId) { showToast('请选择产品', 'error'); return; }
+    if (!price || price <= 0) { showToast('请输入专属价', 'error'); return; }
+
+    try {
+        await api('/api/customer-prices', {
+            method: 'POST',
+            body: {
+                customer_id: currentCustomerId,
+                product_id: productId,
+                price: price,
+                spec: document.getElementById('cp-spec').value.trim(),
+                note: document.getElementById('cp-note').value.trim(),
+            }
+        });
+        showToast('专属价已保存', 'success');
+        closeCustomerPriceModal();
+        loadCustomerPrices();
+    } catch (e) {}
+}
+
+async function deleteCustomerPrice(id) {
+    if (!confirm('删除这条专属价？')) return;
+    try {
+        await api(`/api/customer-prices/${id}`, { method: 'DELETE' });
+        showToast('已删除', 'success');
+        loadCustomerPrices();
+    } catch (e) {}
+}
+
 window.openCustomerModal = openCustomerModal;
+window.openCustomerPriceModal = openCustomerPriceModal;
+window.closeCustomerPriceModal = closeCustomerPriceModal;
+window.saveCustomerPrice = saveCustomerPrice;
+window.deleteCustomerPrice = deleteCustomerPrice;
+window.onCustomerPriceProductChange = onCustomerPriceProductChange;
 window.saveCustomerEdit = saveCustomerEdit;
 window.deleteCustomerAction = deleteCustomerAction;
 window.openStageChangeModal = openStageChangeModal;

@@ -13,17 +13,17 @@ let currentSalesData = null;
 
 // 状态配置
 const STATUS_CONFIG = {
-    active: { label: '在售', icon: '🟢', color: 'var(--neon-green)' },
-    out_of_stock: { label: '缺货', icon: '🔴', color: 'var(--neon-pink)' },
+    active: { label: '在售', icon: '🟢', color: '#1B7F3B' },
+    out_of_stock: { label: '缺货', icon: '🔴', color: '#D70015' },
     discontinued: { label: '已下架', icon: '⚫', color: 'var(--text-muted)' },
 };
 
 // 变动类型配置
 const MOVEMENT_CONFIG = {
-    in: { label: '入库', icon: '📥', color: 'var(--neon-green)' },
-    out: { label: '出库', icon: '📤', color: 'var(--neon-cyan)' },
-    adjust: { label: '盘点调整', icon: '🔧', color: 'var(--neon-yellow)' },
-    loss: { label: '损耗', icon: '💔', color: 'var(--neon-pink)' },
+    in: { label: '入库', icon: '📥', color: '#1B7F3B' },
+    out: { label: '出库', icon: '📤', color: '#0063CC' },
+    adjust: { label: '盘点调整', icon: '🔧', color: '#8A6D00' },
+    loss: { label: '损耗', icon: '💔', color: '#D70015' },
 };
 
 function initProductsPage() {
@@ -69,10 +69,10 @@ function renderStats(statsData) {
     const row1 = document.getElementById('stats-row');
     if (row1) {
         row1.innerHTML = [
-            { label: '产品总数', value: stats.total_products || 0, icon: '📦', color: 'var(--neon-cyan)', sub: 'SKU COUNT' },
-            { label: '总库存', value: formatNumber(stats.total_stock || 0), icon: '📊', color: 'var(--neon-magenta)', sub: 'TOTAL STOCK' },
-            { label: '库存成本价值', value: '¥' + formatNumber(stats.total_stock_value || 0), icon: '💰', color: 'var(--neon-yellow)', sub: 'COST VALUE' },
-            { label: '库存销售价值', value: '¥' + formatNumber(stats.total_stock_sales_value || 0), icon: '💎', color: 'var(--neon-green)', sub: 'SALES VALUE' },
+            { label: '产品总数', value: stats.total_products || 0, icon: '📦', color: '#0063CC', sub: 'SKU COUNT' },
+            { label: '总库存', value: formatNumber(stats.total_stock || 0), icon: '📊', color: '#A21CAF', sub: 'TOTAL STOCK' },
+            { label: '库存成本价值', value: '¥' + formatNumber(stats.total_stock_value || 0), icon: '💰', color: '#8A6D00', sub: 'COST VALUE' },
+            { label: '库存销售价值', value: '¥' + formatNumber(stats.total_stock_sales_value || 0), icon: '💎', color: '#1B7F3B', sub: 'SALES VALUE' },
         ].map(s => renderStatCard(s)).join('');
     }
 
@@ -80,25 +80,26 @@ function renderStats(statsData) {
     const row2 = document.getElementById('stats-row-2');
     if (row2) {
         row2.innerHTML = [
-            { label: '累计出货量', value: formatNumber(stats.total_shipped_quantity || 0), icon: '📤', color: 'var(--neon-cyan)', sub: 'SHIPPED QTY' },
-            { label: '累计出货金额', value: '¥' + formatNumber(stats.total_shipped_amount || 0), icon: '💵', color: 'var(--neon-magenta)', sub: 'SHIPPED AMOUNT' },
-            { label: '平均毛利率', value: (stats.avg_gross_margin || 0).toFixed(1) + '%', icon: '📈', color: 'var(--neon-green)', sub: 'AVG MARGIN' },
-            { label: '低库存预警', value: stats.low_stock_count || 0, icon: '⚠️', color: 'var(--neon-pink)', sub: 'LOW STOCK', pulse: (stats.low_stock_count || 0) > 0 },
+            { label: '累计出货量', value: formatNumber(stats.total_shipped_quantity || 0), icon: '📤', color: '#0063CC', sub: 'SHIPPED QTY' },
+            { label: '累计出货金额', value: '¥' + formatNumber(stats.total_shipped_amount || 0), icon: '💵', color: '#A21CAF', sub: 'SHIPPED AMOUNT' },
+            { label: '平均毛利率', value: (stats.avg_gross_margin || 0).toFixed(1) + '%', icon: '📈', color: '#1B7F3B', sub: 'AVG MARGIN' },
+            { label: '低库存预警', value: stats.low_stock_count || 0, icon: '⚠️', color: '#D70015', sub: 'LOW STOCK', pulse: (stats.low_stock_count || 0) > 0 },
         ].map(s => renderStatCard(s)).join('');
     }
 }
 
 function renderStatCard(stat) {
-    const pulseStyle = stat.pulse ? 'animation: statPulse 1.5s ease-in-out infinite;' : '';
+    // 大数字统一近黑，数值本身不需要靠颜色喊话；脉冲动画也去掉，避免晃动干扰阅读
+    const pulseStyle = '';
     return `
         <div class="card" style="padding: 16px 14px; cursor: pointer; transition: all 0.3s;"
-             onmouseover="this.style.borderColor='${stat.color}'; this.style.boxShadow='0 0 20px ${stat.color}40, inset 0 1px 0 ${stat.color}30';"
+             onmouseover="this.style.borderColor='${stat.color}'; "
              onmouseout="this.style.borderColor=''; this.style.boxShadow='';">
             <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px;">
-                <div style="font-size: 22px; filter: drop-shadow(0 0 6px ${stat.color});">${stat.icon}</div>
+                <div style="font-size: 22px; filter: grayscale(1); opacity: .55;">${stat.icon}</div>
                 <div style="font-size: 9px; font-family: var(--font-mono); color: var(--text-muted); letter-spacing: 1px;">${stat.sub}</div>
             </div>
-            <div style="font-family: var(--font-display); font-size: 26px; font-weight: 900; color: ${stat.color}; text-shadow: 0 0 8px ${stat.color}, 0 0 16px ${stat.color}60; line-height: 1; ${pulseStyle}">
+            <div style="font-family: var(--font-display); font-size: 26px; font-weight: 900; color: var(--text-primary); line-height: 1; font-variant-numeric: tabular-nums; ${pulseStyle}">
                 ${stat.value}
             </div>
             <div style="font-size: 11px; color: var(--text-secondary); letter-spacing: 0.5px; font-family: var(--font-display); margin-top: 8px; text-transform: uppercase;">
@@ -320,14 +321,14 @@ function renderProductCard(p) {
 
     // 库存条颜色
     const stockPercent = safetyStock > 0 ? Math.min(100, (stock / (safetyStock * 3)) * 100) : 100;
-    const stockColor = isLowStock ? 'var(--neon-pink)' : stockPercent < 50 ? 'var(--neon-yellow)' : 'var(--neon-green)';
+    const stockColor = isLowStock ? '#D70015' : stockPercent < 50 ? '#8A6D00' : '#1B7F3B';
 
     return `
         <div class="detail-section" style="margin-bottom: 0; cursor: pointer;" onclick="openProductDetail(${p.id})">
             <div class="detail-section-body" style="padding: 18px 20px;">
                 <!-- 头部：SKU + 状态 + 操作 -->
                 <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px;">
-                    <div style="font-family: var(--font-mono); font-size: 12px; color: var(--neon-cyan); text-shadow: 0 0 6px rgba(0,240,255,0.3); letter-spacing: 0.5px;">
+                    <div style="font-family: var(--font-mono); font-size: 12px; color: var(--text-primary); text-shadow: 0 0 6px rgba(0, 113, 168, 0.155); letter-spacing: 0.5px;">
                         ${escapeHtml(p.sku || 'N/A')}
                     </div>
                     <div style="display: flex; align-items: center; gap: 6px;">
@@ -347,7 +348,7 @@ function renderProductCard(p) {
                         ${escapeHtml(p.name || '未命名产品')}
                     </div>
                     <div style="font-size: 11px; color: var(--text-secondary); font-family: var(--font-mono);">
-                        <span style="color: var(--neon-magenta);">▸</span> ${escapeHtml(p.category || '未分类')}
+                        <span style="color: var(--text-primary);">▸</span> ${escapeHtml(p.category || '未分类')}
                         ${p.brand ? ` · ${escapeHtml(p.brand)}` : ''}
                     </div>
                 </div>
@@ -355,9 +356,9 @@ function renderProductCard(p) {
                 <!-- 规格/颜色 -->
                 ${p.spec || p.color ? `
                 <div style="display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap;">
-                    ${p.spec ? `<span class="tag tag-sm" style="color: var(--neon-cyan); border-color: rgba(0,240,255,0.4); background: rgba(0,240,255,0.05);">规格: ${escapeHtml(p.spec)}</span>` : ''}
-                    ${p.color ? `<span class="tag tag-sm" style="color: var(--neon-magenta); border-color: rgba(255,0,255,0.4); background: rgba(255,0,255,0.05);">颜色: ${escapeHtml(p.color)}</span>` : ''}
-                    ${p.unit ? `<span class="tag tag-sm" style="color: var(--neon-yellow); border-color: rgba(255,242,0,0.4); background: rgba(255,242,0,0.05);">单位: ${escapeHtml(p.unit)}</span>` : ''}
+                    ${p.spec ? `<span class="tag tag-sm" style="color: var(--text-primary); border-color: rgba(0, 113, 168, 0.2); background: rgba(0, 113, 168, 0.043);">规格: ${escapeHtml(p.spec)}</span>` : ''}
+                    ${p.color ? `<span class="tag tag-sm" style="color: var(--text-primary); border-color: rgba(162, 28, 175, 0.2); background: rgba(162, 28, 175, 0.043);">颜色: ${escapeHtml(p.color)}</span>` : ''}
+                    ${p.unit ? `<span class="tag tag-sm" style="color: var(--text-primary); border-color: rgba(138, 109, 0, 0.2); background: rgba(138, 109, 0, 0.043);">单位: ${escapeHtml(p.unit)}</span>` : ''}
                 </div>
                 ` : ''}
 
@@ -366,7 +367,7 @@ function renderProductCard(p) {
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
                         <div style="display: flex; align-items: center; gap: 8px;">
                             <span style="font-size: 11px; color: var(--text-muted); font-family: var(--font-display); letter-spacing: 1px; text-transform: uppercase;">库存</span>
-                            ${isLowStock ? `<span style="font-size: 9px; color: var(--neon-pink); font-family: var(--font-display); animation: blink 1s infinite;">⚠ LOW STOCK</span>` : ''}
+                            ${isLowStock ? `<span style="font-size: 9px; color: var(--red-ink); font-family: var(--font-display); animation: blink 1s infinite;">⚠ LOW STOCK</span>` : ''}
                         </div>
                         <div style="font-family: var(--font-mono); font-size: 13px; color: ${stockColor}; text-shadow: 0 0 4px ${stockColor};">
                             ${stock} ${p.unit || ''}
@@ -385,7 +386,7 @@ function renderProductCard(p) {
                 </div>
 
                 <!-- 价格信息 -->
-                <div style="background: rgba(0,0,0,0.3); border: 1px solid rgba(0,240,255,0.1); padding: 10px 12px; margin-bottom: 12px; clip-path: polygon(0 0, 100% 0, 98% 100%, 2% 100%);">
+                <div style="background: rgba(0, 0, 0, 0.054); border: 1px solid rgba(0, 113, 168, 0.065); padding: 10px 12px; margin-bottom: 12px; clip-path: polygon(0 0, 100% 0, 98% 100%, 2% 100%);">
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; font-size: 11px; font-family: var(--font-mono);">
                         <div>
                             <span style="color: var(--text-muted);">成本价:</span>
@@ -397,25 +398,25 @@ function renderProductCard(p) {
                         </div>
                         <div>
                             <span style="color: var(--text-muted);">售价:</span>
-                            <span style="color: var(--neon-cyan); margin-left: 4px; text-shadow: 0 0 4px rgba(0,240,255,0.3);">¥${sellingPrice.toFixed(2)}</span>
+                            <span style="color: var(--text-primary); margin-left: 4px; text-shadow: 0 0 4px rgba(0, 113, 168, 0.155);">¥${sellingPrice.toFixed(2)}</span>
                         </div>
                         <div>
                             <span style="color: var(--text-muted);">折扣:</span>
-                            <span style="color: var(--neon-yellow); margin-left: 4px;">${discount > 0 ? discount + '% OFF' : '无折扣'}</span>
+                            <span style="color: var(--text-primary); margin-left: 4px;">${discount > 0 ? discount + '% OFF' : '无折扣'}</span>
                         </div>
                     </div>
-                    <div style="margin-top: 8px; padding-top: 8px; border-top: 1px dashed rgba(0,240,255,0.1); display: flex; justify-content: space-between; align-items: center;">
+                    <div style="margin-top: 8px; padding-top: 8px; border-top: 1px dashed rgba(0, 113, 168, 0.065); display: flex; justify-content: space-between; align-items: center;">
                         <span style="font-size: 10px; color: var(--text-muted); font-family: var(--font-display); letter-spacing: 1px; text-transform: uppercase;">毛利率</span>
-                        <span style="font-family: var(--font-display); font-size: 16px; font-weight: 900; color: ${grossMargin >= 30 ? 'var(--neon-green)' : grossMargin >= 15 ? 'var(--neon-yellow)' : 'var(--neon-pink)'}; text-shadow: 0 0 8px currentColor;">
+                        <span style="font-family: var(--font-display); font-size: 16px; font-weight: 900; color: ${grossMargin >= 30 ? '#1B7F3B' : grossMargin >= 15 ? '#8A6D00' : '#D70015'}; text-shadow: 0 0 8px currentColor;">
                             ${grossMargin.toFixed(1)}%
                         </span>
                     </div>
                 </div>
 
                 <!-- 累计出货 -->
-                <div style="display: flex; justify-content: space-between; font-size: 11px; font-family: var(--font-mono); color: var(--text-muted); margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px dashed rgba(0,240,255,0.1);">
-                    <span>📤 出货: <span style="color: var(--neon-cyan);">${shippedQty}</span> ${p.unit || ''}</span>
-                    <span>💰 金额: <span style="color: var(--neon-magenta);">¥${shippedAmount.toFixed(2)}</span></span>
+                <div style="display: flex; justify-content: space-between; font-size: 11px; font-family: var(--font-mono); color: var(--text-muted); margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px dashed rgba(0, 113, 168, 0.065);">
+                    <span>📤 出货: <span style="color: var(--text-primary);">${shippedQty}</span> ${p.unit || ''}</span>
+                    <span>💰 金额: <span style="color: var(--text-primary);">¥${shippedAmount.toFixed(2)}</span></span>
                 </div>
 
                 <!-- 操作按钮 -->
@@ -423,7 +424,7 @@ function renderProductCard(p) {
                     <button class="btn btn-sm" onclick="event.stopPropagation(); openProductDetail(${p.id})" style="flex: 1;">
                         👁 详情
                     </button>
-                    <button class="btn btn-sm" onclick="event.stopPropagation(); openStockMovement(${p.id}, 'in')" style="flex: 1; border-color: var(--neon-green); color: var(--neon-green); background: rgba(5,255,161,0.05); text-shadow: 0 0 4px var(--neon-green);">
+                    <button class="btn btn-sm" onclick="event.stopPropagation(); openStockMovement(${p.id}, 'in')" style="flex: 1; border-color: var(--text-primary); color: var(--text-primary); background: rgba(27, 127, 59, 0.043); text-shadow: 0 0 4px var(--neon-green);">
                         📥 入库
                     </button>
                     <button class="btn btn-sm btn-primary" onclick="event.stopPropagation(); openStockMovement(${p.id}, 'out')" style="flex: 1;">
@@ -482,7 +483,7 @@ function renderProductDetail() {
         <div style="margin-bottom: 20px;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px;">
                 <div>
-                    <div style="font-family: var(--font-mono); font-size: 13px; color: var(--neon-cyan); text-shadow: 0 0 6px rgba(0,240,255,0.3); letter-spacing: 1px; margin-bottom: 6px;">
+                    <div style="font-family: var(--font-mono); font-size: 13px; color: var(--text-primary); text-shadow: 0 0 6px rgba(0, 113, 168, 0.155); letter-spacing: 1px; margin-bottom: 6px;">
                         SKU: ${escapeHtml(p.sku || 'N/A')}
                     </div>
                     <div style="font-family: var(--font-display); font-size: 22px; font-weight: 700; color: var(--text-primary); letter-spacing: 1px;">
@@ -494,7 +495,7 @@ function renderProductDetail() {
                 </span>
             </div>
             <div style="font-size: 13px; color: var(--text-secondary); font-family: var(--font-mono);">
-                <span style="color: var(--neon-magenta);">▸</span> ${escapeHtml(p.category || '未分类')}
+                <span style="color: var(--text-primary);">▸</span> ${escapeHtml(p.category || '未分类')}
                 ${p.brand ? ` · 品牌: ${escapeHtml(p.brand)}` : ''}
                 ${p.supplier ? ` · 供应商: ${escapeHtml(p.supplier)}` : ''}
             </div>
@@ -502,22 +503,22 @@ function renderProductDetail() {
 
         <!-- 库存概览 -->
         <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 20px;">
-            <div style="padding: 14px; background: rgba(0,240,255,0.05); border: 1px solid rgba(0,240,255,0.2); text-align: center; clip-path: polygon(0 0, 100% 0, 95% 100%, 5% 100%);">
+            <div style="padding: 14px; background: rgba(0, 113, 168, 0.043); border: 1px solid rgba(0, 113, 168, 0.11); text-align: center; clip-path: polygon(0 0, 100% 0, 95% 100%, 5% 100%);">
                 <div style="font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 6px; font-family: var(--font-display);">📊 当前库存</div>
-                <div style="font-family: var(--font-display); font-size: 22px; font-weight: 900; color: ${isLowStock ? 'var(--neon-pink)' : 'var(--neon-cyan)'}; text-shadow: 0 0 8px currentColor;">
+                <div style="font-family: var(--font-display); font-size: 22px; font-weight: 900; color: ${isLowStock ? '#D70015' : '#0063CC'}; text-shadow: 0 0 8px currentColor;">
                     ${stock} ${p.unit || ''}
                 </div>
-                ${isLowStock ? '<div style="font-size: 9px; color: var(--neon-pink); margin-top: 4px; animation: blink 1s infinite;">⚠ 低库存预警</div>' : ''}
+                ${isLowStock ? '<div style="font-size: 9px; color: var(--red-ink); margin-top: 4px; animation: blink 1s infinite;">⚠ 低库存预警</div>' : ''}
             </div>
-            <div style="padding: 14px; background: rgba(255,242,0,0.05); border: 1px solid rgba(255,242,0,0.2); text-align: center; clip-path: polygon(0 0, 100% 0, 95% 100%, 5% 100%);">
+            <div style="padding: 14px; background: rgba(138, 109, 0, 0.043); border: 1px solid rgba(138, 109, 0, 0.11); text-align: center; clip-path: polygon(0 0, 100% 0, 95% 100%, 5% 100%);">
                 <div style="font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 6px; font-family: var(--font-display);">🛡 安全库存</div>
-                <div style="font-family: var(--font-display); font-size: 22px; font-weight: 900; color: var(--neon-yellow); text-shadow: 0 0 8px var(--neon-yellow);">
+                <div style="font-family: var(--font-display); font-size: 22px; font-weight: 900; color: var(--text-primary); text-shadow: 0 0 8px var(--neon-yellow);">
                     ${safetyStock} ${p.unit || ''}
                 </div>
             </div>
-            <div style="padding: 14px; background: rgba(5,255,161,0.05); border: 1px solid rgba(5,255,161,0.2); text-align: center; clip-path: polygon(0 0, 100% 0, 95% 100%, 5% 100%);">
+            <div style="padding: 14px; background: rgba(27, 127, 59, 0.043); border: 1px solid rgba(27, 127, 59, 0.11); text-align: center; clip-path: polygon(0 0, 100% 0, 95% 100%, 5% 100%);">
                 <div style="font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 6px; font-family: var(--font-display);">💰 库存价值</div>
-                <div style="font-family: var(--font-mono); font-size: 16px; font-weight: 700; color: var(--neon-green); text-shadow: 0 0 6px rgba(5,255,161,0.4);">
+                <div style="font-family: var(--font-mono); font-size: 16px; font-weight: 700; color: var(--text-primary); text-shadow: 0 0 6px rgba(27, 127, 59, 0.2);">
                     ¥${stockValue.toFixed(2)}
                 </div>
                 <div style="font-size: 10px; color: var(--text-muted); margin-top: 2px;">销售价: ¥${stockSalesValue.toFixed(2)}</div>
@@ -526,10 +527,10 @@ function renderProductDetail() {
 
         <!-- 价格分析 -->
         <div style="margin-bottom: 20px;">
-            <div style="font-family: var(--font-display); font-size: 11px; color: var(--neon-yellow); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 10px;">
+            <div style="font-family: var(--font-display); font-size: 11px; color: var(--text-primary); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 10px;">
                 💎 价格分析
             </div>
-            <div style="background: rgba(255,242,0,0.03); border: 1px solid rgba(255,242,0,0.15); padding: 14px 16px;">
+            <div style="background: rgba(138, 109, 0, 0.034); border: 1px solid rgba(138, 109, 0, 0.088); padding: 14px 16px;">
                 <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 12px;">
                     <div>
                         <div style="font-size: 10px; color: var(--text-muted); margin-bottom: 4px; font-family: var(--font-display); letter-spacing: 1px;">成本价</div>
@@ -541,21 +542,21 @@ function renderProductDetail() {
                     </div>
                     <div>
                         <div style="font-size: 10px; color: var(--text-muted); margin-bottom: 4px; font-family: var(--font-display); letter-spacing: 1px;">售价</div>
-                        <div style="font-family: var(--font-mono); font-size: 15px; color: var(--neon-cyan); text-shadow: 0 0 4px rgba(0,240,255,0.3);">¥${sellingPrice.toFixed(2)}</div>
+                        <div style="font-family: var(--font-mono); font-size: 15px; color: var(--text-primary); text-shadow: 0 0 4px rgba(0, 113, 168, 0.155);">¥${sellingPrice.toFixed(2)}</div>
                     </div>
                 </div>
-                <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding-top: 12px; border-top: 1px dashed rgba(255,242,0,0.15);">
+                <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding-top: 12px; border-top: 1px dashed rgba(138, 109, 0, 0.088);">
                     <div>
                         <div style="font-size: 10px; color: var(--text-muted); margin-bottom: 4px; font-family: var(--font-display); letter-spacing: 1px;">折扣</div>
-                        <div style="font-family: var(--font-mono); font-size: 15px; color: var(--neon-yellow);">${discount > 0 ? discount + '% OFF' : '无折扣'}</div>
+                        <div style="font-family: var(--font-mono); font-size: 15px; color: var(--text-primary);">${discount > 0 ? discount + '% OFF' : '无折扣'}</div>
                     </div>
                     <div>
                         <div style="font-size: 10px; color: var(--text-muted); margin-bottom: 4px; font-family: var(--font-display); letter-spacing: 1px;">单位毛利</div>
-                        <div style="font-family: var(--font-mono); font-size: 15px; color: var(--neon-green);">¥${grossProfit.toFixed(2)}</div>
+                        <div style="font-family: var(--font-mono); font-size: 15px; color: var(--text-primary);">¥${grossProfit.toFixed(2)}</div>
                     </div>
                     <div>
                         <div style="font-size: 10px; color: var(--text-muted); margin-bottom: 4px; font-family: var(--font-display); letter-spacing: 1px;">毛利率</div>
-                        <div style="font-family: var(--font-display); font-size: 18px; font-weight: 900; color: ${grossMargin >= 30 ? 'var(--neon-green)' : grossMargin >= 15 ? 'var(--neon-yellow)' : 'var(--neon-pink)'}; text-shadow: 0 0 8px currentColor;">
+                        <div style="font-family: var(--font-display); font-size: 18px; font-weight: 900; color: ${grossMargin >= 30 ? '#1B7F3B' : grossMargin >= 15 ? '#8A6D00' : '#D70015'}; text-shadow: 0 0 8px currentColor;">
                             ${grossMargin.toFixed(1)}%
                         </div>
                     </div>
@@ -565,19 +566,19 @@ function renderProductDetail() {
 
         <!-- 出货统计 -->
         <div style="margin-bottom: 20px;">
-            <div style="font-family: var(--font-display); font-size: 11px; color: var(--neon-magenta); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 10px;">
+            <div style="font-family: var(--font-display); font-size: 11px; color: var(--text-primary); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 10px;">
                 📤 出货统计
             </div>
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
-                <div style="padding: 12px; background: rgba(255,0,255,0.05); border: 1px solid rgba(255,0,255,0.2);">
+                <div style="padding: 12px; background: rgba(162, 28, 175, 0.043); border: 1px solid rgba(162, 28, 175, 0.11);">
                     <div style="font-size: 10px; color: var(--text-muted); margin-bottom: 4px; font-family: var(--font-display); letter-spacing: 1px;">累计出货量</div>
-                    <div style="font-family: var(--font-display); font-size: 20px; font-weight: 700; color: var(--neon-magenta); text-shadow: 0 0 6px rgba(255,0,255,0.4);">
+                    <div style="font-family: var(--font-display); font-size: 20px; font-weight: 700; color: var(--text-primary); text-shadow: 0 0 6px rgba(162, 28, 175, 0.2);">
                         ${shippedQty} ${p.unit || ''}
                     </div>
                 </div>
-                <div style="padding: 12px; background: rgba(0,240,255,0.05); border: 1px solid rgba(0,240,255,0.2);">
+                <div style="padding: 12px; background: rgba(0, 113, 168, 0.043); border: 1px solid rgba(0, 113, 168, 0.11);">
                     <div style="font-size: 10px; color: var(--text-muted); margin-bottom: 4px; font-family: var(--font-display); letter-spacing: 1px;">累计出货金额</div>
-                    <div style="font-family: var(--font-mono); font-size: 18px; font-weight: 700; color: var(--neon-cyan); text-shadow: 0 0 6px rgba(0,240,255,0.4);">
+                    <div style="font-family: var(--font-mono); font-size: 18px; font-weight: 700; color: var(--text-primary); text-shadow: 0 0 6px rgba(0, 113, 168, 0.2);">
                         ¥${shippedAmount.toFixed(2)}
                     </div>
                 </div>
@@ -587,7 +588,7 @@ function renderProductDetail() {
         <!-- 库存变动记录（溯源） -->
         <div style="margin-bottom: 20px;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-                <div style="font-family: var(--font-display); font-size: 11px; color: var(--neon-green); letter-spacing: 1.5px; text-transform: uppercase;">
+                <div style="font-family: var(--font-display); font-size: 11px; color: var(--text-primary); letter-spacing: 1.5px; text-transform: uppercase;">
                     📊 库存变动记录
                 </div>
                 <div style="font-size: 10px; color: var(--text-muted); font-family: var(--font-mono);" id="stock-movement-count">
@@ -603,39 +604,39 @@ function renderProductDetail() {
 
         <!-- 基本信息 -->
         <div style="margin-bottom: 16px;">
-            <div style="font-family: var(--font-display); font-size: 11px; color: var(--neon-cyan); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 10px;">
+            <div style="font-family: var(--font-display); font-size: 11px; color: var(--text-primary); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 10px;">
                 📋 基本信息
             </div>
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px;">
-                <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed rgba(0,240,255,0.1);">
+                <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed rgba(0, 113, 168, 0.065);">
                     <span style="font-size: 11px; color: var(--text-muted); font-family: var(--font-mono);">规格</span>
                     <span style="font-size: 12px; color: var(--text-primary);">${escapeHtml(p.spec || '--')}</span>
                 </div>
-                <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed rgba(0,240,255,0.1);">
+                <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed rgba(0, 113, 168, 0.065);">
                     <span style="font-size: 11px; color: var(--text-muted); font-family: var(--font-mono);">颜色</span>
                     <span style="font-size: 12px; color: var(--text-primary);">${escapeHtml(p.color || '--')}</span>
                 </div>
-                <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed rgba(0,240,255,0.1);">
+                <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed rgba(0, 113, 168, 0.065);">
                     <span style="font-size: 11px; color: var(--text-muted); font-family: var(--font-mono);">单位</span>
                     <span style="font-size: 12px; color: var(--text-primary);">${escapeHtml(p.unit || '--')}</span>
                 </div>
-                <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed rgba(0,240,255,0.1);">
+                <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed rgba(0, 113, 168, 0.065);">
                     <span style="font-size: 11px; color: var(--text-muted); font-family: var(--font-mono);">条形码</span>
-                    <span style="font-size: 12px; color: var(--neon-cyan); font-family: var(--font-mono);">${escapeHtml(p.barcode || '--')}</span>
+                    <span style="font-size: 12px; color: var(--text-primary); font-family: var(--font-mono);">${escapeHtml(p.barcode || '--')}</span>
                 </div>
-                <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed rgba(0,240,255,0.1);">
+                <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed rgba(0, 113, 168, 0.065);">
                     <span style="font-size: 11px; color: var(--text-muted); font-family: var(--font-mono);">重量</span>
                     <span style="font-size: 12px; color: var(--text-primary);">${p.weight ? escapeHtml(p.weight) + ' kg' : '--'}</span>
                 </div>
-                <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed rgba(0,240,255,0.1);">
+                <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed rgba(0, 113, 168, 0.065);">
                     <span style="font-size: 11px; color: var(--text-muted); font-family: var(--font-mono);">尺寸</span>
                     <span style="font-size: 12px; color: var(--text-primary);">${escapeHtml(p.dimensions || '--')}</span>
                 </div>
-                <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed rgba(0,240,255,0.1);">
+                <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed rgba(0, 113, 168, 0.065);">
                     <span style="font-size: 11px; color: var(--text-muted); font-family: var(--font-mono);">产地</span>
                     <span style="font-size: 12px; color: var(--text-primary);">${escapeHtml(p.origin || '--')}</span>
                 </div>
-                <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed rgba(0,240,255,0.1);">
+                <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed rgba(0, 113, 168, 0.065);">
                     <span style="font-size: 11px; color: var(--text-muted); font-family: var(--font-mono);">供应商</span>
                     <span style="font-size: 12px; color: var(--text-primary);">${escapeHtml(p.supplier || '--')}</span>
                 </div>
@@ -645,10 +646,10 @@ function renderProductDetail() {
         <!-- 描述 -->
         ${p.description ? `
         <div style="margin-bottom: 16px;">
-            <div style="font-family: var(--font-display); font-size: 11px; color: var(--neon-magenta); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 8px;">
+            <div style="font-family: var(--font-display); font-size: 11px; color: var(--text-primary); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 8px;">
                 📝 产品描述
             </div>
-            <div style="font-size: 13px; color: var(--text-secondary); padding: 10px 14px; background: rgba(255,0,255,0.03); border-left: 2px solid var(--neon-magenta); line-height: 1.6;">
+            <div style="font-size: 13px; color: var(--text-secondary); padding: 10px 14px; background: rgba(162, 28, 175, 0.034); border-left: 2px solid var(--neon-magenta); line-height: 1.6;">
                 ${escapeHtml(p.description)}
             </div>
         </div>
@@ -657,10 +658,10 @@ function renderProductDetail() {
         <!-- 备注 -->
         ${p.notes ? `
         <div>
-            <div style="font-family: var(--font-display); font-size: 11px; color: var(--neon-yellow); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 8px;">
+            <div style="font-family: var(--font-display); font-size: 11px; color: var(--text-primary); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 8px;">
                 📌 备注
             </div>
-            <div style="font-size: 13px; color: var(--text-secondary); padding: 10px 14px; background: rgba(255,242,0,0.03); border-left: 2px solid var(--neon-yellow); line-height: 1.6;">
+            <div style="font-size: 13px; color: var(--text-secondary); padding: 10px 14px; background: rgba(138, 109, 0, 0.034); border-left: 2px solid var(--neon-yellow); line-height: 1.6;">
                 ${escapeHtml(p.notes)}
             </div>
         </div>
@@ -969,21 +970,21 @@ function renderStockMovementTimeline(movements) {
                         </div>
                         <div style="text-align: right; font-family: var(--font-mono); font-size: 10px; color: var(--text-muted);" title="${dateStr}">
                             <div>${fullDateStr}</div>
-                            <div style="color: var(--neon-cyan); text-shadow: 0 0 4px rgba(0,240,255,0.5);">${timeStr}</div>
+                            <div style="color: var(--text-primary); text-shadow: 0 0 4px rgba(0, 113, 168, 0.22);">${timeStr}</div>
                         </div>
                     </div>
 
                     <div style="font-size: 11px; color: var(--text-secondary); margin-bottom: 6px; font-family: var(--font-mono);">
                         变动前: <span style="color: var(--text-muted);">${m.before_stock}</span>
-                        <span style="color: var(--neon-cyan); margin: 0 4px;">→</span>
-                        变动后: <span style="color: var(--neon-green);">${m.after_stock}</span>
+                        <span style="color: var(--text-primary); margin: 0 4px;">→</span>
+                        变动后: <span style="color: var(--text-primary);">${m.after_stock}</span>
                         ${m.unit_price > 0 ? `<span style="margin-left: 10px;">单价: ¥${m.unit_price.toFixed(2)}</span>` : ''}
-                        ${m.total_amount > 0 ? `<span style="color: var(--neon-yellow);"> 总额: ¥${m.total_amount.toFixed(2)}</span>` : ''}
+                        ${m.total_amount > 0 ? `<span style="color: var(--text-primary);"> 总额: ¥${m.total_amount.toFixed(2)}</span>` : ''}
                     </div>
 
                     ${m.reason ? `
                     <div style="font-size: 11px; color: var(--text-secondary);">
-                        <span style="color: var(--neon-magenta);">▸</span> ${escapeHtml(m.reason)}
+                        <span style="color: var(--text-primary);">▸</span> ${escapeHtml(m.reason)}
                     </div>
                     ` : ''}
 
@@ -1069,8 +1070,8 @@ style.textContent = `
 
     /* 销售排行榜 */
     .ranking-panel {
-        background: rgba(0, 0, 0, 0.3);
-        border: 1px solid rgba(0, 240, 255, 0.15);
+        background: rgba(0, 0, 0, 0.054);
+        border: 1px solid rgba(0, 0, 0, 0.06);
         clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
         padding: 14px;
         position: relative;
@@ -1080,8 +1081,7 @@ style.textContent = `
         position: absolute;
         left: 0; top: 0; bottom: 0;
         width: 3px;
-        background: linear-gradient(180deg, var(--neon-cyan), var(--neon-magenta));
-        box-shadow: 0 0 8px var(--neon-cyan);
+        background: rgba(0, 0, 0, 0.10);
     }
     .ranking-panel-header {
         display: flex;
@@ -1092,8 +1092,7 @@ style.textContent = `
         letter-spacing: 1px;
         margin-bottom: 10px;
         padding-bottom: 8px;
-        border-bottom: 1px dashed rgba(0, 240, 255, 0.2);
-        text-shadow: 0 0 4px currentColor;
+        border-bottom: 1px dashed rgba(0, 0, 0, 0.08);
     }
     .ranking-panel-sub {
         font-size: 10px;
@@ -1112,12 +1111,12 @@ style.textContent = `
         gap: 10px;
         align-items: center;
         padding: 8px 6px;
-        border-bottom: 1px dashed rgba(0, 240, 255, 0.08);
+        border-bottom: 1px dashed rgba(0, 0, 0, 0.04);
         transition: all 0.2s ease;
         cursor: pointer;
     }
     .ranking-item:hover {
-        background: rgba(0, 240, 255, 0.06);
+        background: rgba(0, 0, 0, 0.03);
     }
     .ranking-rank {
         width: 24px;
@@ -1128,15 +1127,14 @@ style.textContent = `
         font-family: var(--font-display);
         font-weight: 900;
         font-size: 11px;
-        clip-path: polygon(30% 0%, 70% 0%, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0% 70%, 0% 30%);
+        border-radius: 6px;
         color: #fff;
-        text-shadow: 0 0 4px rgba(0,0,0,0.5);
     }
-    .ranking-rank.rank-1 { background: linear-gradient(135deg, #ffd700, #ff8c00); box-shadow: 0 0 8px #ffd700; }
-    .ranking-rank.rank-2 { background: linear-gradient(135deg, #c0c0c0, #808080); box-shadow: 0 0 6px #c0c0c0; }
-    .ranking-rank.rank-3 { background: linear-gradient(135deg, #cd7f32, #8b4513); box-shadow: 0 0 6px #cd7f32; }
-    .ranking-rank.rank-normal { background: rgba(0, 240, 255, 0.2); color: var(--neon-cyan); }
-    .ranking-rank.rank-low { background: rgba(255, 42, 109, 0.2); color: var(--neon-pink); }
+    .ranking-rank.rank-1 { background: #C9A227; }
+    .ranking-rank.rank-2 { background: #8E8E93; }
+    .ranking-rank.rank-3 { background: #A9714B; }
+    .ranking-rank.rank-normal { background: rgba(0, 0, 0, 0.08); color: var(--text-primary); }
+    .ranking-rank.rank-low { background: rgba(200, 16, 46, 0.11); color: var(--red-ink); }
 
     .ranking-info { min-width: 0; }
     .ranking-name {
@@ -1150,7 +1148,7 @@ style.textContent = `
     }
     .ranking-sku {
         font-size: 10px;
-        color: var(--neon-cyan);
+        color: var(--text-primary);
         font-family: var(--font-mono);
         opacity: 0.7;
     }
@@ -1163,16 +1161,16 @@ style.textContent = `
         font-weight: 700;
         margin-bottom: 2px;
     }
-    .ranking-qty.top { color: var(--neon-green); text-shadow: 0 0 4px rgba(5, 255, 161, 0.4); }
-    .ranking-qty.low { color: var(--neon-pink); text-shadow: 0 0 4px rgba(255, 42, 109, 0.4); }
+    .ranking-qty.top { color: var(--text-primary); text-shadow: 0 0 4px rgba(27, 127, 59, 0.2); }
+    .ranking-qty.low { color: var(--red-ink); text-shadow: 0 0 4px rgba(200, 16, 46, 0.2); }
     .ranking-amount {
         font-size: 10px;
-        color: var(--neon-yellow);
+        color: var(--text-primary);
     }
     .ranking-progress {
         grid-column: 2 / span 2;
         height: 3px;
-        background: rgba(0, 240, 255, 0.1);
+        background: rgba(0, 0, 0, 0.05);
         margin-top: 4px;
         position: relative;
     }
@@ -1196,18 +1194,18 @@ style.textContent = `
         cursor: pointer;
         transition: all 0.2s ease;
     }
-    .ranking-tab:hover { color: var(--neon-cyan); }
+    .ranking-tab:hover { color: var(--text-primary); }
     .ranking-tab.active {
-        color: var(--neon-cyan);
-        background: rgba(0, 240, 255, 0.15);
-        text-shadow: 0 0 6px rgba(0, 240, 255, 0.5);
+        color: var(--text-primary);
+        background: rgba(0, 0, 0, 0.06);
+        text-shadow: 0 0 6px rgba(0, 0, 0, 0.18);
     }
 
     .zero-sale-badge {
         font-size: 9px;
         padding: 1px 5px;
         border: 1px solid var(--neon-pink);
-        color: var(--neon-pink);
+        color: var(--red-ink);
         font-family: var(--font-display);
         letter-spacing: 0.5px;
         margin-left: 6px;
@@ -1285,7 +1283,7 @@ function renderSalesRanking(data) {
                         <div class="ranking-amount">¥${formatNumber(Math.round(p.amount))}</div>
                     </div>
                     <div class="ranking-progress">
-                        <div class="ranking-progress-bar" style="width: ${progressPct}%; background: linear-gradient(90deg, var(--neon-green), var(--neon-cyan)); color: var(--neon-green);"></div>
+                        <div class="ranking-progress-bar" style="width: ${progressPct}%; background: linear-gradient(90deg, #007AFF, #5AC8FA); color: var(--text-primary);"></div>
                     </div>
                 </div>
             `;
@@ -1331,10 +1329,10 @@ function renderSalesRanking(data) {
                         </div>
                         <div class="ranking-stats">
                             <div class="ranking-qty low">0 <span style="font-size:10px; font-weight:400;">件</span></div>
-                            <div class="ranking-amount" style="color: var(--neon-pink);">占用 ¥${formatNumber(Math.round(p.inventory_value))}</div>
+                            <div class="ranking-amount" style="color: var(--red-ink);">占用 ¥${formatNumber(Math.round(p.inventory_value))}</div>
                         </div>
                         <div class="ranking-progress">
-                            <div class="ranking-progress-bar" style="width: ${(p.inventory_value / maxInvValue * 100).toFixed(1)}%; background: linear-gradient(90deg, var(--neon-pink), var(--neon-magenta)); color: var(--neon-pink);"></div>
+                            <div class="ranking-progress-bar" style="width: ${(p.inventory_value / maxInvValue * 100).toFixed(1)}%; background: linear-gradient(90deg, var(--neon-pink), var(--neon-magenta)); color: var(--red-ink);"></div>
                         </div>
                     </div>
                 `;
@@ -1353,7 +1351,7 @@ function renderSalesRanking(data) {
                             <div class="ranking-amount">¥${formatNumber(Math.round(p.amount))}</div>
                         </div>
                         <div class="ranking-progress">
-                            <div class="ranking-progress-bar" style="width: ${(p.quantity / maxLowQty * 100).toFixed(1)}%; background: linear-gradient(90deg, var(--neon-pink), var(--neon-magenta)); color: var(--neon-pink);"></div>
+                            <div class="ranking-progress-bar" style="width: ${(p.quantity / maxLowQty * 100).toFixed(1)}%; background: linear-gradient(90deg, var(--neon-pink), var(--neon-magenta)); color: var(--red-ink);"></div>
                         </div>
                     </div>
                 `;
@@ -1518,9 +1516,9 @@ function updateBatchPreview() {
     // 表头
     html += `
         <div style="display: grid; grid-template-columns: 40px 1fr 70px 80px 80px 90px 90px 70px;
-             padding: 8px 10px; background: rgba(0,240,255,0.08); font-size: 10px;
-             font-family: var(--font-display); letter-spacing: 0.5px; color: var(--neon-cyan);
-             border-bottom: 1px solid rgba(0,240,255,0.2); position: sticky; top: 0; z-index: 1;">
+             padding: 8px 10px; background: rgba(0, 113, 168, 0.056); font-size: 10px;
+             font-family: var(--font-display); letter-spacing: 0.5px; color: var(--text-primary);
+             border-bottom: 1px solid rgba(0, 113, 168, 0.11); position: sticky; top: 0; z-index: 1;">
             <div>状态</div>
             <div>产品 / SKU</div>
             <div style="text-align: right;">入库量</div>
@@ -1535,24 +1533,24 @@ function updateBatchPreview() {
     // 有效行
     valid.forEach((item, idx) => {
         const statusIcon = item.warning ? '⚠️' : '✅';
-        const statusColor = item.warning ? 'var(--neon-yellow)' : 'var(--neon-green)';
-        const rowBg = idx % 2 === 0 ? 'rgba(0,0,0,0.2)' : 'transparent';
+        const statusColor = item.warning ? '#8A6D00' : '#1B7F3B';
+        const rowBg = idx % 2 === 0 ? 'rgba(0, 0, 0, 0.036)' : 'transparent';
 
         html += `
             <div style="display: grid; grid-template-columns: 40px 1fr 70px 80px 80px 90px 90px 70px;
                  padding: 8px 10px; font-size: 11px; align-items: center;
-                 background: ${rowBg}; border-bottom: 1px solid rgba(0,240,255,0.06);">
+                 background: ${rowBg}; border-bottom: 1px solid rgba(0, 113, 168, 0.047);">
                 <div style="color: ${statusColor}; text-shadow: 0 0 4px ${statusColor};">${statusIcon}</div>
                 <div>
                     <div style="color: var(--text-primary); font-weight: 600;">${escapeHtml(item.name)}</div>
-                    <div style="font-size: 10px; color: var(--neon-cyan); font-family: var(--font-mono);">${escapeHtml(item.sku)}</div>
+                    <div style="font-size: 10px; color: var(--text-primary); font-family: var(--font-mono);">${escapeHtml(item.sku)}</div>
                 </div>
-                <div style="text-align: right; color: var(--neon-green); font-family: var(--font-mono); font-weight: 700;">+${item.quantity}</div>
+                <div style="text-align: right; color: var(--text-primary); font-family: var(--font-mono); font-weight: 700;">+${item.quantity}</div>
                 <div style="text-align: right; color: var(--text-secondary); font-family: var(--font-mono);">${item.current_stock}</div>
-                <div style="text-align: right; color: var(--neon-cyan); font-family: var(--font-mono); font-weight: 600;">${item.after_stock}</div>
+                <div style="text-align: right; color: var(--text-primary); font-family: var(--font-mono); font-weight: 600;">${item.after_stock}</div>
                 <div style="text-align: right; color: var(--text-secondary); font-family: var(--font-mono);">¥${item.unit_price.toFixed(0)}</div>
-                <div style="text-align: right; color: var(--neon-yellow); font-family: var(--font-mono); font-weight: 600;">¥${formatNumber(Math.round(item.total_amount))}</div>
-                <div style="text-align: center; font-size: 10px; color: ${item.warning ? 'var(--neon-yellow)' : 'var(--text-muted)'};">
+                <div style="text-align: right; color: var(--text-primary); font-family: var(--font-mono); font-weight: 600;">¥${formatNumber(Math.round(item.total_amount))}</div>
+                <div style="text-align: center; font-size: 10px; color: ${item.warning ? '#8A6D00' : 'var(--text-muted)'};">
                     ${item.warning || '—'}
                 </div>
             </div>
@@ -1564,14 +1562,14 @@ function updateBatchPreview() {
         html += `
             <div style="display: grid; grid-template-columns: 40px 1fr 70px 80px 80px 90px 90px 70px;
                  padding: 8px 10px; font-size: 11px; align-items: center;
-                 background: rgba(255,42,109,0.08); border-bottom: 1px solid rgba(255,42,109,0.15);">
-                <div style="color: var(--neon-pink); text-shadow: 0 0 4px var(--neon-pink);">❌</div>
+                 background: rgba(200, 16, 46, 0.056); border-bottom: 1px solid rgba(200, 16, 46, 0.088);">
+                <div style="color: var(--red-ink); text-shadow: 0 0 4px var(--neon-pink);">❌</div>
                 <div>
-                    <div style="color: var(--neon-pink);">${escapeHtml(err.raw || err.sku || '未知')}</div>
-                    <div style="font-size: 10px; color: var(--neon-pink); opacity: 0.7;">第 ${err.line} 行</div>
+                    <div style="color: var(--red-ink);">${escapeHtml(err.raw || err.sku || '未知')}</div>
+                    <div style="font-size: 10px; color: var(--red-ink); opacity: 0.7;">第 ${err.line} 行</div>
                 </div>
-                <div style="text-align: right; color: var(--neon-pink); font-family: var(--font-mono);">${err.quantity || '—'}</div>
-                <div colspan="5" style="grid-column: 4 / span 5; color: var(--neon-pink); font-size: 10px;">
+                <div style="text-align: right; color: var(--red-ink); font-family: var(--font-mono);">${err.quantity || '—'}</div>
+                <div colspan="5" style="grid-column: 4 / span 5; color: var(--red-ink); font-size: 10px;">
                     ⚠ ${err.error}
                 </div>
             </div>
@@ -1581,13 +1579,13 @@ function updateBatchPreview() {
     // 合计行
     html += `
         <div style="display: grid; grid-template-columns: 40px 1fr 70px 80px 80px 90px 90px 70px;
-             padding: 10px; background: rgba(5,255,161,0.08); border-top: 1px solid rgba(5,255,161,0.3);
+             padding: 10px; background: rgba(27, 127, 59, 0.056); border-top: 1px solid rgba(27, 127, 59, 0.155);
              font-size: 11px; font-weight: 700; position: sticky; bottom: 0;">
             <div></div>
-            <div style="color: var(--neon-green); font-family: var(--font-display); letter-spacing: 0.5px;">合 计 (${valid.length} 项)</div>
-            <div style="text-align: right; color: var(--neon-green); font-family: var(--font-mono);">+${formatNumber(totalQty)}</div>
+            <div style="color: var(--text-primary); font-family: var(--font-display); letter-spacing: 0.5px;">合 计 (${valid.length} 项)</div>
+            <div style="text-align: right; color: var(--text-primary); font-family: var(--font-mono);">+${formatNumber(totalQty)}</div>
             <div colspan="3"></div>
-            <div style="text-align: right; color: var(--neon-yellow); font-family: var(--font-mono); text-shadow: 0 0 4px rgba(255,242,0,0.5);">¥${formatNumber(Math.round(totalAmount))}</div>
+            <div style="text-align: right; color: var(--text-primary); font-family: var(--font-mono); text-shadow: 0 0 4px rgba(138, 109, 0, 0.22);">¥${formatNumber(Math.round(totalAmount))}</div>
             <div></div>
         </div>
     `;
@@ -1597,9 +1595,9 @@ function updateBatchPreview() {
     // 提交按钮状态：有错误就禁用
     submitBtn.disabled = valid.length === 0 || errors.length > 0;
     if (!submitBtn.disabled) {
-        submitBtn.style.borderColor = 'var(--neon-green)';
-        submitBtn.style.color = 'var(--neon-green)';
-        submitBtn.style.boxShadow = '0 0 8px rgba(5,255,161,0.3)';
+        submitBtn.style.borderColor = '#1B7F3B';
+        submitBtn.style.color = 'var(--text-primary)';
+        submitBtn.style.boxShadow = '0 0 8px rgba(27, 127, 59, 0.155)';
     } else {
         submitBtn.style.boxShadow = 'none';
     }

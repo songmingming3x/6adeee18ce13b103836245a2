@@ -119,20 +119,20 @@
     <div class="modal-content" style="max-width: 420px;">
         <div class="modal-header">
             <h3 style="font-family: var(--font-display); letter-spacing: 1px;">
-                <span style="color: var(--neon-cyan);">SHIP</span> OUT v2.077
+                <span style="color: var(--text-primary);">SHIP</span> OUT v2.077
             </h3>
             <button class="modal-close" onclick="closeShipModal()">✕</button>
         </div>
         <div class="modal-body">
-            <div style="margin-bottom: 14px; padding: 10px 12px; background: rgba(0,240,255,0.06); border: 1px solid rgba(0,240,255,0.15); clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));">
+            <div style="margin-bottom: 14px; padding: 10px 12px; background: rgba(0, 113, 168, 0.047); border: 1px solid rgba(0, 113, 168, 0.088); clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));">
                 <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 4px;">当前运单</div>
-                <div id="ship-modal-sku" style="font-family: var(--font-mono); color: var(--neon-cyan); font-size: 12px;">—</div>
+                <div id="ship-modal-sku" style="font-family: var(--font-mono); color: var(--text-primary); font-size: 12px;">—</div>
                 <div id="ship-modal-content" style="font-size: 12px; color: var(--text-primary); margin-top: 2px;">—</div>
             </div>
 
             <div style="margin-bottom: 12px;">
                 <label class="form-label">
-                    快递单号 <span style="color: var(--neon-pink);">*</span>
+                    快递单号 <span style="color: var(--red-ink);">*</span>
                 </label>
                 <input type="text" id="ship-tracking-number" class="form-input" placeholder="请输入快递单号" autofocus>
             </div>
@@ -161,7 +161,7 @@
         </div>
         <div class="modal-footer">
             <button class="btn" onclick="closeShipModal()">取消</button>
-            <button class="btn btn-primary" onclick="confirmShipOut()" style="border-color: var(--neon-green); color: var(--neon-green);">
+            <button class="btn btn-primary" onclick="confirmShipOut()">
                 🚀 确认发货
             </button>
         </div>
@@ -170,5 +170,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/shipments.js?v=linkage4"></script>
+<script src="{{ asset('js/shipments.js') }}"></script>
 {% endblock %}

@@ -10,7 +10,7 @@ function escapeHtml(str) {
 
 // 颜色白名单：只接受 #RGB / #RRGGBB 或 rgb()/rgba() 数字形式，非法值回落默认色。
 // 标签颜色来自用户输入，直接拼进 style 属性会有注入风险，统一走这里。
-function safeColor(color, fallback = '#3b82f6') {
+function safeColor(color, fallback = '#0063CC') {
     if (typeof color !== 'string') return fallback;
     const c = color.trim();
     if (/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(c)) return c;
@@ -26,7 +26,8 @@ function tagChipHtml(tag, extraClass = 'tag-sm') {
         color = '#' + color.slice(1).split('').map(ch => ch + ch).join('');
     }
     const bg = /^#[0-9a-fA-F]{6}$/.test(color) ? color + '20' : 'rgba(59, 130, 246, 0.13)';
-    return `<span class="tag ${extraClass}" style="background: ${bg}; color: ${color};">${name}</span>`;
+    // 浅色毛玻璃主题：胶囊本身用中性底，颜色只落在左侧的小圆点上
+    return `<span class="tag ${extraClass}" style="--tag-color: ${color};">${name}</span>`;
 }
 
 // 获取姓名首字
@@ -37,11 +38,11 @@ function getInitials(name) {
 
 // 根据姓名生成头像颜色
 function getAvatarColor(name) {
-    if (!name) return '#6b7280';
+    if (!name) return '#5B6470';
     const colors = [
-        '#ef4444', '#f97316', '#f59e0b', '#84cc16',
-        '#10b981', '#14b8a6', '#06b6d4', '#3b82f6',
-        '#6366f1', '#8b5cf6', '#a855f7', '#ec4899',
+        '#D70015', '#f97316', '#B45309', '#84cc16',
+        '#1B7F3B', '#14b8a6', '#06b6d4', '#0063CC',
+        '#6366f1', '#6D28D9', '#a855f7', '#ec4899',
     ];
     let hash = 0;
     for (let i = 0; i < name.length; i++) {
@@ -122,9 +123,9 @@ function closeModal(event) {
 // 生成头像颜色
 function getAvatarColor(name) {
     const colors = [
-        '#3b82f6', '#8b5cf6', '#ec4899', '#f97316',
-        '#10b981', '#06b6d4', '#6366f1', '#f43f5e',
-        '#84cc16', '#f59e0b'
+        '#0063CC', '#6D28D9', '#ec4899', '#f97316',
+        '#1B7F3B', '#06b6d4', '#6366f1', '#f43f5e',
+        '#84cc16', '#B45309'
     ];
     let hash = 0;
     for (let i = 0; i < name.length; i++) {

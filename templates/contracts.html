@@ -44,101 +44,10 @@
 <div class="pagination" id="contract-pagination"></div>
 
 <!-- 新建/编辑合同弹窗 -->
-<div id="contract-modal" class="modal-overlay hidden" onclick="if(event.target===this) closeContractModal()">
-    <div class="modal" style="max-width: 800px; max-height: 90vh; display: flex; flex-direction: column;">
-        <div class="modal-header">
-            <h3 id="contract-modal-title">➕ 新建合同</h3>
-            <button class="modal-close" onclick="closeContractModal()">✕</button>
-        </div>
-        <div class="modal-body" style="flex: 1; overflow-y: auto;">
-            <!-- 基本信息 -->
-            <div class="form-section-title">基本信息</div>
-            <div class="form-grid-2">
-                <div class="form-group">
-                    <label>合同标题 <span class="required">*</span></label>
-                    <input type="text" class="form-input" id="contract-title" placeholder="如：2024年度采购合同">
-                </div>
-                <div class="form-group">
-                    <label>合同状态</label>
-                    <select class="form-select" id="contract-status">
-                        <option value="draft">📝 草拟中</option>
-                        <option value="signed">✍️ 已签署</option>
-                        <option value="executing">⚙️ 执行中</option>
-                        <option value="completed">🎉 已完成</option>
-                        <option value="terminated">⏹️ 已终止</option>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label>客户（甲方） <span class="required">*</span></label>
-                    <select class="form-select" id="contract-customer">
-                        <option value="">请选择客户</option>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label>甲方签约人</label>
-                    <input type="text" class="form-input" id="contract-party-a-signatory" placeholder="甲方代表姓名">
-                </div>
-                <div class="form-group">
-                    <label>开始日期</label>
-                    <input type="date" class="form-input" id="contract-start-date">
-                </div>
-                <div class="form-group">
-                    <label>结束日期（默认一年）</label>
-                    <input type="date" class="form-input" id="contract-end-date">
-                </div>
-                <div class="form-group">
-                    <label>签署日期</label>
-                    <input type="date" class="form-input" id="contract-signed-date">
-                </div>
-            </div>
-
-            <!-- 乙方信息 -->
-            <div class="form-section-title">乙方信息（本公司）</div>
-            <div class="form-grid-2">
-                <div class="form-group">
-                    <label>公司名称</label>
-                    <input type="text" class="form-input" id="contract-party-b-name" placeholder="本公司名称">
-                </div>
-                <div class="form-group">
-                    <label>乙方签约人</label>
-                    <input type="text" class="form-input" id="contract-party-b-signatory" placeholder="乙方代表姓名">
-                </div>
-                <div class="form-group">
-                    <label>联系电话</label>
-                    <input type="text" class="form-input" id="contract-party-b-phone" placeholder="联系电话">
-                </div>
-                <div class="form-group">
-                    <label>地址</label>
-                    <input type="text" class="form-input" id="contract-party-b-address" placeholder="公司地址">
-                </div>
-            </div>
-
-            <!-- 商品明细 -->
-            <div class="form-section-title">
-                <span>商品明细</span>
-                <button class="btn btn-sm btn-primary" onclick="addContractItem()" style="margin-left: auto;">➕ 添加商品</button>
-            </div>
-            <div class="contract-items-list" id="contract-items-list">
-                <!-- 动态生成商品行 -->
-            </div>
-            <div class="contract-total-row">
-                <span>合计金额</span>
-                <span id="contract-total-amount" style="font-size: 20px; font-weight: 700; color: var(--neon-pink);">¥0.00</span>
-            </div>
-
-            <!-- 备注/条款 -->
-            <div class="form-section-title">补充条款（可选）</div>
-            <textarea class="form-textarea" id="contract-notes" rows="4" placeholder="输入补充协议条款..."></textarea>
-        </div>
-        <div class="modal-footer">
-            <button class="btn btn-secondary" onclick="closeContractModal()">取消</button>
-            <button class="btn btn-primary" id="contract-submit-btn" onclick="saveContract()">💾 保存</button>
-        </div>
-    </div>
-</div>
+{% include "_contract_modal.html" %}
 
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/contracts.js?v=contract2"></script>
+<script src="{{ asset('js/contracts.js') }}"></script>
 {% endblock %}

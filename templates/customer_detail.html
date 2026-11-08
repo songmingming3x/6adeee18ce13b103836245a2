@@ -1,9 +1,10 @@
 {% extends "base.html" %}
-{% block title %}客户详情 - CRM{% endblock %}
+{% block title %}客户详情 - CRM
+{% endblock %}
 
 {% block content %}
 <div style="margin-bottom: 16px;">
-    <a href="/customers" style="color: #6b7280; text-decoration: none; font-size: 14px;">
+    <a href="/customers" style="color: #5B6470; text-decoration: none; font-size: 14px;">
         ← 返回客户列表
     </a>
 </div>
@@ -23,6 +24,17 @@
                 <button class="btn btn-sm" onclick="openCustomerModal(currentCustomerId)">编辑</button>
             </div>
             <div class="detail-section-body" id="basic-info">
+                <!-- 动态生成 -->
+            </div>
+        </div>
+
+        <!-- 客户专属价 -->
+        <div class="detail-section">
+            <div class="detail-section-header">
+                <span class="detail-section-title">🏷️ 客户专属价</span>
+                <button class="btn btn-sm btn-primary" onclick="openCustomerPriceModal()">＋ 添加</button>
+            </div>
+            <div class="detail-section-body" id="customer-price-section">
                 <!-- 动态生成 -->
             </div>
         </div>
@@ -264,11 +276,45 @@
         </div>
     </div>
 </div>
+<!-- 客户专属价弹窗 -->
+<div id="customer-price-modal" class="modal-overlay hidden" onclick="if(event.target===this) closeCustomerPriceModal()">
+    <div class="modal" style="max-width: 460px;">
+        <div class="modal-header">
+            <h3>客户专属价</h3>
+            <button class="modal-close" onclick="closeCustomerPriceModal()">✕</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label class="form-label">产品 *</label>
+                <select class="form-select" id="cp-product" onchange="onCustomerPriceProductChange()"></select>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label">规格</label>
+                    <input type="text" class="form-input" id="cp-spec" placeholder="如 s-xxxl">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">专属价 *</label>
+                    <input type="number" class="form-input" id="cp-price" step="0.01" min="0" placeholder="0.00">
+                </div>
+            </div>
+            <div class="form-group">
+                <label class="form-label">备注</label>
+                <input type="text" class="form-input" id="cp-note" placeholder="如：年度协议价 / 含税">
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn" onclick="closeCustomerPriceModal()">取消</button>
+            <button class="btn btn-primary" onclick="saveCustomerPrice()">保存</button>
+        </div>
+    </div>
+</div>
+
 {% endblock %}
 
 {% block scripts %}
 <script>
     window.currentCustomerId = {{ customer_id }};
 </script>
-<script src="/static/js/customer_detail.js?v=pay1"></script>
+<script src="{{ asset('js/customer_detail.js') }}"></script>
 {% endblock %}

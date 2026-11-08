@@ -15,6 +15,7 @@ function initFinancePage() {
     Promise.all([loadFinanceMeta(), loadFinProducts()]).then(() => {
         loadFinance();
     });
+    loadAccountsTotal();
 }
 
 async function loadFinanceMeta() {
@@ -76,7 +77,7 @@ async function loadFinance() {
     setText('fin-cost', `¥${compactMoney(d.cost)}`);
     setText('fin-cost-sub', `工资 ¥${compactMoney(d.payroll)} · 支出 ¥${compactMoney(d.expense_total)}`);
     setText('fin-profit', `¥${compactMoney(d.profit)}`);
-    document.getElementById('fin-profit').style.color = d.profit >= 0 ? 'var(--neon-cyan)' : 'var(--neon-pink)';
+    document.getElementById('fin-profit').style.color = d.profit >= 0 ? 'var(--text-primary)' : 'var(--red-ink)';
     setText('fin-margin', `利润率 ${d.margin}% · 上月利润 ¥${compactMoney(d.prev.profit)}`);
     setText('fin-cash', `¥${compactMoney(d.cash_in)}`);
     setText('fin-cash-sub', `现金净额 ¥${compactMoney(d.cash_net)}`);
@@ -184,7 +185,7 @@ async function loadBudgets() {
                    value="${i.budget || ''}" placeholder="预算">
             <div class="budget-actual">
                 实际 ¥${compactMoney(i.actual)}
-                ${i.over ? `<span style="color: var(--neon-pink);">超支 ¥${compactMoney(i.actual - i.budget)}</span>`
+                ${i.over ? `<span style="color: var(--red-ink);">超支 ¥${compactMoney(i.actual - i.budget)}</span>`
                          : (i.budget > 0 ? `<span style="color: var(--text-muted);">${i.percent}%</span>` : '')}
             </div>
         </div>
@@ -255,9 +256,9 @@ async function loadTrend() {
                 <div class="fin-bar cost" style="width: ${Math.max(1, p.cost / max * 100)}%;" title="成本 ¥${fmtMoney(p.cost)}"></div>
             </div>
             <div class="fin-trend-nums">
-                <span style="color: var(--neon-green);">¥${compactMoney(p.revenue)}</span>
-                <span style="color: var(--neon-pink);">¥${compactMoney(p.cost)}</span>
-                <span style="color: ${p.profit >= 0 ? 'var(--neon-cyan)' : 'var(--neon-pink)'};">${p.profit >= 0 ? '+' : ''}${compactMoney(p.profit)}</span>
+                <span style="color: var(--text-primary);">¥${compactMoney(p.revenue)}</span>
+                <span style="color: var(--red-ink);">¥${compactMoney(p.cost)}</span>
+                <span style="color: ${p.profit >= 0 ? '#0063CC' : '#D70015'};">${p.profit >= 0 ? '+' : ''}${compactMoney(p.profit)}</span>
             </div>
         </div>
     `).join('');
@@ -286,7 +287,7 @@ async function loadExpenses() {
         <tr>
             <td>${String(x.expense_date || '').substring(0, 10)}</td>
             <td style="color: ${x.category_info.color};">${x.category_info.icon} ${x.category_info.label}</td>
-            <td style="color: var(--neon-pink);">¥${fmtMoney(x.amount)}</td>
+            <td style="color: var(--red-ink);">¥${fmtMoney(x.amount)}</td>
             <td>${escapeHtml(x.supplier || '-')}</td>
             <td>${x.product_name ? escapeHtml(x.product_name) + (x.quantity ? ` ×${x.quantity}` : '') : '-'}</td>
             <td style="white-space: normal;">${escapeHtml(x.note || '')}</td>
@@ -379,3 +380,14 @@ window.savePlan = savePlan;
 window.exportExpenses = exportExpenses;
 
 document.addEventListener('DOMContentLoaded', initFinancePage);
+
+/* 财务页顶部的资金账户合计 */
+async function loadAccountsTotal() {
+    const el = document.getElementById('fin-accounts-total');
+    if (!el) return;
+    try {
+        const data = await api('/api/accounts');
+        const total = Number(data.own_total || 0);
+        el.textContent = `合计 ¥${total.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    } catch (e) {}
+}

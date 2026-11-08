@@ -12,7 +12,7 @@
 </div>
 
 <!-- 顶部概览卡片 -->
-<div class="stats-row" id="funnel-stats" style="margin-bottom: 24px;">
+<div class="stats-row" id="funnel-stats" style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; margin-bottom: 24px;">
     <!-- 动态生成 -->
 </div>
 
@@ -45,5 +45,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/funnel.js?v=finalfix81"></script>
+<script src="{{ asset('js/funnel.js') }}"></script>
 {% endblock %}

@@ -171,30 +171,153 @@ async function loadCustomersForContract() {
     }
 }
 
-function openContractModal() {
+let _contractDefaults = null;
+let _customerPrices = {};   // 当前客户的专属价：产品名 → 价格
+let _contractTermDefaults = {};
+let _contractDisputeOptions = [];
+
+async function loadContractDefaults() {
+    if (_contractDefaults) return;
+    try {
+        const res = await api('/api/contracts/defaults');
+        _contractDefaults = res.party_b || {};
+        _contractTermDefaults = res.terms || {};
+        _contractDisputeOptions = res.dispute_options || [];
+        const sel = document.getElementById('contract-dispute');
+        if (sel) {
+            sel.innerHTML = _contractDisputeOptions
+                .map(o => `<option value="${o.key}">${escapeHtml(o.label)}</option>`).join('');
+        }
+    } catch (e) {
+        _contractDefaults = {};
+    }
+}
+
+function _setVal(id, value) {
+    const el = document.getElementById(id);
+    if (el) el.value = value == null ? '' : value;
+}
+
+function _getVal(id) {
+    const el = document.getElementById(id);
+    return el ? el.value.trim() : '';
+}
+
+/* 金额转中文大写（与后端 num_to_chinese 口径一致，用于表单实时预览） */
+function numberToChinese(amount) {
+    const digits = ['零', '壹', '贰', '叁', '肆', '伍', '陆', '柒', '捌', '玖'];
+    const units = ['', '拾', '佰', '仟', '万', '拾', '佰', '仟', '亿'];
+    let num = Math.round((Number(amount) || 0) * 100) / 100;
+    if (num === 0) return '零元整';
+    const negative = num < 0;
+    num = Math.abs(num);
+    const intPart = Math.floor(num + 1e-9);
+    const cents = Math.round((num - intPart) * 100);
+
+    let intStr = '';
+    if (intPart === 0) {
+        intStr = '零';
+    } else {
+        let n = intPart, i = 0, zeroFlag = false;
+        while (n > 0) {
+            const d = n % 10;
+            if (d === 0) {
+                if (zeroFlag && i % 4 !== 0) intStr = digits[0] + intStr;
+                else if (i % 4 === 0 && intStr && !intStr.startsWith('万')) { /* 节末零省略 */ }
+            } else {
+                intStr = digits[d] + units[i] + intStr;
+            }
+            zeroFlag = d === 0;
+            n = Math.floor(n / 10);
+            i++;
+        }
+    }
+    intStr = intStr.replace(/零+/g, '零').replace(/零$/, '');
+
+    let result = intStr + '元';
+    if (cents === 0) return (negative ? '负' : '') + result + '整';
+    const jiao = Math.floor(cents / 10), fen = cents % 10;
+    if (jiao) result += digits[jiao] + '角';
+    if (fen) result += digits[fen] + '分';
+    if (!jiao) result += '零' + digits[fen] + '分';
+    return (negative ? '负' : '') + result;
+}
+
+function fillPartyAFromCustomer() {
+    const cid = parseInt(document.getElementById('contract-customer').value);
+    if (!cid) {
+        // 取消选择 → 清空甲方抬头，避免残留上一个客户的信息
+        _setVal('contract-party-a-company', '');
+        _setVal('contract-party-a-phone', '');
+        _setVal('contract-party-a-address', '');
+        _setVal('contract-party-a-tax-no', '');
+        return;
+    }
+    const c = (_allCustomers || []).find(x => x.id === cid);
+    if (!c) return;
+    // 切换客户时无条件覆盖：之前"只在空值时填充"会导致换客户后公司名不变
+    _setVal('contract-party-a-company', c.company || c.name || '');
+    _setVal('contract-party-a-phone', c.phone || '');
+    _setVal('contract-party-a-address', c.address || '');
+    _setVal('contract-party-a-tax-no', c.tax_no || '');
+    loadCustomerPricesForContract(cid);
+}
+
+async function loadCustomerPricesForContract(customerId) {
+    _customerPrices = {};
+    if (!customerId) return;
+    try {
+        const res = await api(`/api/customer-prices?customer_id=${customerId}`);
+        (res.prices || []).forEach(p => { _customerPrices[p.product_name] = p; });
+    } catch (e) { _customerPrices = {}; }
+}
+
+function applyTermDefaults(terms) {
+    terms = terms || {};
+    _setVal('contract-terms-quality', terms.quality || '');
+    _setVal('contract-terms-delivery', terms.delivery || '');
+    _setVal('contract-terms-settlement', terms.settlement || '');
+    _setVal('contract-terms-guarantee', terms.guarantee || '');
+    _setVal('contract-terms-effective', terms.effective || '');
+    _setVal('contract-supply-days', terms.supply_days != null ? terms.supply_days : 5);
+    _setVal('contract-penalty-rate', terms.penalty_rate != null ? terms.penalty_rate : 5);
+    const disputeSel = document.getElementById('contract-dispute');
+    if (disputeSel) disputeSel.value = terms.dispute || 'negotiate';
+}
+
+async function openContractModal() {
     _editingContractId = null;
     _contractItems = [];
     document.getElementById('contract-modal-title').textContent = '➕ 新建合同';
     document.getElementById('contract-submit-btn').textContent = '💾 保存';
 
-    // 重置表单
-    document.getElementById('contract-title').value = '';
-    document.getElementById('contract-status').value = 'draft';
-    document.getElementById('contract-customer').value = '';
-    document.getElementById('contract-party-a-signatory').value = '';
-    document.getElementById('contract-party-b-name').value = '';
-    document.getElementById('contract-party-b-signatory').value = '';
-    document.getElementById('contract-party-b-phone').value = '';
-    document.getElementById('contract-party-b-address').value = '';
-    document.getElementById('contract-notes').value = '';
+    await loadContractDefaults();
+
+    // 清空所有文本/日期字段
+    ['contract-title', 'contract-party-a-company', 'contract-party-a-tax-no',
+     'contract-party-a-phone', 'contract-party-a-address', 'contract-party-a-signatory',
+     'contract-party-b-phone', 'contract-party-b-address', 'contract-party-b-signatory',
+     'contract-notes'].forEach(id => _setVal(id, ''));
+
+    _setVal('contract-status', 'draft');
+    _setVal('contract-customer', '');
+
+    // 乙方（供方）默认值
+    _setVal('contract-party-b-name', _contractDefaults.name || '');
+    _setVal('contract-party-b-tax-no', _contractDefaults.tax_no || '');
+    _setVal('contract-party-b-bank', _contractDefaults.bank || '');
+    _setVal('contract-party-b-account', _contractDefaults.account || '');
+
+    // 条款默认文案
+    applyTermDefaults(_contractTermDefaults);
 
     // 默认日期：今天开始，一年后结束
     const today = new Date().toISOString().split('T')[0];
     const nextYear = new Date();
     nextYear.setFullYear(nextYear.getFullYear() + 1);
-    document.getElementById('contract-start-date').value = today;
-    document.getElementById('contract-end-date').value = nextYear.toISOString().split('T')[0];
-    document.getElementById('contract-signed-date').value = today;
+    _setVal('contract-start-date', today);
+    _setVal('contract-end-date', nextYear.toISOString().split('T')[0]);
+    _setVal('contract-signed-date', today);
 
     renderContractItems();
     document.getElementById('contract-modal').classList.remove('hidden');
@@ -203,28 +326,42 @@ function openContractModal() {
 async function editContract(id) {
     try {
         const c = await api(`/api/contracts/${id}`);
+        await loadContractDefaults();
         _editingContractId = id;
-        _contractItems = c.items || [];
+        _contractItems = (c.items || []).map(i => ({ ...i, note: i.note || '' }));
 
         document.getElementById('contract-modal-title').textContent = '✏️ 编辑合同';
         document.getElementById('contract-submit-btn').textContent = '💾 保存修改';
 
-        document.getElementById('contract-title').value = c.title || '';
-        document.getElementById('contract-status').value = c.status || 'draft';
-        document.getElementById('contract-customer').value = c.customer_id || '';
-        document.getElementById('contract-party-a-signatory').value = c.party_a_signatory || '';
-        document.getElementById('contract-party-b-name').value = c.party_b_name || '';
-        document.getElementById('contract-party-b-signatory').value = c.party_b_signatory || '';
-        document.getElementById('contract-party-b-phone').value = c.party_b_phone || '';
-        document.getElementById('contract-party-b-address').value = c.party_b_address || '';
-        document.getElementById('contract-notes').value = c.notes || '';
-        document.getElementById('contract-start-date').value = c.start_date ? c.start_date.substring(0, 10) : '';
-        document.getElementById('contract-end-date').value = c.end_date ? c.end_date.substring(0, 10) : '';
-        document.getElementById('contract-signed-date').value = c.signed_date ? c.signed_date.substring(0, 10) : '';
+        loadCustomerPricesForContract(c.customer_id);
+        _setVal('contract-title', c.title || '');
+        _setVal('contract-status', c.status || 'draft');
+        _setVal('contract-customer', c.customer_id || '');
+
+        _setVal('contract-party-a-company', c.party_a_company || '');
+        _setVal('contract-party-a-tax-no', c.party_a_tax_no || '');
+        _setVal('contract-party-a-phone', c.party_a_phone || '');
+        _setVal('contract-party-a-address', c.party_a_address || '');
+        _setVal('contract-party-a-signatory', c.party_a_signatory || '');
+
+        _setVal('contract-party-b-name', c.party_b_name || '');
+        _setVal('contract-party-b-tax-no', c.party_b_tax_no || '');
+        _setVal('contract-party-b-bank', c.party_b_bank || '');
+        _setVal('contract-party-b-account', c.party_b_account || '');
+        _setVal('contract-party-b-phone', c.party_b_phone || '');
+        _setVal('contract-party-b-address', c.party_b_address || '');
+        _setVal('contract-party-b-signatory', c.party_b_signatory || '');
+        _setVal('contract-notes', c.notes || '');
+
+        applyTermDefaults(Object.assign({}, _contractTermDefaults, c.terms || {}));
+
+        _setVal('contract-start-date', c.start_date ? c.start_date.substring(0, 10) : '');
+        _setVal('contract-end-date', c.end_date ? c.end_date.substring(0, 10) : '');
+        _setVal('contract-signed-date', c.signed_date ? c.signed_date.substring(0, 10) : '');
 
         renderContractItems();
         document.getElementById('contract-modal').classList.remove('hidden');
-    } catch(e) {
+    } catch (e) {
         console.error('加载合同详情失败', e);
     }
 }
@@ -241,6 +378,7 @@ function addContractItem() {
         quantity: 1,
         price: 0,
         subtotal: 0,
+        note: '',
     });
     renderContractItems();
 }
@@ -266,17 +404,78 @@ function updateContractItem(index, field, value) {
             item.product_id = null;
         }
     } else if (field === 'quantity') {
-        item.quantity = parseInt(value) || 0;
+        const q = parseInt(value, 10);
+        item.quantity = Number.isFinite(q) && q > 0 ? q : 0;
     } else if (field === 'price') {
         item.price = parseFloat(value) || 0;
     } else if (field === 'name') {
         item.name = value;
     } else if (field === 'spec') {
         item.spec = value;
+    } else if (field === 'note') {
+        item.note = value;
     }
 
     item.subtotal = Math.round((item.price || 0) * (item.quantity || 0) * 100) / 100;
-    renderContractItems();
+
+    // 只更新受影响的那一行 + 总计，不重建整张表。
+    // 整表 innerHTML 重绘会丢焦点、吞点击（表现为"点了没反应"）。
+    const rows = document.querySelectorAll('.contract-item-row:not(.header)');
+    const row = rows[index];
+    if (row) {
+        if (field === 'product_id') {
+            const inputs = row.querySelectorAll('input');
+            if (inputs[2]) inputs[2].value = item.spec || '';   // [名称, 数量, 规格, 单价, 备注]
+            if (inputs[3]) inputs[3].value = item.price || 0;
+        }
+        const cell = row.querySelector('.contract-item-subtotal');
+        if (cell) cell.textContent = `¥${formatMoney(item.subtotal)}`;
+    }
+    refreshContractTotals();
+}
+
+function pickProductByName(index, name) {
+    const item = _contractItems[index];
+    if (!item) return;
+    const product = (_allProducts || []).find(p => p.name === name);
+    if (!product) {
+        item.product_id = null;
+        return;
+    }
+    item.product_id = product.id;
+    item.name = product.name;
+    item.spec = product.spec || item.spec || '';
+
+    // 客户专属价优先于产品标准售价
+    const special = _customerPrices[product.name];
+    if (special && special.price > 0) {
+        item.price = special.price;
+        if (special.spec && !item.spec) item.spec = special.spec;
+        showToast(`已按「${product.name}」客户专属价 ¥${special.price}`, 'success');
+    } else {
+        item.price = product.selling_price != null ? product.selling_price : item.price || 0;
+    }
+    item.subtotal = Math.round((item.price || 0) * (item.quantity || 0) * 100) / 100;
+
+    const rows = document.querySelectorAll('.contract-item-row:not(.header)');
+    const row = rows[index];
+    if (row) {
+        const inputs = row.querySelectorAll('input');
+        if (inputs[2]) inputs[2].value = item.spec || '';   // [名称, 数量, 规格, 单价, 备注]
+        if (inputs[3]) inputs[3].value = item.price || 0;
+        const cell = row.querySelector('.contract-item-subtotal');
+        if (cell) cell.textContent = `¥${formatMoney(item.subtotal)}`;
+    }
+    refreshContractTotals();
+}
+
+function refreshContractTotals() {
+    let total = 0;
+    _contractItems.forEach(i => { total += i.subtotal || 0; });
+    const amountEl = document.getElementById('contract-total-amount');
+    if (amountEl) amountEl.textContent = `¥${formatMoney(total)}`;
+    const upperEl = document.getElementById('contract-total-upper');
+    if (upperEl) upperEl.textContent = `人民币（大写）：${numberToChinese(total)}`;
 }
 
 function renderContractItems() {
@@ -287,6 +486,8 @@ function renderContractItems() {
     _contractItems.forEach(i => { total += i.subtotal || 0; });
 
     document.getElementById('contract-total-amount').textContent = `¥${formatMoney(total)}`;
+    const upper = document.getElementById('contract-total-upper');
+    if (upper) upper.textContent = `人民币（大写）：${numberToChinese(total)}`;
 
     const productOptions = _allProducts.map(p =>
         `<option value="${p.id}">${escapeHtml(p.name)} - ¥${formatMoney(p.selling_price)}</option>`
@@ -295,15 +496,11 @@ function renderContractItems() {
     if (_contractItems.length === 0) {
         list.innerHTML = `
             <div class="contract-item-row header">
-                <div>商品名称</div>
-                <div>规格</div>
-                <div>数量</div>
-                <div>单价</div>
-                <div>小计</div>
-                <div></div>
+                <div>产品名称</div><div>数量</div><div>规格</div><div>单价</div>
+                <div>金额</div><div>备注</div><div></div>
             </div>
             <div style="padding: 20px; text-align: center; color: var(--text-tertiary); font-size: 13px;">
-                暂无商品，点击上方"添加商品"按钮
+                暂无产品，点击上方"添加商品"按钮
             </div>
         `;
         return;
@@ -311,44 +508,44 @@ function renderContractItems() {
 
     list.innerHTML = `
         <div class="contract-item-row header">
-            <div>商品名称</div>
-            <div>规格</div>
-            <div>数量</div>
-            <div>单价</div>
-            <div>小计</div>
-            <div></div>
+            <div>产品名称</div><div>数量</div><div>规格</div><div>单价</div>
+            <div>金额</div><div>备注</div><div></div>
         </div>
         ${_contractItems.map((item, idx) => `
             <div class="contract-item-row">
-                <select class="form-select" onchange="updateContractItem(${idx}, 'product_id', this.value)">
-                    <option value="">选择商品</option>
-                    ${productOptions}
-                </select>
-                <input type="text" class="form-input" value="${escapeHtml(item.spec || '')}" onchange="updateContractItem(${idx}, 'spec', this.value)" placeholder="规格">
-                <input type="number" class="form-input" value="${item.quantity || 1}" min="1" onchange="updateContractItem(${idx}, 'quantity', this.value)">
-                <input type="number" class="form-input" value="${item.price || 0}" min="0" step="0.01" onchange="updateContractItem(${idx}, 'price', this.value)">
-                <div style="text-align: right; font-weight: 600; color: var(--neon-pink);">¥${formatMoney(item.subtotal)}</div>
+                <input type="text" class="form-input" list="contract-product-options"
+                       value="${escapeHtml(item.name || '')}"
+                       oninput="updateContractItem(${idx}, 'name', this.value)"
+                       onchange="pickProductByName(${idx}, this.value)"
+                       placeholder="产品名称">
+                <input type="number" class="form-input" value="${item.quantity || 1}" min="1" step="1"
+                       oninput="updateContractItem(${idx}, 'quantity', this.value)">
+                <input type="text" class="form-input" value="${escapeHtml(item.spec || '')}"
+                       oninput="updateContractItem(${idx}, 'spec', this.value)" placeholder="规格">
+                <input type="number" class="form-input" value="${item.price || 0}" min="0" step="0.01"
+                       oninput="updateContractItem(${idx}, 'price', this.value)">
+                <div class="contract-item-subtotal" style="text-align: right; font-weight: 600;">¥${formatMoney(item.subtotal)}</div>
+                <input type="text" class="form-input" value="${escapeHtml(item.note || '')}" onchange="updateContractItem(${idx}, 'note', this.value)" placeholder="备注">
                 <button class="contract-item-del" onclick="removeContractItem(${idx})">✕</button>
             </div>
         `).join('')}
     `;
 
-    // 回填已选的product_id
-    _contractItems.forEach((item, idx) => {
-        if (item.product_id) {
-            const selects = list.querySelectorAll('select');
-            if (selects[idx]) selects[idx].value = item.product_id;
-        }
-    });
+    // 产品候选：输入名称时可直接选，选中后自动带出规格与单价
+    list.insertAdjacentHTML('beforeend', `
+        <datalist id="contract-product-options">
+            ${_allProducts.map(p => `<option value="${escapeHtml(p.name)}">${escapeHtml(p.sku || '')}</option>`).join('')}
+        </datalist>
+    `);
 }
 
 async function saveContract() {
-    const title = document.getElementById('contract-title').value.trim();
+    const title = _getVal('contract-title');
     const customer_id = parseInt(document.getElementById('contract-customer').value);
 
     if (!title) { showToast('请输入合同标题', 'error'); return; }
     if (!customer_id) { showToast('请选择客户', 'error'); return; }
-    if (_contractItems.length === 0) { showToast('请至少添加一个商品', 'error'); return; }
+    if (_contractItems.length === 0) { showToast('请至少添加一个产品', 'error'); return; }
 
     const btn = document.getElementById('contract-submit-btn');
     btn.disabled = true;
@@ -361,13 +558,33 @@ async function saveContract() {
         start_date: document.getElementById('contract-start-date').value || null,
         end_date: document.getElementById('contract-end-date').value || null,
         signed_date: document.getElementById('contract-signed-date').value || null,
-        party_a_signatory: document.getElementById('contract-party-a-signatory').value.trim(),
-        party_b_name: document.getElementById('contract-party-b-name').value.trim(),
-        party_b_signatory: document.getElementById('contract-party-b-signatory').value.trim(),
-        party_b_phone: document.getElementById('contract-party-b-phone').value.trim(),
-        party_b_address: document.getElementById('contract-party-b-address').value.trim(),
-        notes: document.getElementById('contract-notes').value.trim(),
+
+        party_a_company: _getVal('contract-party-a-company'),
+        party_a_tax_no: _getVal('contract-party-a-tax-no'),
+        party_a_phone: _getVal('contract-party-a-phone'),
+        party_a_address: _getVal('contract-party-a-address'),
+        party_a_signatory: _getVal('contract-party-a-signatory'),
+
+        party_b_name: _getVal('contract-party-b-name'),
+        party_b_tax_no: _getVal('contract-party-b-tax-no'),
+        party_b_bank: _getVal('contract-party-b-bank'),
+        party_b_account: _getVal('contract-party-b-account'),
+        party_b_phone: _getVal('contract-party-b-phone'),
+        party_b_address: _getVal('contract-party-b-address'),
+        party_b_signatory: _getVal('contract-party-b-signatory'),
+
+        notes: _getVal('contract-notes'),
         items: _contractItems,
+        terms: {
+            quality: _getVal('contract-terms-quality'),
+            delivery: _getVal('contract-terms-delivery'),
+            settlement: _getVal('contract-terms-settlement'),
+            guarantee: _getVal('contract-terms-guarantee'),
+            effective: _getVal('contract-terms-effective'),
+            dispute: document.getElementById('contract-dispute').value,
+            supply_days: parseFloat(_getVal('contract-supply-days')) || 0,
+            penalty_rate: parseFloat(_getVal('contract-penalty-rate')) || 0,
+        },
     };
 
     try {
@@ -380,8 +597,8 @@ async function saveContract() {
         }
         closeContractModal();
         loadContracts(_contractsPage);
-    } catch(e) {
-        // 错误已弹 toast
+    } catch (e) {
+        // api() 已弹 toast
     } finally {
         btn.disabled = false;
         btn.textContent = _editingContractId ? '💾 保存修改' : '💾 保存';

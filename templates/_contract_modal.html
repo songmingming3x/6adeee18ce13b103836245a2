@@ -1,0 +1,159 @@
+<!-- 合同新建/编辑弹窗（列表页与详情页共用，抽出来避免两处维护） -->
+<div id="contract-modal" class="modal-overlay hidden" onclick="if(event.target===this) closeContractModal()">
+    <div class="modal" style="max-width: 800px; max-height: 90vh; display: flex; flex-direction: column;">
+        <div class="modal-header">
+            <h3 id="contract-modal-title">➕ 新建合同</h3>
+            <button class="modal-close" onclick="closeContractModal()">✕</button>
+        </div>
+        <div class="modal-body" style="flex: 1; overflow-y: auto;">
+            <!-- 基本信息 -->
+            <div class="form-section-title">基本信息</div>
+            <div class="form-grid-2">
+                <div class="form-group">
+                    <label>合同标题 <span class="required">*</span></label>
+                    <input type="text" class="form-input" id="contract-title" placeholder="如：2024年度采购合同">
+                </div>
+                <div class="form-group">
+                    <label>合同状态</label>
+                    <select class="form-select" id="contract-status">
+                        <option value="draft">📝 草拟中</option>
+                        <option value="signed">✍️ 已签署</option>
+                        <option value="executing">⚙️ 执行中</option>
+                        <option value="completed">🎉 已完成</option>
+                        <option value="terminated">⏹️ 已终止</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>客户（甲方） <span class="required">*</span></label>
+                    <select class="form-select" id="contract-customer" onchange="fillPartyAFromCustomer()">
+                        <option value="">请选择客户</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>签署日期</label>
+                    <input type="date" class="form-input" id="contract-signed-date">
+                </div>
+                <div class="form-group">
+                    <label>开始日期</label>
+                    <input type="date" class="form-input" id="contract-start-date">
+                </div>
+                <div class="form-group">
+                    <label>结束日期（默认一年）</label>
+                    <input type="date" class="form-input" id="contract-end-date">
+                </div>
+            </div>
+
+            <!-- 甲方（需方） -->
+            <div class="form-section-title">甲方（需方）</div>
+            <div class="form-grid-2">
+                <div class="form-group">
+                    <label>公司名称</label>
+                    <input type="text" class="form-input" id="contract-party-a-company" placeholder="选客户后自动带出">
+                </div>
+                <div class="form-group">
+                    <label>统一社会信用代码</label>
+                    <input type="text" class="form-input" id="contract-party-a-tax-no" placeholder="纳税人识别号">
+                </div>
+                <div class="form-group">
+                    <label>联系电话</label>
+                    <input type="text" class="form-input" id="contract-party-a-phone">
+                </div>
+                <div class="form-group">
+                    <label>地址</label>
+                    <input type="text" class="form-input" id="contract-party-a-address">
+                </div>
+                <div class="form-group">
+                    <label>甲方签约人</label>
+                    <input type="text" class="form-input" id="contract-party-a-signatory" placeholder="甲方代表姓名">
+                </div>
+            </div>
+
+            <!-- 乙方（供方） -->
+            <div class="form-section-title">乙方（供方 · 本公司）</div>
+            <div class="form-grid-2">
+                <div class="form-group">
+                    <label>公司名称</label>
+                    <input type="text" class="form-input" id="contract-party-b-name">
+                </div>
+                <div class="form-group">
+                    <label>统一社会信用代码</label>
+                    <input type="text" class="form-input" id="contract-party-b-tax-no">
+                </div>
+                <div class="form-group">
+                    <label>开户银行</label>
+                    <input type="text" class="form-input" id="contract-party-b-bank">
+                </div>
+                <div class="form-group">
+                    <label>银行账号</label>
+                    <input type="text" class="form-input" id="contract-party-b-account">
+                </div>
+                <div class="form-group">
+                    <label>联系电话</label>
+                    <input type="text" class="form-input" id="contract-party-b-phone">
+                </div>
+                <div class="form-group">
+                    <label>地址</label>
+                    <input type="text" class="form-input" id="contract-party-b-address">
+                </div>
+                <div class="form-group">
+                    <label>乙方签约人</label>
+                    <input type="text" class="form-input" id="contract-party-b-signatory" placeholder="乙方代表姓名">
+                </div>
+            </div>
+
+            <!-- 一、订购产品 -->
+            <div class="form-section-title">
+                <span>一、订购产品</span>
+                <button class="btn btn-sm btn-primary" onclick="addContractItem()" style="margin-left: auto;">＋ 添加商品</button>
+            </div>
+            <div class="contract-items-list" id="contract-items-list"></div>
+            <div class="contract-total-row">
+                <span>总计金额</span>
+                <span id="contract-total-amount" style="font-size: 20px; font-weight: 700; color: var(--text-primary);">¥0.00</span>
+                <span class="contract-upper" id="contract-total-upper">人民币（大写）：零元整</span>
+            </div>
+
+            <!-- 条款 -->
+            <div class="form-section-title">二、质量标准</div>
+            <textarea class="form-textarea" id="contract-terms-quality" rows="4"></textarea>
+
+            <div class="form-section-title">三、交（提）货地点</div>
+            <textarea class="form-textarea" id="contract-terms-delivery" rows="2"></textarea>
+
+            <div class="form-section-title">四、结算方式</div>
+            <textarea class="form-textarea" id="contract-terms-settlement" rows="2"></textarea>
+
+            <div class="form-section-title">五、供货时间与违约金</div>
+            <div class="form-grid-2">
+                <div class="form-group">
+                    <label>款到后发货天数</label>
+                    <input type="number" class="form-input" id="contract-supply-days" min="0" step="1" value="5">
+                </div>
+                <div class="form-group">
+                    <label>逾期违约金（每天，万分之）</label>
+                    <input type="number" class="form-input" id="contract-penalty-rate" min="0" step="0.1" value="5">
+                </div>
+            </div>
+            <p class="form-hint">生成条款：款到后 N 日内发货；逾期一天按合同总金额的万分之 X 支付违约金（模板默认为五）；物流延误免责。</p>
+
+            <div class="form-section-title">六、担保</div>
+            <textarea class="form-textarea" id="contract-terms-guarantee" rows="2"></textarea>
+
+            <div class="form-section-title">七、纠纷解决方式</div>
+            <select class="form-select" id="contract-dispute"></select>
+
+            <div class="form-section-title">八、合同有效期</div>
+            <p class="form-hint">取上面的「开始日期 / 结束日期」，导出时会写成「本合同有效期自 X 至 Y 止」。</p>
+
+            <div class="form-section-title">九、生效条件</div>
+            <textarea class="form-textarea" id="contract-terms-effective" rows="3"></textarea>
+
+            <div class="form-section-title">备注</div>
+            <textarea class="form-textarea" id="contract-notes" rows="2" placeholder="补充说明，不影响条款正文"></textarea>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeContractModal()">取消</button>
+            <button class="btn btn-primary" id="contract-submit-btn" onclick="saveContract()">💾 保存</button>
+        </div>
+    </div>
+</div>

@@ -82,6 +82,7 @@ class Customer(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(100), nullable=False, index=True)
     company = db.Column(db.String(200), index=True)
+    tax_no = db.Column(db.String(50), default='')  # 公司税号（开票用，可为空）
     title = db.Column(db.String(100))  # 职位
     phone = db.Column(db.String(50))
     email = db.Column(db.String(200))
@@ -139,10 +140,20 @@ class Customer(db.Model):
         return from_rels + to_rels
 
     def to_dict(self, include_relationships=False, include_tags=True, include_org=False):
+        # 老版本把优先级存成 high/medium/low 文本，这里统一规范成 1~5 的整数
+        _priority_map = {'urgent': 5, 'high': 4, 'normal': 3, 'medium': 3, 'low': 2}
+        try:
+            _priority = int(self.priority)
+            if not 1 <= _priority <= 5:
+                _priority = 3
+        except (TypeError, ValueError):
+            _priority = _priority_map.get(str(self.priority or '').strip().lower(), 3)
+
         data = {
             'id': self.id,
             'name': self.name,
             'company': self.company,
+            'tax_no': self.tax_no or '',
             'title': self.title,
             'phone': self.phone,
             'email': self.email,
@@ -150,7 +161,7 @@ class Customer(db.Model):
             'website': self.website,
             'notes': self.notes,
             'avatar': self.avatar,
-            'priority': self.priority,
+            'priority': _priority,
             'status': self.status,
             'sales_stage': self.sales_stage,
             'stage_changed_at': self.stage_changed_at.isoformat() if self.stage_changed_at else None,
@@ -271,7 +282,7 @@ class Tag(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(50), nullable=False, unique=True, index=True)
-    color = db.Column(db.String(20), default='#3b82f6')  # 标签颜色
+    color = db.Column(db.String(20), default='#0063CC')  # 标签颜色
     created_at = db.Column(db.DateTime, default=now_cn)
 
     def to_dict(self):
@@ -333,25 +344,25 @@ class CustomerProfile(db.Model):
 
 # 雷达图指标定义
 RADAR_METRICS = [
-    {'key': 'decision_power', 'label': '决策力', 'icon': '⚡', 'color': '#ff2a6d'},
-    {'key': 'influence', 'label': '影响力', 'icon': '👑', 'color': '#ff6b00'},
-    {'key': 'professionalism', 'label': '专业度', 'icon': '🎓', 'color': '#b967ff'},
-    {'key': 'tech_awareness', 'label': '技术认知', 'icon': '🔧', 'color': '#00f0ff'},
-    {'key': 'urgency', 'label': '紧迫程度', 'icon': '⏱️', 'color': '#fff200'},
-    {'key': 'budget', 'label': '预算能力', 'icon': '💰', 'color': '#05ffa1'},
-    {'key': 'willingness', 'label': '合作意愿', 'icon': '🤝', 'color': '#00f0ff'},
-    {'key': 'relationship_closeness', 'label': '关系紧密度', 'icon': '❤️', 'color': '#ff00ff'},
+    {'key': 'decision_power', 'label': '决策力', 'icon': '⚡', 'color': '#C8102E'},
+    {'key': 'influence', 'label': '影响力', 'icon': '👑', 'color': '#B25000'},
+    {'key': 'professionalism', 'label': '专业度', 'icon': '🎓', 'color': '#7B3FA0'},
+    {'key': 'tech_awareness', 'label': '技术认知', 'icon': '🔧', 'color': '#0071A8'},
+    {'key': 'urgency', 'label': '紧迫程度', 'icon': '⏱️', 'color': '#8A6D00'},
+    {'key': 'budget', 'label': '预算能力', 'icon': '💰', 'color': '#1B7F3B'},
+    {'key': 'willingness', 'label': '合作意愿', 'icon': '🤝', 'color': '#0071A8'},
+    {'key': 'relationship_closeness', 'label': '关系紧密度', 'icon': '❤️', 'color': '#A21CAF'},
 ]
 
 
 # 物流状态定义
 SHIPMENT_STATUS = [
-    {'key': 'pending', 'label': '待发货', 'icon': '📦', 'color': '#8892b0', 'step': 0},
-    {'key': 'shipped', 'label': '已发货', 'icon': '🚚', 'color': '#00f0ff', 'step': 1},
-    {'key': 'in_transit', 'label': '运输中', 'icon': '🛰️', 'color': '#b967ff', 'step': 2},
-    {'key': 'out_for_delivery', 'label': '派送中', 'icon': '📮', 'color': '#ff6b00', 'step': 3},
-    {'key': 'delivered', 'label': '已签收', 'icon': '✅', 'color': '#05ffa1', 'step': 4},
-    {'key': 'exception', 'label': '异常', 'icon': '⚠️', 'color': '#ff2a6d', 'step': -1},
+    {'key': 'pending', 'label': '待发货', 'icon': '📦', 'color': '#5B6470', 'step': 0},
+    {'key': 'shipped', 'label': '已发货', 'icon': '🚚', 'color': '#0071A8', 'step': 1},
+    {'key': 'in_transit', 'label': '运输中', 'icon': '🛰️', 'color': '#7B3FA0', 'step': 2},
+    {'key': 'out_for_delivery', 'label': '派送中', 'icon': '📮', 'color': '#B25000', 'step': 3},
+    {'key': 'delivered', 'label': '已签收', 'icon': '✅', 'color': '#1B7F3B', 'step': 4},
+    {'key': 'exception', 'label': '异常', 'icon': '⚠️', 'color': '#C8102E', 'step': -1},
 ]
 
 
@@ -733,19 +744,19 @@ class StockMovement(db.Model):
 
 # 订单状态定义
 ORDER_STATUS = [
-    {'key': 'pending', 'label': '待确认', 'icon': '⏳', 'color': '#f59e0b', 'step': 0},
-    {'key': 'confirmed', 'label': '已确认', 'icon': '✅', 'color': '#3b82f6', 'step': 1},
-    {'key': 'shipped', 'label': '已发货', 'icon': '🚚', 'color': '#8b5cf6', 'step': 2},
-    {'key': 'completed', 'label': '已完成', 'icon': '🎉', 'color': '#10b981', 'step': 3},
-    {'key': 'cancelled', 'label': '已取消', 'icon': '❌', 'color': '#ef4444', 'step': -1},
+    {'key': 'pending', 'label': '待确认', 'icon': '⏳', 'color': '#B45309', 'step': 0},
+    {'key': 'confirmed', 'label': '已确认', 'icon': '✅', 'color': '#0063CC', 'step': 1},
+    {'key': 'shipped', 'label': '已发货', 'icon': '🚚', 'color': '#6D28D9', 'step': 2},
+    {'key': 'completed', 'label': '已完成', 'icon': '🎉', 'color': '#1B7F3B', 'step': 3},
+    {'key': 'cancelled', 'label': '已取消', 'icon': '❌', 'color': '#D70015', 'step': -1},
 ]
 
 
 # 收款状态（应收）
 PAYMENT_STATUS = [
-    {'key': 'unpaid',  'label': '未收款', 'icon': '🔴', 'color': '#ef4444'},
-    {'key': 'partial', 'label': '部分收款', 'icon': '🟡', 'color': '#f59e0b'},
-    {'key': 'paid',    'label': '已收清', 'icon': '🟢', 'color': '#10b981'},
+    {'key': 'unpaid',  'label': '未收款', 'icon': '🔴', 'color': '#D70015'},
+    {'key': 'partial', 'label': '部分收款', 'icon': '🟡', 'color': '#B45309'},
+    {'key': 'paid',    'label': '已收清', 'icon': '🟢', 'color': '#1B7F3B'},
 ]
 
 # 收款方式
@@ -760,18 +771,18 @@ PAYMENT_METHODS = [
 
 # 跟进待办状态
 FOLLOWUP_STATUS = [
-    {'key': 'pending',   'label': '待跟进', 'icon': '⏳', 'color': '#f59e0b'},
-    {'key': 'done',      'label': '已完成', 'icon': '✅', 'color': '#10b981'},
-    {'key': 'cancelled', 'label': '已取消', 'icon': '🚫', 'color': '#6b7280'},
+    {'key': 'pending',   'label': '待跟进', 'icon': '⏳', 'color': '#B45309'},
+    {'key': 'done',      'label': '已完成', 'icon': '✅', 'color': '#1B7F3B'},
+    {'key': 'cancelled', 'label': '已取消', 'icon': '🚫', 'color': '#5B6470'},
 ]
 
 
 CONTRACT_STATUS = [
-    {'key': 'draft', 'label': '草拟中', 'icon': '📝', 'color': '#6b7280'},
-    {'key': 'signed', 'label': '已签署', 'icon': '✍️', 'color': '#3b82f6'},
-    {'key': 'executing', 'label': '执行中', 'icon': '⚙️', 'color': '#8b5cf6'},
-    {'key': 'completed', 'label': '已完成', 'icon': '🎉', 'color': '#10b981'},
-    {'key': 'terminated', 'label': '已终止', 'icon': '⏹️', 'color': '#ef4444'},
+    {'key': 'draft', 'label': '草拟中', 'icon': '📝', 'color': '#5B6470'},
+    {'key': 'signed', 'label': '已签署', 'icon': '✍️', 'color': '#0063CC'},
+    {'key': 'executing', 'label': '执行中', 'icon': '⚙️', 'color': '#6D28D9'},
+    {'key': 'completed', 'label': '已完成', 'icon': '🎉', 'color': '#1B7F3B'},
+    {'key': 'terminated', 'label': '已终止', 'icon': '⏹️', 'color': '#D70015'},
 ]
 
 
@@ -795,11 +806,23 @@ class Contract(db.Model):
     # 状态
     status = db.Column(db.String(30), default='draft')  # draft, signed, executing, completed, terminated
 
-    # 乙方信息（本公司）
+    # 甲方（需方）信息快照 —— 下单时的客户抬头，之后客户改名也不影响已签合同
+    party_a_company = db.Column(db.String(200), default='')  # 公司名称
+    party_a_phone = db.Column(db.String(50), default='')  # 联系电话
+    party_a_address = db.Column(db.String(500), default='')  # 地址
+    party_a_tax_no = db.Column(db.String(50), default='')  # 开票税号
+
+    # 乙方信息（本公司 / 供方）
     party_b_name = db.Column(db.String(200), default='')  # 公司名称
     party_b_contact = db.Column(db.String(100), default='')  # 负责人
     party_b_phone = db.Column(db.String(50), default='')  # 联系电话
     party_b_address = db.Column(db.String(500), default='')  # 地址
+    party_b_tax_no = db.Column(db.String(50), default='')  # 开票税号
+    party_b_bank = db.Column(db.String(200), default='')  # 开户银行
+    party_b_account = db.Column(db.String(80), default='')  # 银行账号
+
+    # 合同条款（结构化 JSON：质量标准 / 交提货 / 结算 / 供货时限 / 违约金 / 担保 / 纠纷 / 生效）
+    terms_json = db.Column(db.Text, default='{}')
 
     # 签署信息
     signed_date = db.Column(db.Date)  # 签署日期
@@ -841,6 +864,19 @@ class Contract(db.Model):
         """商品总件数"""
         return sum(i.get('quantity', 0) for i in self.items)
 
+    @property
+    def terms(self):
+        """结构化合同条款"""
+        try:
+            value = json.loads(self.terms_json or '{}')
+            return value if isinstance(value, dict) else {}
+        except (json.JSONDecodeError, TypeError):
+            return {}
+
+    @terms.setter
+    def terms(self, value):
+        self.terms_json = json.dumps(value or {}, ensure_ascii=False)
+
     def to_dict(self, include_items=True, include_customer=False, include_orders=False):
         data = {
             'id': self.id,
@@ -852,10 +888,17 @@ class Contract(db.Model):
             'end_date': self.end_date.isoformat() if self.end_date else None,
             'status': self.status,
             'status_info': self.get_status_info(),
+            'party_a_company': self.party_a_company,
+            'party_a_phone': self.party_a_phone,
+            'party_a_address': self.party_a_address,
+            'party_a_tax_no': self.party_a_tax_no,
             'party_b_name': self.party_b_name,
             'party_b_contact': self.party_b_contact,
             'party_b_phone': self.party_b_phone,
             'party_b_address': self.party_b_address,
+            'party_b_tax_no': self.party_b_tax_no,
+            'party_b_bank': self.party_b_bank,
+            'party_b_account': self.party_b_account,
             'signed_date': self.signed_date.isoformat() if self.signed_date else None,
             'party_a_signatory': self.party_a_signatory,
             'party_b_signatory': self.party_b_signatory,
@@ -868,6 +911,7 @@ class Contract(db.Model):
         }
         if include_items:
             data['items'] = self.items
+            data['terms'] = self.terms
         if include_customer and self.customer:
             data['customer'] = {
                 'id': self.customer.id,
@@ -1062,17 +1106,17 @@ class OrderItem(db.Model):
 
 # 产品状态常量
 PRODUCT_STATUS = [
-    {'key': 'active', 'label': '在售', 'color': '#05ffa1', 'icon': '✅'},
-    {'key': 'out_of_stock', 'label': '缺货', 'color': '#ff2a6d', 'icon': '⚠️'},
-    {'key': 'discontinued', 'label': '停产', 'color': '#95a3b3', 'icon': '🚫'},
+    {'key': 'active', 'label': '在售', 'color': '#1B7F3B', 'icon': '✅'},
+    {'key': 'out_of_stock', 'label': '缺货', 'color': '#C8102E', 'icon': '⚠️'},
+    {'key': 'discontinued', 'label': '停产', 'color': '#5B6470', 'icon': '🚫'},
 ]
 
 # 库存变动类型
 STOCK_MOVEMENT_TYPES = [
-    {'key': 'in', 'label': '入库', 'color': '#05ffa1', 'icon': '📥', 'positive': True},
-    {'key': 'out', 'label': '出库', 'color': '#ff2a6d', 'icon': '📤', 'positive': False},
-    {'key': 'adjust', 'label': '盘点调整', 'color': '#b967ff', 'icon': '🔄', 'positive': None},
-    {'key': 'loss', 'label': '损耗', 'color': '#fff200', 'icon': '💔', 'positive': False},
+    {'key': 'in', 'label': '入库', 'color': '#1B7F3B', 'icon': '📥', 'positive': True},
+    {'key': 'out', 'label': '出库', 'color': '#C8102E', 'icon': '📤', 'positive': False},
+    {'key': 'adjust', 'label': '盘点调整', 'color': '#7B3FA0', 'icon': '🔄', 'positive': None},
+    {'key': 'loss', 'label': '损耗', 'color': '#8A6D00', 'icon': '💔', 'positive': False},
 ]
 
 
@@ -1090,35 +1134,35 @@ MEMBER_GROWTH_WINDOW_DAYS = 365  # 等级考核窗口：近 12 个月
 
 MEMBER_LEVELS = [
     {
-        'key': 'v1', 'name': '普通会员', 'icon': '🎫', 'color': '#8892b0',
+        'key': 'v1', 'name': '普通会员', 'icon': '🎫', 'color': '#5B6470',
         'threshold': 0, 'discount': 1.00, 'points_rate': 1.0, 'rebate_rate': 0.0,
         'payment_days': 0, 'credit_limit': 0,
         'perks': ['基础报价', '标准交付'],
         'desc': '开卡即享；近 12 个月采购满 5 万升银卡',
     },
     {
-        'key': 'v2', 'name': '银卡会员', 'icon': '🥈', 'color': '#cbd5e1',
+        'key': 'v2', 'name': '银卡会员', 'icon': '🥈', 'color': '#5B6470',
         'threshold': 50000, 'discount': 0.98, 'points_rate': 1.2, 'rebate_rate': 0.01,
         'payment_days': 15, 'credit_limit': 50000,
         'perks': ['98 折', '1% 返点', '15 天账期', '专属客服'],
         'desc': '近 12 个月采购满 15 万升金卡',
     },
     {
-        'key': 'v3', 'name': '金卡会员', 'icon': '🥇', 'color': '#fff200',
+        'key': 'v3', 'name': '金卡会员', 'icon': '🥇', 'color': '#8A6D00',
         'threshold': 150000, 'discount': 0.95, 'points_rate': 1.5, 'rebate_rate': 0.02,
         'payment_days': 30, 'credit_limit': 150000,
         'perks': ['95 折', '2% 返点', '30 天账期', '优先发货', '免费实施'],
         'desc': '近 12 个月采购满 50 万升铂金',
     },
     {
-        'key': 'v4', 'name': '铂金会员', 'icon': '💎', 'color': '#00f0ff',
+        'key': 'v4', 'name': '铂金会员', 'icon': '💎', 'color': '#0071A8',
         'threshold': 500000, 'discount': 0.92, 'points_rate': 2.0, 'rebate_rate': 0.03,
         'payment_days': 45, 'credit_limit': 500000,
         'perks': ['92 折', '3% 返点', '45 天账期', '专属客户经理', '优先排期'],
         'desc': '近 12 个月采购满 150 万升战略伙伴',
     },
     {
-        'key': 'v5', 'name': '战略伙伴', 'icon': '👑', 'color': '#ff2a6d',
+        'key': 'v5', 'name': '战略伙伴', 'icon': '👑', 'color': '#C8102E',
         'threshold': 1500000, 'discount': 0.88, 'points_rate': 3.0, 'rebate_rate': 0.05,
         'payment_days': 60, 'credit_limit': 1500000,
         'perks': ['88 折', '5% 返点', '60 天账期', '年度框架协议', '定制开发支持'],
@@ -1127,39 +1171,39 @@ MEMBER_LEVELS = [
 ]
 
 MEMBER_STATUS = [
-    {'key': 'active', 'label': '正常',   'color': '#05ffa1', 'icon': '✅'},
-    {'key': 'frozen', 'label': '已冻结', 'color': '#ff2a6d', 'icon': '❄️'},
+    {'key': 'active', 'label': '正常',   'color': '#1B7F3B', 'icon': '✅'},
+    {'key': 'frozen', 'label': '已冻结', 'color': '#C8102E', 'icon': '❄️'},
 ]
 
 # 会员分层（RFM 简化版）—— 每层配一条营销动作建议
 MEMBER_SEGMENTS = [
     {
-        'key': 'high_value', 'label': '高价值', 'icon': '👑', 'color': '#ff2a6d',
+        'key': 'high_value', 'label': '高价值', 'icon': '👑', 'color': '#C8102E',
         'desc': '近 12 个月采购额 ≥ 20 万且 ≥ 3 单',
         'advice': '安排客户经理回访，推年度框架协议 / 增购模块，优先给资源',
     },
     {
-        'key': 'active', 'label': '活跃', 'icon': '🔥', 'color': '#05ffa1',
+        'key': 'active', 'label': '活跃', 'icon': '🔥', 'color': '#1B7F3B',
         'desc': '最近 30 天内有采购',
         'advice': '保持交付节奏，做交叉销售（配套服务/培训）',
     },
     {
-        'key': 'sleeping', 'label': '沉睡', 'icon': '😴', 'color': '#f59e0b',
+        'key': 'sleeping', 'label': '沉睡', 'icon': '😴', 'color': '#B45309',
         'desc': '31~90 天没有采购',
         'advice': '发送续约/升级方案，或安排一次免费巡检唤起需求',
     },
     {
-        'key': 'lost', 'label': '流失预警', 'icon': '⚠️', 'color': '#ef4444',
+        'key': 'lost', 'label': '流失预警', 'icon': '⚠️', 'color': '#D70015',
         'desc': '超过 90 天没有采购',
         'advice': '负责人上门回访，了解流失原因，给回归专享折扣',
     },
     {
-        'key': 'new', 'label': '新会员', 'icon': '🌱', 'color': '#3b82f6',
+        'key': 'new', 'label': '新会员', 'icon': '🌱', 'color': '#0063CC',
         'desc': '开卡 30 天内且还没首购',
         'advice': '首购礼包 + 产品培训，尽快完成第一单',
     },
     {
-        'key': 'idle', 'label': '未首购', 'icon': '🧊', 'color': '#8892b0',
+        'key': 'idle', 'label': '未首购', 'icon': '🧊', 'color': '#5B6470',
         'desc': '开卡超过 30 天仍无采购',
         'advice': '低成本触达（案例/白皮书），或由销售跟进试用',
     },
@@ -1175,12 +1219,12 @@ RECHARGE_BONUS_TIERS = [
 
 # 会员流水类型
 MEMBER_TRANSACTION_TYPES = [
-    {'key': 'recharge', 'label': '充值',     'color': '#05ffa1', 'icon': '💰', 'sign': 1},
-    {'key': 'consume',  'label': '消费',     'color': '#ff2a6d', 'icon': '🛒', 'sign': -1},
-    {'key': 'refund',   'label': '退款',     'color': '#00f0ff', 'icon': '↩️', 'sign': 1},
-    {'key': 'adjust',   'label': '调整',     'color': '#b967ff', 'icon': '🔧', 'sign': 0},
-    {'key': 'earn',     'label': '积分获取', 'color': '#ffd166', 'icon': '✨', 'sign': 0},
-    {'key': 'redeem',   'label': '积分抵现', 'color': '#ff9f1c', 'icon': '🎟️', 'sign': 0},
+    {'key': 'recharge', 'label': '充值',     'color': '#1B7F3B', 'icon': '💰', 'sign': 1},
+    {'key': 'consume',  'label': '消费',     'color': '#C8102E', 'icon': '🛒', 'sign': -1},
+    {'key': 'refund',   'label': '退款',     'color': '#0071A8', 'icon': '↩️', 'sign': 1},
+    {'key': 'adjust',   'label': '调整',     'color': '#7B3FA0', 'icon': '🔧', 'sign': 0},
+    {'key': 'earn',     'label': '积分获取', 'color': '#8A6D00', 'icon': '✨', 'sign': 0},
+    {'key': 'redeem',   'label': '积分抵现', 'color': '#B25000', 'icon': '🎟️', 'sign': 0},
 ]
 
 # 积分规则
@@ -1650,22 +1694,22 @@ class ContractAttachment(db.Model):
 # ============================================================
 
 EMPLOYEE_POSITIONS = [
-    {'key': 'sales',    'label': '销售/客户经理', 'icon': '💼', 'color': '#00f0ff', 'default_commission': 6},
-    {'key': 'delivery', 'label': '交付/实施',     'icon': '🛠️', 'color': '#05ffa1', 'default_commission': 0},
-    {'key': 'tech',     'label': '技术/开发',     'icon': '💻', 'color': '#b967ff', 'default_commission': 0},
-    {'key': 'admin',    'label': '内勤/运营',     'icon': '📋', 'color': '#fff200', 'default_commission': 0},
-    {'key': 'boss',     'label': '老板/负责人',   'icon': '👑', 'color': '#ff2a6d', 'default_commission': 0},
+    {'key': 'sales',    'label': '销售/客户经理', 'icon': '💼', 'color': '#0071A8', 'default_commission': 6},
+    {'key': 'delivery', 'label': '交付/实施',     'icon': '🛠️', 'color': '#1B7F3B', 'default_commission': 0},
+    {'key': 'tech',     'label': '技术/开发',     'icon': '💻', 'color': '#7B3FA0', 'default_commission': 0},
+    {'key': 'admin',    'label': '内勤/运营',     'icon': '📋', 'color': '#8A6D00', 'default_commission': 0},
+    {'key': 'boss',     'label': '老板/负责人',   'icon': '👑', 'color': '#C8102E', 'default_commission': 0},
 ]
 
 EMPLOYEE_STATUS = [
-    {'key': 'active',   'label': '在职', 'color': '#05ffa1', 'icon': '✅'},
-    {'key': 'inactive', 'label': '离职', 'color': '#6b7280', 'icon': '🚪'},
+    {'key': 'active',   'label': '在职', 'color': '#1B7F3B', 'icon': '✅'},
+    {'key': 'inactive', 'label': '离职', 'color': '#5B6470', 'icon': '🚪'},
 ]
 
 APPROVAL_STATUS = [
-    {'key': 'pending',  'label': '待审批', 'color': '#f59e0b', 'icon': '⏳'},
-    {'key': 'approved', 'label': '已通过', 'color': '#10b981', 'icon': '✅'},
-    {'key': 'rejected', 'label': '已驳回', 'color': '#ef4444', 'icon': '❌'},
+    {'key': 'pending',  'label': '待审批', 'color': '#B45309', 'icon': '⏳'},
+    {'key': 'approved', 'label': '已通过', 'color': '#1B7F3B', 'icon': '✅'},
+    {'key': 'rejected', 'label': '已驳回', 'color': '#D70015', 'icon': '❌'},
 ]
 
 
@@ -1776,14 +1820,14 @@ class Approval(db.Model):
 # ============================================================
 
 EXPENSE_CATEGORIES = [
-    {'key': 'purchase',  'label': '进货采购', 'icon': '📦', 'color': '#00f0ff'},
-    {'key': 'purchase_refund', 'label': '进货退货', 'icon': '↩️', 'color': '#0ea5e9'},
-    {'key': 'rent',      'label': '房租水电', 'icon': '🏠', 'color': '#fff200'},
-    {'key': 'marketing', 'label': '推广获客', 'icon': '📣', 'color': '#ff2a6d'},
-    {'key': 'travel',    'label': '差旅招待', 'icon': '🚗', 'color': '#b967ff'},
-    {'key': 'office',    'label': '办公杂费', 'icon': '🖇️', 'color': '#8892b0'},
-    {'key': 'tax',       'label': '税费',     'icon': '🧾', 'color': '#ff6b00'},
-    {'key': 'other',     'label': '其他',     'icon': '❓', 'color': '#5a6070'},
+    {'key': 'purchase',  'label': '进货采购', 'icon': '📦', 'color': '#0071A8'},
+    {'key': 'purchase_refund', 'label': '进货退货', 'icon': '↩️', 'color': '#0071A8'},
+    {'key': 'rent',      'label': '房租水电', 'icon': '🏠', 'color': '#8A6D00'},
+    {'key': 'marketing', 'label': '推广获客', 'icon': '📣', 'color': '#C8102E'},
+    {'key': 'travel',    'label': '差旅招待', 'icon': '🚗', 'color': '#7B3FA0'},
+    {'key': 'office',    'label': '办公杂费', 'icon': '🖇️', 'color': '#5B6470'},
+    {'key': 'tax',       'label': '税费',     'icon': '🧾', 'color': '#B25000'},
+    {'key': 'other',     'label': '其他',     'icon': '❓', 'color': '#5B6470'},
 ]
 
 
@@ -1903,5 +1947,178 @@ class ReturnItem(db.Model):
             'quantity': self.quantity or 0,
             'unit_price': round(self.unit_price or 0, 2),
             'amount': round((self.quantity or 0) * (self.unit_price or 0), 2),
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+# ==========================================================
+# 资金账户与往来流水
+# ==========================================================
+
+ACCOUNT_KINDS = [
+    {'key': 'own', 'label': '本公司账户', 'icon': '🏦'},
+    {'key': 'external', 'label': '外部公司账户', 'icon': '🏢'},
+]
+
+ACCOUNT_HOLDERS = [
+    {'key': 'company', 'label': '对公账户'},
+    {'key': 'personal', 'label': '私人账户'},
+]
+
+FUND_DIRECTIONS = [
+    {'key': 'in', 'label': '收款', 'icon': '⬇️', 'hint': '外部公司 → 本公司'},
+    {'key': 'out', 'label': '付款', 'icon': '⬆️', 'hint': '本公司 → 外部公司'},
+    {'key': 'internal', 'label': '内部调拨', 'icon': '🔁', 'hint': '本公司账户之间'},
+]
+
+FUND_CATEGORIES = [
+    {'key': 'sale', 'label': '货款收入'},
+    {'key': 'purchase', 'label': '采购付款'},
+    {'key': 'refund', 'label': '退款'},
+    {'key': 'loan', 'label': '借还款'},
+    {'key': 'transfer', 'label': '账户调拨'},
+    {'key': 'other', 'label': '其他'},
+]
+
+FUND_METHODS = [
+    {'key': 'bank', 'label': '银行转账'},
+    {'key': 'cash', 'label': '现金'},
+    {'key': 'wechat', 'label': '微信'},
+    {'key': 'alipay', 'label': '支付宝'},
+    {'key': 'other', 'label': '其他'},
+]
+
+
+class Account(db.Model):
+    """资金账户：本公司的银行/私户，以及外部公司（客户、货源方）的账户。"""
+    __tablename__ = 'account'
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(100), nullable=False)              # 账户简称，如「平安银行 尾号5997」
+    kind = db.Column(db.String(20), default='own', index=True)    # own / external
+    holder = db.Column(db.String(20), default='company')          # company / personal
+    company_name = db.Column(db.String(200), default='')          # 外部账户对应的公司名
+    bank_name = db.Column(db.String(200), default='')             # 开户行
+    account_no = db.Column(db.String(80), default='')             # 卡号/账号
+    contact = db.Column(db.String(100), default='')               # 联系人
+    customer_id = db.Column(db.Integer, db.ForeignKey('customer.id'), index=True)
+    opening_balance = db.Column(Money, default=0)                 # 期初余额（仅本公司账户有意义）
+    status = db.Column(db.String(20), default='active')           # active / archived
+    notes = db.Column(db.Text)
+    created_at = db.Column(db.DateTime, default=now_cn)
+    updated_at = db.Column(db.DateTime, default=now_cn, onupdate=now_cn)
+
+    customer = db.relationship('Customer', backref=db.backref('accounts', lazy='dynamic'))
+
+    def to_dict(self, balance=None, in_total=None, out_total=None):
+        kind_info = next((k for k in ACCOUNT_KINDS if k['key'] == self.kind), ACCOUNT_KINDS[0])
+        holder_info = next((h for h in ACCOUNT_HOLDERS if h['key'] == self.holder), ACCOUNT_HOLDERS[0])
+        return {
+            'id': self.id,
+            'name': self.name,
+            'kind': self.kind,
+            'kind_label': kind_info['label'],
+            'kind_icon': kind_info['icon'],
+            'holder': self.holder,
+            'holder_label': holder_info['label'],
+            'company_name': self.company_name or '',
+            'bank_name': self.bank_name or '',
+            'account_no': self.account_no or '',
+            'account_no_tail': (self.account_no or '')[-4:],
+            'contact': self.contact or '',
+            'customer_id': self.customer_id,
+            'customer_name': self.customer.name if self.customer else None,
+            'opening_balance': round(float(self.opening_balance or 0), 2),
+            'balance': round(float(balance), 2) if balance is not None else None,
+            'in_total': round(float(in_total), 2) if in_total is not None else None,
+            'out_total': round(float(out_total), 2) if out_total is not None else None,
+            'status': self.status,
+            'notes': self.notes or '',
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+class FundFlow(db.Model):
+    """资金往来流水：一笔钱从哪个账户到哪个账户。"""
+    __tablename__ = 'fund_flow'
+
+    id = db.Column(db.Integer, primary_key=True)
+    flow_no = db.Column(db.String(50), unique=True, nullable=False, index=True)
+    flow_date = db.Column(db.Date, index=True)
+    direction = db.Column(db.String(20), default='in', index=True)   # in / out / internal
+    amount = db.Column(Money, default=0)
+    from_account_id = db.Column(db.Integer, db.ForeignKey('account.id'), index=True)
+    to_account_id = db.Column(db.Integer, db.ForeignKey('account.id'), index=True)
+    category = db.Column(db.String(30), default='other')
+    method = db.Column(db.String(20), default='bank')
+    customer_id = db.Column(db.Integer, db.ForeignKey('customer.id'), index=True)
+    order_id = db.Column(db.Integer, db.ForeignKey('orders.id'), index=True)
+    contract_id = db.Column(db.Integer, db.ForeignKey('contract.id'), index=True)
+    reference_no = db.Column(db.String(100), default='')   # 对方单号/流水号
+    note = db.Column(db.Text)
+    created_at = db.Column(db.DateTime, default=now_cn)
+
+    from_account = db.relationship('Account', foreign_keys=[from_account_id])
+    to_account = db.relationship('Account', foreign_keys=[to_account_id])
+    customer = db.relationship('Customer')
+
+    def to_dict(self):
+        direction_info = next((d for d in FUND_DIRECTIONS if d['key'] == self.direction), FUND_DIRECTIONS[0])
+        category_info = next((c for c in FUND_CATEGORIES if c['key'] == self.category), None)
+        method_info = next((m for m in FUND_METHODS if m['key'] == self.method), None)
+        return {
+            'id': self.id,
+            'flow_no': self.flow_no,
+            'flow_date': self.flow_date.isoformat() if self.flow_date else None,
+            'direction': self.direction,
+            'direction_label': direction_info['label'],
+            'direction_icon': direction_info['icon'],
+            'amount': round(float(self.amount or 0), 2),
+            'from_account_id': self.from_account_id,
+            'to_account_id': self.to_account_id,
+            'from_account_name': self.from_account.name if self.from_account else '',
+            'to_account_name': self.to_account.name if self.to_account else '',
+            'from_company': (self.from_account.company_name or self.from_account.name) if self.from_account else '',
+            'to_company': (self.to_account.company_name or self.to_account.name) if self.to_account else '',
+            'category': self.category,
+            'category_label': category_info['label'] if category_info else '其他',
+            'method': self.method,
+            'method_label': method_info['label'] if method_info else '其他',
+            'customer_id': self.customer_id,
+            'customer_name': self.customer.name if self.customer else '',
+            'reference_no': self.reference_no or '',
+            'note': self.note or '',
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+class CustomerPrice(db.Model):
+    """客户专属价：同一产品对不同客户可以有不同的协议价。"""
+    __tablename__ = 'customer_price'
+
+    id = db.Column(db.Integer, primary_key=True)
+    customer_id = db.Column(db.Integer, db.ForeignKey('customer.id'), nullable=False, index=True)
+    product_id = db.Column(db.Integer, db.ForeignKey('product.id'), index=True)
+    product_name = db.Column(db.String(200), nullable=False)
+    spec = db.Column(db.String(200), default='')
+    price = db.Column(Money, default=0)
+    min_qty = db.Column(db.Integer, default=1)
+    note = db.Column(db.String(300), default='')
+    created_at = db.Column(db.DateTime, default=now_cn)
+    updated_at = db.Column(db.DateTime, default=now_cn, onupdate=now_cn)
+
+    customer = db.relationship('Customer', backref=db.backref('prices', lazy='dynamic', cascade='all, delete-orphan'))
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'customer_id': self.customer_id,
+            'customer_name': self.customer.name if self.customer else '',
+            'product_id': self.product_id,
+            'product_name': self.product_name,
+            'spec': self.spec or '',
+            'price': round(float(self.price or 0), 2),
+            'min_qty': self.min_qty or 1,
+            'note': self.note or '',
             'created_at': self.created_at.isoformat() if self.created_at else None,
         }

@@ -14,29 +14,41 @@
     </div>
 </div>
 
+<!-- 资金账户入口 -->
+<div class="card" style="display:flex; align-items:center; gap:14px; padding:14px 18px; margin-bottom:16px;">
+    <span style="font-size: 22px;">🏦</span>
+    <div>
+        <div style="font-size:12px; color: var(--text-secondary);">资金账户（本公司各卡/微信/支付宝余额）</div>
+        <div id="fin-accounts-total" style="font-size:20px; font-weight:700; color: var(--text-primary); font-variant-numeric: tabular-nums;">合计 ¥0.00</div>
+    </div>
+    <div style="margin-left:auto; display:flex; gap:8px;">
+        <button class="btn btn-sm" onclick="spaNavigate('/accounts')">查看账户往来 →</button>
+    </div>
+</div>
+
 <!-- 核心指标 -->
 <div class="kpi-grid">
     <div class="kpi-card">
-        <div class="kpi-icon" style="color: var(--neon-green);">📈</div>
-        <div class="kpi-value" id="fin-revenue" style="color: var(--neon-green);">¥0</div>
+        <div class="kpi-icon" style="color: var(--text-primary);">📈</div>
+        <div class="kpi-value" id="fin-revenue" style="color: var(--text-primary);">¥0</div>
         <div class="kpi-label">本月营收</div>
         <div class="kpi-sub" id="fin-revenue-sub">本年累计 ¥0</div>
     </div>
     <div class="kpi-card">
-        <div class="kpi-icon" style="color: var(--neon-pink);">💸</div>
-        <div class="kpi-value" id="fin-cost" style="color: var(--neon-pink);">¥0</div>
+        <div class="kpi-icon" style="color: var(--red-ink);">💸</div>
+        <div class="kpi-value" id="fin-cost" style="color: var(--text-primary);">¥0</div>
         <div class="kpi-label">本月成本</div>
         <div class="kpi-sub" id="fin-cost-sub">工资 ¥0 · 支出 ¥0</div>
     </div>
     <div class="kpi-card">
-        <div class="kpi-icon" style="color: var(--neon-cyan);">📊</div>
-        <div class="kpi-value" id="fin-profit" style="color: var(--neon-cyan);">¥0</div>
+        <div class="kpi-icon" style="color: var(--text-primary);">📊</div>
+        <div class="kpi-value" id="fin-profit" style="color: var(--text-primary);">¥0</div>
         <div class="kpi-label">本月利润</div>
         <div class="kpi-sub" id="fin-margin">利润率 0%</div>
     </div>
     <div class="kpi-card">
-        <div class="kpi-icon" style="color: var(--neon-yellow);">🏦</div>
-        <div class="kpi-value" id="fin-cash" style="color: var(--neon-yellow);">¥0</div>
+        <div class="kpi-icon" style="color: var(--text-primary);">🏦</div>
+        <div class="kpi-value" id="fin-cash" style="color: var(--text-primary);">¥0</div>
         <div class="kpi-label">本月回款（现金流入）</div>
         <div class="kpi-sub" id="fin-cash-sub">现金净额 ¥0</div>
     </div>
@@ -65,7 +77,7 @@
             </div>
             <div class="plan-cell">
                 <span>下月计划进货</span>
-                <strong id="plan-next" style="color: var(--neon-cyan);">未设置</strong>
+                <strong id="plan-next" style="color: var(--text-primary);">未设置</strong>
             </div>
         </div>
         <div class="form-hint" style="margin: 10px 0 8px;">计划值用于提前备货预算，可随时修改</div>
@@ -86,12 +98,12 @@
         <div class="ar-ap-grid">
             <div class="ar-ap-cell">
                 <span>应收（客户欠我们）</span>
-                <strong id="fin-receivable" style="color: var(--neon-yellow);">¥0</strong>
+                <strong id="fin-receivable" style="color: var(--text-primary);">¥0</strong>
                 <span class="ar-ap-sub" id="fin-receivable-count">0 单未收清</span>
             </div>
             <div class="ar-ap-cell">
                 <span>应付（我们欠供应商）</span>
-                <strong id="fin-payable" style="color: var(--neon-pink);">¥0</strong>
+                <strong id="fin-payable" style="color: var(--text-primary);">¥0</strong>
                 <span class="ar-ap-sub" id="fin-payable-count">0 笔未付款</span>
             </div>
         </div>
@@ -172,7 +184,7 @@
             </div>
             <div class="form-group">
                 <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
-                    <input type="checkbox" id="exp-paid" checked style="accent-color: var(--neon-cyan);">
+                    <input type="checkbox" id="exp-paid" checked style="accent-color: var(--text-primary);">
                     <span>已付款（取消勾选 = 记为应付账款）</span>
                 </label>
             </div>
@@ -194,5 +206,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/finance.js?v=fin1"></script>
+<script src="{{ asset('js/finance.js') }}"></script>
 {% endblock %}

@@ -81,7 +81,7 @@ function renderStats() {
         const count = counts[s.key] || 0;
         return `
         <div class="card" style="padding: 16px 12px; text-align: center; cursor: pointer; transition: all 0.3s;"
-             onmouseover="this.style.borderColor='${s.color}'; this.style.boxShadow='0 0 20px ${s.color}40';"
+             onmouseover="this.style.borderColor='${s.color}'; "
              onmouseout="this.style.borderColor=''; this.style.boxShadow='';"
              onclick="filterByStatus('${s.key}')">
             <div style="font-size: 26px; margin-bottom: 6px; filter: drop-shadow(0 0 4px ${s.color});">${s.icon}</div>
@@ -162,14 +162,14 @@ function renderShipmentCard(s) {
             <div class="detail-section-body" style="padding: 18px 24px;">
                 <!-- 关联订单（有则显示） -->
                 ${s.order_no ? `
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px dashed rgba(0,240,255,0.1);">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px dashed rgba(0, 113, 168, 0.065);">
                     <div style="font-size: 11px; color: var(--text-muted); font-family: var(--font-display); letter-spacing: 0.5px; text-transform: uppercase;">
                         🧾 关联订单
                     </div>
-                    <span style="font-family: var(--font-mono); font-size: 12px; color: var(--neon-cyan); cursor: pointer;"
+                    <span style="font-family: var(--font-mono); font-size: 12px; color: var(--text-primary); cursor: pointer;"
                           onclick="goToOrderFromShipmentCard(event, ${s.order_id})"
-                          onmouseover="this.style.textShadow='0 0 6px rgba(0,240,255,0.5)'"
-                          onmouseout="this.style.textShadow='none'">
+                          onmouseover="this.style.opacity='1'"
+                          onmouseout="this.style.opacity=''">
                         ${escapeHtml(s.order_no)} →
                     </span>
                 </div>
@@ -178,7 +178,7 @@ function renderShipmentCard(s) {
                 <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 14px;">
                     <div>
                         <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 4px;">
-                            <span style="font-family: var(--font-mono); font-size: 14px; color: var(--neon-cyan); text-shadow: 0 0 6px rgba(0,240,255,0.3);">
+                            <span style="font-family: var(--font-mono); font-size: 14px; color: var(--text-primary); text-shadow: 0 0 6px rgba(0, 113, 168, 0.155);">
                                 ${escapeHtml(s.tracking_number)}
                             </span>
                             <span class="tag" style="border-color: ${statusInfo.color}; color: ${statusInfo.color}; background: ${statusInfo.color}15; text-shadow: 0 0 4px ${statusInfo.color};">
@@ -186,7 +186,7 @@ function renderShipmentCard(s) {
                             </span>
                         </div>
                         <div style="font-size: 13px; color: var(--text-secondary);">
-                            <span style="color: var(--neon-magenta);">▸</span> ${escapeHtml(s.customer_name || '未知客户')}
+                            <span style="color: var(--text-primary);">▸</span> ${escapeHtml(s.customer_name || '未知客户')}
                             ${s.carrier ? ` · ${escapeHtml(s.carrier)}` : ''}
                         </div>
                     </div>
@@ -198,7 +198,7 @@ function renderShipmentCard(s) {
                 </div>
 
                 <!-- 进度条 -->
-                <div style="position: relative; height: 6px; background: rgba(0,240,255,0.1); margin-bottom: 14px; overflow: hidden; clip-path: polygon(0 0, 100% 0, 99% 100%, 1% 100%);">
+                <div style="position: relative; height: 6px; background: rgba(0, 113, 168, 0.065); margin-bottom: 14px; overflow: hidden; clip-path: polygon(0 0, 100% 0, 99% 100%, 1% 100%);">
                     <div style="position: absolute; top: 0; left: 0; height: 100%; width: ${progress}%;
                          background: linear-gradient(90deg, ${statusInfo.color}, var(--neon-cyan));
                          box-shadow: 0 0 10px ${statusInfo.color};
@@ -225,13 +225,13 @@ function renderShipmentCard(s) {
 
                 ${s.content ? `
                 <div style="margin-top: 10px; font-size: 12px; color: var(--text-secondary);">
-                    <span style="color: var(--neon-yellow);">▸</span> 物品: ${escapeHtml(s.content)}
+                    <span style="color: var(--text-primary);">▸</span> 物品: ${escapeHtml(s.content)}
                 </div>
                 ` : ''}
 
                 <!-- 快捷操作 -->
                 ${canAdvance ? `
-                <div style="margin-top: 14px; padding-top: 12px; border-top: 1px dashed rgba(0,240,255,0.15); display: flex; justify-content: flex-end;">
+                <div style="margin-top: 14px; padding-top: 12px; border-top: 1px dashed rgba(0, 113, 168, 0.088); display: flex; justify-content: flex-end;">
                     <button class="btn btn-sm btn-primary"
                             onclick="event.stopPropagation(); quickAdvance(${s.id}, this)"
                             style="font-size: 10px; padding: 6px 14px;">
@@ -426,7 +426,7 @@ function renderShipmentDetail() {
         <!-- 头部信息 -->
         <div style="margin-bottom: 20px;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-                <div style="font-family: var(--font-mono); font-size: 18px; color: var(--neon-cyan); text-shadow: 0 0 8px var(--neon-cyan); letter-spacing: 1px;">
+                <div style="font-family: var(--font-mono); font-size: 18px; color: var(--text-primary); text-shadow: 0 0 8px var(--neon-cyan); letter-spacing: 1px;">
                     ${escapeHtml(s.tracking_number)}
                 </div>
                 <span class="tag" style="border-color: ${statusInfo.color}; color: ${statusInfo.color}; background: ${statusInfo.color}20; text-shadow: 0 0 6px ${statusInfo.color}; font-size: 11px; padding: 4px 12px;">
@@ -434,20 +434,20 @@ function renderShipmentDetail() {
                 </span>
             </div>
             <div style="font-size: 13px; color: var(--text-secondary);">
-                客户: <span style="color: var(--neon-magenta);">${escapeHtml(s.customer_name || '--')}</span>
+                客户: <span style="color: var(--text-primary);">${escapeHtml(s.customer_name || '--')}</span>
                 ${s.carrier ? ' · 承运商: ' + escapeHtml(s.carrier) : ''}
             </div>
         </div>
 
         <!-- 关联订单（有则显示） -->
         ${s.order_no ? `
-        <div style="margin-bottom: 20px; padding: 14px 16px; background: linear-gradient(135deg, rgba(0,240,255,0.08), rgba(139,92,246,0.08)); border: 1px solid rgba(0,240,255,0.2); border-radius: 8px;">
+        <div style="margin-bottom: 20px; padding: 14px 16px; background: linear-gradient(135deg, rgba(0, 113, 168, 0.056), rgba(139,92,246,0.08)); border: 1px solid rgba(0, 113, 168, 0.11); border-radius: 8px;">
             <div style="display: flex; justify-content: space-between; align-items: center;">
                 <div>
                     <div style="font-size: 10px; color: var(--text-muted); font-family: var(--font-display); letter-spacing: 1px; text-transform: uppercase; margin-bottom: 4px;">
                         🧾 关联订单
                     </div>
-                    <div style="font-family: var(--font-mono); font-size: 14px; color: var(--neon-cyan); text-shadow: 0 0 6px rgba(0,240,255,0.3);">
+                    <div style="font-family: var(--font-mono); font-size: 14px; color: var(--text-primary); text-shadow: 0 0 6px rgba(0, 113, 168, 0.155);">
                         ${escapeHtml(s.order_no)}
                     </div>
                 </div>
@@ -460,7 +460,7 @@ function renderShipmentDetail() {
 
         <!-- 进度条大版 -->
         <div style="position: relative; margin-bottom: 24px; padding: 16px 0;">
-            <div style="position: relative; height: 8px; background: rgba(0,240,255,0.1); overflow: hidden; clip-path: polygon(0 0, 100% 0, 99% 100%, 1% 100%);">
+            <div style="position: relative; height: 8px; background: rgba(0, 113, 168, 0.065); overflow: hidden; clip-path: polygon(0 0, 100% 0, 99% 100%, 1% 100%);">
                 <div style="position: absolute; top: 0; left: 0; height: 100%; width: ${progress}%;
                      background: linear-gradient(90deg, ${statusInfo.color}, var(--neon-cyan));
                      box-shadow: 0 0 15px ${statusInfo.color};">
@@ -477,21 +477,21 @@ function renderShipmentDetail() {
 
         <!-- 时间节点 -->
         <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 20px;">
-            <div style="padding: 12px; background: rgba(0,240,255,0.05); border: 1px solid rgba(0,240,255,0.2); text-align: center;">
+            <div style="padding: 12px; background: rgba(0, 113, 168, 0.043); border: 1px solid rgba(0, 113, 168, 0.11); text-align: center;">
                 <div style="font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 4px;">📤 发货时间</div>
-                <div style="font-family: var(--font-mono); font-size: 12px; color: var(--neon-cyan);">
+                <div style="font-family: var(--font-mono); font-size: 12px; color: var(--text-primary);">
                     ${s.shipped_at ? formatDate(s.shipped_at) : '--'}
                 </div>
             </div>
-            <div style="padding: 12px; background: rgba(255,0,255,0.05); border: 1px solid rgba(255,0,255,0.2); text-align: center;">
+            <div style="padding: 12px; background: rgba(162, 28, 175, 0.043); border: 1px solid rgba(162, 28, 175, 0.11); text-align: center;">
                 <div style="font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 4px;">🎯 预计到达</div>
-                <div style="font-family: var(--font-mono); font-size: 12px; color: var(--neon-magenta);">
+                <div style="font-family: var(--font-mono); font-size: 12px; color: var(--text-primary);">
                     ${s.estimated_arrival ? formatDate(s.estimated_arrival) : '--'}
                 </div>
             </div>
-            <div style="padding: 12px; background: rgba(5,255,161,0.05); border: 1px solid rgba(5,255,161,0.2); text-align: center;">
+            <div style="padding: 12px; background: rgba(27, 127, 59, 0.043); border: 1px solid rgba(27, 127, 59, 0.11); text-align: center;">
                 <div style="font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 4px;">✅ 实际签收</div>
-                <div style="font-family: var(--font-mono); font-size: 12px; color: var(--neon-green);">
+                <div style="font-family: var(--font-mono); font-size: 12px; color: var(--text-primary);">
                     ${s.delivered_at ? formatDate(s.delivered_at) : '--'}
                 </div>
             </div>
@@ -500,10 +500,10 @@ function renderShipmentDetail() {
         <!-- 物品信息 -->
         ${s.content ? `
         <div style="margin-bottom: 16px;">
-            <div style="font-family: var(--font-display); font-size: 11px; color: var(--neon-yellow); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 6px;">
+            <div style="font-family: var(--font-display); font-size: 11px; color: var(--text-primary); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 6px;">
                 📦 物流内容
             </div>
-            <div style="font-size: 13px; color: var(--text-primary); padding: 10px 14px; background: rgba(255,242,0,0.05); border-left: 2px solid var(--neon-yellow);">
+            <div style="font-size: 13px; color: var(--text-primary); padding: 10px 14px; background: rgba(138, 109, 0, 0.043); border-left: 2px solid var(--neon-yellow);">
                 ${escapeHtml(s.content)}
             </div>
         </div>
@@ -512,10 +512,10 @@ function renderShipmentDetail() {
         <!-- 费用 -->
         ${s.cost ? `
         <div style="margin-bottom: 16px;">
-            <div style="font-family: var(--font-display); font-size: 11px; color: var(--neon-green); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 6px;">
+            <div style="font-family: var(--font-display); font-size: 11px; color: var(--text-primary); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 6px;">
                 💰 物流费用
             </div>
-            <div style="font-size: 18px; font-family: var(--font-mono); color: var(--neon-green); text-shadow: 0 0 6px rgba(5,255,161,0.4);">
+            <div style="font-size: 18px; font-family: var(--font-mono); color: var(--text-primary); text-shadow: 0 0 6px rgba(27, 127, 59, 0.2);">
                 ${parseFloat(s.cost).toFixed(2)} ${s.currency || 'CNY'}
             </div>
         </div>
@@ -523,7 +523,7 @@ function renderShipmentDetail() {
 
         <!-- 轨迹时间线 -->
         <div>
-            <div style="font-family: var(--font-display); font-size: 11px; color: var(--neon-cyan); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 12px;">
+            <div style="font-family: var(--font-display); font-size: 11px; color: var(--text-primary); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 12px;">
                 🛰️ 物流轨迹
             </div>
             <div style="position: relative; padding-left: 20px;">
@@ -549,7 +549,7 @@ function renderTimeline(events) {
 
     sorted.forEach((ev, idx) => {
         const isLatest = idx === 0;
-        const dotColor = isLatest ? 'var(--neon-cyan)' : 'var(--neon-magenta)';
+        const dotColor = isLatest ? '#0063CC' : '#A21CAF';
         const animClass = isLatest ? 'pulseNode' : '';
 
         html += `

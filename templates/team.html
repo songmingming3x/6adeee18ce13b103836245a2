@@ -15,26 +15,26 @@
 <!-- 团队概况 -->
 <div class="kpi-grid" id="team-kpi">
     <div class="kpi-card">
-        <div class="kpi-icon" style="color: var(--neon-cyan);">👥</div>
+        <div class="kpi-icon" style="color: var(--text-primary);">👥</div>
         <div class="kpi-value" id="team-headcount">0</div>
         <div class="kpi-label">在职员工</div>
         <div class="kpi-sub" id="team-unassigned">未分配客户 0</div>
     </div>
     <div class="kpi-card">
-        <div class="kpi-icon" style="color: var(--neon-green);">📝</div>
-        <div class="kpi-value" id="team-signed" style="color: var(--neon-green);">¥0</div>
+        <div class="kpi-icon" style="color: var(--text-primary);">📝</div>
+        <div class="kpi-value" id="team-signed" style="color: var(--text-primary);">¥0</div>
         <div class="kpi-label">本月签约</div>
         <div class="kpi-sub" id="team-month-label">-</div>
     </div>
     <div class="kpi-card">
-        <div class="kpi-icon" style="color: var(--neon-yellow);">💰</div>
-        <div class="kpi-value" id="team-received" style="color: var(--neon-yellow);">¥0</div>
+        <div class="kpi-icon" style="color: var(--text-primary);">💰</div>
+        <div class="kpi-value" id="team-received" style="color: var(--text-primary);">¥0</div>
         <div class="kpi-label">本月回款</div>
         <div class="kpi-sub" id="team-receivable">应收 ¥0</div>
     </div>
     <div class="kpi-card">
-        <div class="kpi-icon" style="color: var(--neon-pink);">⏳</div>
-        <div class="kpi-value" id="team-approvals" style="color: var(--neon-pink);">0</div>
+        <div class="kpi-icon" style="color: var(--red-ink);">⏳</div>
+        <div class="kpi-value" id="team-approvals" style="color: var(--text-primary);">0</div>
         <div class="kpi-label">待审批折扣</div>
         <div class="kpi-sub" id="team-commission">本月提成合计 ¥0</div>
     </div>
@@ -148,5 +148,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/team.js?v=team1"></script>
+<script src="{{ asset('js/team.js') }}"></script>
 {% endblock %}

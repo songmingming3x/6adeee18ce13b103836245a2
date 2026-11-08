@@ -8,15 +8,16 @@ let searchTimer = null;
 let allTags = [];
 let allSalesStages = [];
 let allEmployees = [];
+let lastCustomers = [];   // 最近一次加载的客户，切换卡片/列表视图时复用
 
 // 销售阶段样式映射
 const stageStyleMap = {
-    lead:      { bg: 'rgba(148, 163, 184, 0.15)', color: '#94a3b8', border: 'rgba(148, 163, 184, 0.3)' },
-    interest:  { bg: 'rgba(59, 130, 246, 0.15)',  color: '#3b82f6', border: 'rgba(59, 130, 246, 0.3)' },
-    proposal:  { bg: 'rgba(139, 92, 246, 0.15)',  color: '#8b5cf6', border: 'rgba(139, 92, 246, 0.3)' },
-    quotation: { bg: 'rgba(245, 158, 11, 0.15)',  color: '#f59e0b', border: 'rgba(245, 158, 11, 0.3)' },
-    won:       { bg: 'rgba(16, 185, 129, 0.15)',  color: '#10b981', border: 'rgba(16, 185, 129, 0.3)' },
-    lost:      { bg: 'rgba(239, 68, 68, 0.15)',   color: '#ef4444', border: 'rgba(239, 68, 68, 0.3)' },
+    lead:      { bg: 'rgba(148, 163, 184, 0.15)', color: '#5B6470', border: 'rgba(148, 163, 184, 0.3)' },
+    interest:  { bg: 'rgba(59, 130, 246, 0.15)',  color: '#0063CC', border: 'rgba(59, 130, 246, 0.3)' },
+    proposal:  { bg: 'rgba(139, 92, 246, 0.15)',  color: '#6D28D9', border: 'rgba(139, 92, 246, 0.3)' },
+    quotation: { bg: 'rgba(245, 158, 11, 0.15)',  color: '#B45309', border: 'rgba(245, 158, 11, 0.3)' },
+    won:       { bg: 'rgba(16, 185, 129, 0.15)',  color: '#1B7F3B', border: 'rgba(16, 185, 129, 0.3)' },
+    lost:      { bg: 'rgba(239, 68, 68, 0.15)',   color: '#D70015', border: 'rgba(239, 68, 68, 0.3)' },
 };
 
 // 防抖搜索
@@ -36,6 +37,13 @@ function switchView(view) {
     });
     document.getElementById('customer-grid-view').classList.toggle('hidden', view !== 'grid');
     document.getElementById('customer-list-view').classList.toggle('hidden', view !== 'list');
+
+    // 另一个视图可能还没渲染过，切换时补一次，避免看到空表
+    if (view === 'list') {
+        renderCustomerTable(lastCustomers);
+    } else if (view === 'grid') {
+        renderCustomerGrid(lastCustomers);
+    }
 }
 
 // 加载标签
@@ -97,6 +105,7 @@ async function loadCustomers() {
         const data = await api(`/api/customers?page=${currentPage}&per_page=12&search=${encodeURIComponent(search)}&tag_id=${tagId}&status=${status}&sales_stage=${stage}&sort_by=${sortBy}&sort_order=${sortOrder}`);
 
         totalPages = data.pages;
+        lastCustomers = data.customers || [];
 
         if (currentView === 'grid') {
             renderCustomerGrid(data.customers);
@@ -148,6 +157,9 @@ function renderCustomerGrid(customers) {
                 <div class="customer-card-body">
                     ${c.email ? `<p><span>📧</span><span title="${escapeHtml(c.email)}">${escapeHtml(c.email)}</span></p>` : ''}
                     ${c.phone ? `<p><span>📱</span><span>${escapeHtml(c.phone)}</span></p>` : ''}
+                    <p><span>🧾</span><span style="color: ${c.tax_no ? 'var(--text-secondary)' : 'var(--text-tertiary)'}; font-size: 12px;">
+                        ${c.tax_no ? `信用代码 ${escapeHtml(c.tax_no)}` : '信用代码未填'}
+                    </span></p>
                 </div>
                 <div class="mb-2">${getStageBadge(c.sales_stage)}</div>
                 <div class="mb-2">${tagsHTML}</div>
@@ -172,7 +184,7 @@ function renderCustomerTable(customers) {
     if (customers.length === 0) {
         tbody.innerHTML = `
             <tr>
-                <td colspan="9" style="text-align: center; padding: 40px; color: #9ca3af;">
+                <td colspan="8" style="text-align: center; padding: 40px; color: #6B7280;">
                     暂无客户数据
                 </td>
             </tr>
@@ -194,10 +206,12 @@ function renderCustomerTable(customers) {
                     </div>
                 </td>
                 <td>${escapeHtml(c.company || '—')}</td>
-                <td>${escapeHtml(c.title || '—')}</td>
+                <td>${c.tax_no
+                    ? `<span style="font-family: var(--font-mono); font-size: 12px;">${escapeHtml(c.tax_no)}</span>`
+                    : '<span style="color: var(--text-tertiary); font-size: 12px;">未填</span>'}</td>
                 <td>
                     <div>${c.email ? escapeHtml(c.email) : ''}</div>
-                    <div style="color: #9ca3af; font-size: 12px;">${c.phone ? escapeHtml(c.phone) : ''}</div>
+                    <div style="color: #6B7280; font-size: 12px;">${c.phone ? escapeHtml(c.phone) : ''}</div>
                 </td>
                 <td>${getStageBadge(c.sales_stage)}</td>
                 <td>${tagsHTML}</td>
@@ -206,7 +220,6 @@ function renderCustomerTable(customers) {
                         ${Array(5).fill(0).map((_, i) => `<span class="priority-dot ${i < c.priority ? 'active' : ''}"></span>`).join('')}
                     </div>
                 </td>
-                <td style="color: #9ca3af; font-size: 12px;">${formatDate(c.updated_at)}</td>
                 <td>
                     <button class="btn btn-sm" onclick="event.stopPropagation(); goToDetail(${c.id})">查看</button>
                     <button class="btn btn-sm btn-danger" data-name="${escapeHtml(c.name)}" onclick="event.stopPropagation(); deleteCustomer(${c.id}, this.dataset.name)">删除</button>
@@ -220,7 +233,7 @@ function renderCustomerTable(customers) {
 function renderPagination(page, pages, total) {
     const pagination = document.getElementById('pagination');
     if (pages <= 1) {
-        pagination.innerHTML = `<div style="color: #9ca3af; font-size: 13px;">共 ${total} 个客户</div>`;
+        pagination.innerHTML = `<div style="color: #6B7280; font-size: 13px;">共 ${total} 个客户</div>`;
         return;
     }
 
@@ -234,7 +247,7 @@ function renderPagination(page, pages, total) {
 
     if (start > 1) {
         html += `<button class="page-btn" onclick="goToPage(1)">1</button>`;
-        if (start > 2) html += `<span style="padding: 0 4px; color: #9ca3af;">...</span>`;
+        if (start > 2) html += `<span style="padding: 0 4px; color: #6B7280;">...</span>`;
     }
 
     for (let i = start; i <= end; i++) {
@@ -242,12 +255,12 @@ function renderPagination(page, pages, total) {
     }
 
     if (end < pages) {
-        if (end < pages - 1) html += `<span style="padding: 0 4px; color: #9ca3af;">...</span>`;
+        if (end < pages - 1) html += `<span style="padding: 0 4px; color: #6B7280;">...</span>`;
         html += `<button class="page-btn" onclick="goToPage(${pages})">${pages}</button>`;
     }
 
     html += `<button class="page-btn" onclick="goToPage(${page + 1})" ${page === pages ? 'disabled' : ''}>下一页</button>`;
-    html += `<span style="margin-left: 12px; color: #9ca3af; font-size: 13px;">共 ${total} 个</span>`;
+    html += `<span style="margin-left: 12px; color: #6B7280; font-size: 13px;">共 ${total} 个</span>`;
 
     pagination.innerHTML = html;
 }
@@ -301,6 +314,11 @@ function openCustomerModal(customerId = null) {
                     <input type="text" class="form-input" id="f-company">
                 </div>
             </div>
+            <div class="form-group">
+                <label class="form-label">统一社会信用代码</label>
+                <input type="text" class="form-input" id="f-tax-no" placeholder="18 位统一社会信用代码，开票用，可留空">
+            </div>
+
             <div class="form-row">
                 <div class="form-group">
                     <label class="form-label">职位</label>
@@ -373,12 +391,14 @@ function openCustomerModal(customerId = null) {
         api(`/api/customers/${customerId}`).then(c => {
             document.getElementById('f-name').value = c.name || '';
             document.getElementById('f-company').value = c.company || '';
+        document.getElementById('f-tax-no').value = c.tax_no || '';
             document.getElementById('f-title').value = c.title || '';
             document.getElementById('f-phone').value = c.phone || '';
             document.getElementById('f-email').value = c.email || '';
             document.getElementById('f-address').value = c.address || '';
             document.getElementById('f-website').value = c.website || '';
-            document.getElementById('f-priority').value = c.priority;
+            const _pr = parseInt(c.priority, 10);
+            document.getElementById('f-priority').value = (_pr >= 1 && _pr <= 5) ? _pr : 3;
             document.getElementById('f-status').value = c.status;
             document.getElementById('f-notes').value = c.notes || '';
             const ownerSel = document.getElementById('f-owner');
@@ -407,12 +427,13 @@ function saveCustomer(customerId) {
     const data = {
         name,
         company: document.getElementById('f-company').value.trim(),
+        tax_no: document.getElementById('f-tax-no').value.trim(),
         title: document.getElementById('f-title').value.trim(),
         phone: document.getElementById('f-phone').value.trim(),
         email: document.getElementById('f-email').value.trim(),
         address: document.getElementById('f-address').value.trim(),
         website: document.getElementById('f-website').value.trim(),
-        priority: parseInt(document.getElementById('f-priority').value),
+        priority: parseInt(document.getElementById('f-priority').value) || 3,
         status: document.getElementById('f-status').value,
         notes: document.getElementById('f-notes').value.trim(),
         tag_ids: tagIds,

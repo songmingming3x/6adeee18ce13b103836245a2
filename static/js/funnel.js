@@ -19,11 +19,11 @@ function getInitials(name) {
 }
 
 function getAvatarColor(name) {
-    if (!name) return '#6b7280';
+    if (!name) return '#5B6470';
     const colors = [
-        '#ef4444', '#f97316', '#f59e0b', '#84cc16',
-        '#10b981', '#14b8a6', '#06b6d4', '#3b82f6',
-        '#6366f1', '#8b5cf6', '#a855f7', '#ec4899',
+        '#D70015', '#f97316', '#B45309', '#84cc16',
+        '#1B7F3B', '#14b8a6', '#06b6d4', '#0063CC',
+        '#6366f1', '#6D28D9', '#a855f7', '#ec4899',
     ];
     let hash = 0;
     for (let i = 0; i < name.length; i++) {
@@ -43,12 +43,12 @@ function formatMoney(val) {
 
 // 销售阶段样式映射
 const stageStyleMap = {
-    lead:      { bg: 'rgba(148, 163, 184, 0.15)', color: '#94a3b8', border: 'rgba(148, 163, 184, 0.3)' },
-    interest:  { bg: 'rgba(59, 130, 246, 0.15)',  color: '#3b82f6', border: 'rgba(59, 130, 246, 0.3)' },
-    proposal:  { bg: 'rgba(139, 92, 246, 0.15)',  color: '#8b5cf6', border: 'rgba(139, 92, 246, 0.3)' },
-    quotation: { bg: 'rgba(245, 158, 11, 0.15)',  color: '#f59e0b', border: 'rgba(245, 158, 11, 0.3)' },
-    won:       { bg: 'rgba(16, 185, 129, 0.15)',  color: '#10b981', border: 'rgba(16, 185, 129, 0.3)' },
-    lost:      { bg: 'rgba(239, 68, 68, 0.15)',   color: '#ef4444', border: 'rgba(239, 68, 68, 0.3)' },
+    lead:      { bg: 'rgba(148, 163, 184, 0.15)', color: '#5B6470', border: 'rgba(148, 163, 184, 0.3)' },
+    interest:  { bg: 'rgba(59, 130, 246, 0.15)',  color: '#0063CC', border: 'rgba(59, 130, 246, 0.3)' },
+    proposal:  { bg: 'rgba(139, 92, 246, 0.15)',  color: '#6D28D9', border: 'rgba(139, 92, 246, 0.3)' },
+    quotation: { bg: 'rgba(245, 158, 11, 0.15)',  color: '#B45309', border: 'rgba(245, 158, 11, 0.3)' },
+    won:       { bg: 'rgba(16, 185, 129, 0.15)',  color: '#1B7F3B', border: 'rgba(16, 185, 129, 0.3)' },
+    lost:      { bg: 'rgba(239, 68, 68, 0.15)',   color: '#D70015', border: 'rgba(239, 68, 68, 0.3)' },
 };
 
 function initFunnelPage() {
@@ -101,18 +101,18 @@ function renderStats() {
     const lostMainValue = isValueMode ? formatMoney(lost_value) : lost;
 
     const stats = [
-        { label: '商机总值', value: mainValue, sub: `${total_active} 个客户`, icon: '💰', color: '#00f0ff' },
-        { label: '已成交', value: wonMainValue, sub: `${wonCount} 个客户`, icon: '🎉', color: '#10b981' },
-        { label: '成交率', value: winRate + '%', sub: `按客户数`, icon: '📈', color: '#b967ff' },
-        { label: '全链路转化', value: totalConversion + '%', sub: '线索→成交', icon: '🔄', color: '#fff200' },
-        { label: '流失', value: lostMainValue, sub: `${lost} 个客户`, icon: '💔', color: '#ff2a6d' },
+        { label: '商机总值', value: mainValue, sub: `${total_active} 个客户`, icon: '💰', color: '#0071A8' },
+        { label: '已成交', value: wonMainValue, sub: `${wonCount} 个客户`, icon: '🎉', color: '#1B7F3B' },
+        { label: '成交率', value: winRate + '%', sub: `按客户数`, icon: '📈', color: '#7B3FA0' },
+        { label: '全链路转化', value: totalConversion + '%', sub: '线索→成交', icon: '🔄', color: '#8A6D00' },
+        { label: '流失', value: lostMainValue, sub: `${lost} 个客户`, icon: '💔', color: '#C8102E' },
     ];
 
     container.innerHTML = stats.map(s => `
         <div class="card" style="padding: 16px; text-align: center; flex: 1;">
             <div style="font-size: 24px; margin-bottom: 6px;">${s.icon}</div>
             <div style="font-family: var(--font-display); font-size: 26px; font-weight: 900;
-                        color: ${s.color}; text-shadow: 0 0 8px ${s.color}60; line-height: 1;
+                        color: var(--text-primary); line-height: 1; font-variant-numeric: tabular-nums;
                         margin-bottom: 4px;">
                 ${s.value}
             </div>
@@ -182,13 +182,15 @@ function renderFunnelChart() {
                  onclick="goToStage('${stage.key}')"
                  onmouseover="this.style.transform='scale(1.02)'; this.style.filter='brightness(1.1)';"
                  onmouseout="this.style.transform=''; this.style.filter='';">
-                <div style="background: linear-gradient(135deg, ${style.color}30, ${style.color}10);
-                            border: 1px solid ${style.color}50;
-                            border-radius: 8px;
+                <div style="background: rgba(255, 255, 255, 0.92);
+                            border: 1px solid rgba(0, 0, 0, 0.08);
+                            border-left: 4px solid ${style.color};
+                            border-radius: 10px;
                             padding: 16px 24px;
                             display: flex;
                             align-items: center;
                             justify-content: space-between;
+                            box-shadow: var(--shadow-xs);
                             transition: all 0.3s ease;">
                     <div style="display: flex; align-items: center; gap: 12px;">
                         <span style="font-size: 22px;">${stage.icon}</span>
@@ -203,12 +205,12 @@ function renderFunnelChart() {
                     </div>
                     <div style="text-align: right;">
                         <div style="font-family: var(--font-display); font-size: 24px; font-weight: 900;
-                                    color: ${style.color}; text-shadow: 0 0 6px ${style.color}60;">
+                                    color: var(--text-primary); font-variant-numeric: tabular-nums;">
                             ${displayVal}
                         </div>
                         ${idx > 0 ? `
                             <div style="font-size: 11px; color: var(--text-secondary);">
-                                转化率 <span style="color: ${conversion >= 50 ? '#10b981' : conversion >= 30 ? '#f59e0b' : '#ef4444'}; font-weight: 600;">
+                                转化率 <span style="color: ${conversion >= 50 ? '#1B7F3B' : conversion >= 30 ? '#B45309' : '#D70015'}; font-weight: 600;">
                                     ${conversion}%
                                 </span>
                             </div>
@@ -216,8 +218,8 @@ function renderFunnelChart() {
                     </div>
                 </div>
                 ${idx < funnel.length - 1 ? `
-                    <div style="text-align: center; margin: 1px 0;
-                                color: ${style.color}50; font-size: 10px;">
+                    <div style="text-align: center; margin: 2px 0;
+                                color: var(--text-tertiary); font-size: 10px;">
                         ▼
                     </div>
                 ` : ''}
@@ -233,13 +235,13 @@ function renderFunnelChart() {
         html += `
             <div style="margin-top: 16px; padding: 10px 16px;
                         background: rgba(239, 68, 68, 0.08);
-                        border-left: 3px solid #ef4444;
+                        border-left: 3px solid #D70015;
                         border-radius: 4px;
                         display: flex; justify-content: space-between; align-items: center;">
                 <span style="font-size: 13px; color: var(--text-secondary);">
                     💔 流失客户
                 </span>
-                <span style="font-size: 13px; font-weight: 600; color: #ef4444;">
+                <span style="font-size: 13px; font-weight: 600; color: #D70015;">
                     ${lostVal}
                 </span>
             </div>
@@ -337,7 +339,7 @@ async function loadStageCustomers(stageKey) {
                     </div>
                 </div>
                 ${c.estimated_value ? `
-                    <div style="font-size: 11px; color: var(--neon-cyan); font-weight: 500; flex-shrink: 0;">
+                    <div style="font-size: 11px; color: var(--text-primary); font-weight: 500; flex-shrink: 0;">
                         ¥${(c.estimated_value / 10000).toFixed(1)}万
                     </div>
                 ` : ''}
@@ -355,7 +357,7 @@ async function loadStageCustomers(stageKey) {
             container.innerHTML += `
                 <div style="text-align: center; padding-top: 8px; border-top: 1px solid var(--border);">
                     <a href="/customers?stage=${stageKey}"
-                       style="font-size: 11px; color: var(--neon-cyan); text-decoration: none;
+                       style="font-size: 11px; color: var(--text-primary); text-decoration: none;
                               font-weight: 500;">
                         查看全部 ${total} 个 →
                     </a>
@@ -366,7 +368,7 @@ async function loadStageCustomers(stageKey) {
         console.error('加载阶段客户失败', stageKey, e);
         const container = document.getElementById(`stage-customers-${stageKey}`);
         if (container) {
-            container.innerHTML = '<div style="text-align:center; padding: 12px 0; color: #ef4444; font-size: 11px;">加载失败</div>';
+            container.innerHTML = '<div style="text-align:center; padding: 12px 0; color: #D70015; font-size: 11px;">加载失败</div>';
         }
     }
 }

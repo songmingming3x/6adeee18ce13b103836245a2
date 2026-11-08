@@ -43,10 +43,14 @@ if ! command -v python3 &> /dev/null; then
     exit 1
 fi
 
-# 检查依赖是否安装
-if ! python3 -c "import flask" 2>/dev/null; then
+# 检查依赖是否安装（requirements.txt 里不止 flask：还有 python-docx / pypinyin）
+if ! python3 -c "import flask, flask_sqlalchemy, sqlalchemy, docx, pypinyin" 2>/dev/null; then
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] 正在安装依赖..." >> "$LOG_FILE"
-    python3 -m pip install flask flask-sqlalchemy --quiet 2>> "$LOG_FILE"
+    if [ -f "requirements.txt" ]; then
+        python3 -m pip install -r requirements.txt --quiet 2>> "$LOG_FILE"
+    else
+        python3 -m pip install flask flask-sqlalchemy python-docx pypinyin --quiet 2>> "$LOG_FILE"
+    fi
 fi
 
 # 启动 Flask 服务

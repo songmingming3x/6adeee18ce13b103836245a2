@@ -16,26 +16,26 @@
 <!-- 经营数据 -->
 <div class="kpi-grid" id="member-kpi">
     <div class="kpi-card">
-        <div class="kpi-icon" style="color: var(--neon-cyan);">👥</div>
+        <div class="kpi-icon" style="color: var(--text-primary);">👥</div>
         <div class="kpi-value" id="kpi-total">0</div>
         <div class="kpi-label">会员总数</div>
         <div class="kpi-sub" id="kpi-active">正常 0 / 冻结 0</div>
     </div>
     <div class="kpi-card">
-        <div class="kpi-icon" style="color: var(--neon-green);">📈</div>
-        <div class="kpi-value" id="kpi-growth" style="color: var(--neon-green);">¥0</div>
+        <div class="kpi-icon" style="color: var(--text-primary);">📈</div>
+        <div class="kpi-value" id="kpi-growth" style="color: var(--text-primary);">¥0</div>
         <div class="kpi-label">会员近 12 个月采购</div>
         <div class="kpi-sub" id="kpi-growth-window">滚动 12 个月，决定等级</div>
     </div>
     <div class="kpi-card">
-        <div class="kpi-icon" style="color: var(--neon-yellow);">✨</div>
-        <div class="kpi-value" id="kpi-points" style="color: var(--neon-yellow);">0</div>
+        <div class="kpi-icon" style="color: var(--text-primary);">✨</div>
+        <div class="kpi-value" id="kpi-points" style="color: var(--text-primary);">0</div>
         <div class="kpi-label">积分池</div>
         <div class="kpi-sub" id="kpi-points-value">可抵货款 ¥0.00</div>
     </div>
     <div class="kpi-card">
-        <div class="kpi-icon" style="color: var(--neon-pink);">🎯</div>
-        <div class="kpi-value" id="kpi-attention" style="color: var(--neon-pink);">0</div>
+        <div class="kpi-icon" style="color: var(--red-ink);">🎯</div>
+        <div class="kpi-value" id="kpi-attention" style="color: var(--text-primary);">0</div>
         <div class="kpi-label">待营销会员</div>
         <div class="kpi-sub" id="kpi-attention-sub">沉睡 0 · 流失 0</div>
     </div>
@@ -199,5 +199,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/members.js?v=member2"></script>
+<script src="{{ asset('js/members.js') }}"></script>
 {% endblock %}

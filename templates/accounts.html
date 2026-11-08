@@ -1,0 +1,199 @@
+{% extends "base.html" %}
+{% block title %}资金账户 - CRM{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">资金账户</h1>
+        <p class="page-subtitle">本公司各账户余额 · 与客户/货源方的往来流水</p>
+    </div>
+    <div style="display:flex; gap:8px;">
+        <button class="btn" onclick="openAccountModal()">＋ 新增账户</button>
+        <button class="btn btn-primary" onclick="openFlowModal('in')">＋ 记一笔</button>
+    </div>
+</div>
+
+<!-- 本公司账户 -->
+<div class="acct-section-head">
+    <span class="acct-section-title">本公司账户</span>
+    <span class="acct-section-sub" id="own-account-hint"></span>
+</div>
+<div class="acct-grid" id="own-accounts">
+    <div class="acct-skeleton"></div>
+    <div class="acct-skeleton"></div>
+</div>
+
+<!-- 外部公司账户 -->
+<div class="acct-section-head" style="margin-top: 26px;">
+    <span class="acct-section-title">外部公司账户</span>
+    <span class="acct-section-sub">客户公司 / 货源公司，公户或私户</span>
+</div>
+<div class="acct-grid" id="external-accounts"></div>
+
+<!-- 流水 -->
+<div class="card" style="margin-top: 24px;">
+    <div class="card-header" style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+        <span class="card-title" style="margin:0;">往来流水</span>
+        <span class="acct-section-sub" id="flow-summary"></span>
+        <div style="margin-left:auto; display:flex; gap:8px; align-items:center;">
+            <input type="date" class="form-input" id="flow-date-from" style="width:140px;" onchange="loadFlows(1)">
+            <span style="color:var(--text-tertiary);">~</span>
+            <input type="date" class="form-input" id="flow-date-to" style="width:140px;" onchange="loadFlows(1)">
+            <select class="form-select" id="flow-account-filter" style="width:170px;" onchange="loadFlows(1)"></select>
+            <select class="form-select" id="flow-direction-filter" style="width:120px;" onchange="loadFlows(1)">
+                <option value="">全部类型</option>
+                <option value="in">收款</option>
+                <option value="out">付款</option>
+                <option value="internal">内部调拨</option>
+            </select>
+            <button class="btn btn-sm" onclick="exportFlowsCsv()">导出 CSV</button>
+        </div>
+    </div>
+    <div class="card-body" style="padding-top: 8px;">
+        <div class="table-container">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>日期</th>
+                        <th>类型</th>
+                        <th>资金流向</th>
+                        <th style="text-align:right;">金额</th>
+                        <th>分类</th>
+                        <th>方式</th>
+                        <th>备注</th>
+                        <th style="text-align:right;">操作</th>
+                    </tr>
+                </thead>
+                <tbody id="flow-table-body"></tbody>
+            </table>
+        </div>
+        <div id="flow-pagination" class="pagination" style="margin-top: 12px;"></div>
+    </div>
+</div>
+
+<!-- 账户弹窗 -->
+<div id="account-modal" class="modal-overlay hidden" onclick="if(event.target===this) closeAccountModal()">
+    <div class="modal" style="max-width: 520px;">
+        <div class="modal-header">
+            <h3 id="account-modal-title">新增账户</h3>
+            <button class="modal-close" onclick="closeAccountModal()">✕</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label class="form-label">账户归属</label>
+                <div class="pos-segmented" id="account-kind-seg">
+                    <button class="seg active" data-kind="own" onclick="setAccountKind('own')">本公司</button>
+                    <button class="seg" data-kind="external" onclick="setAccountKind('external')">外部公司</button>
+                </div>
+            </div>
+            <div class="form-group">
+                <label class="form-label">账户名称 *</label>
+                <input type="text" class="form-input" id="acct-name" placeholder="如：平安银行 5997 / 微信收款">
+            </div>
+            <div class="form-group" id="acct-company-wrap">
+                <label class="form-label">公司名称</label>
+                <input type="text" class="form-input" id="acct-company" placeholder="外部账户对应的公司">
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label">账户性质</label>
+                    <select class="form-select" id="acct-holder">
+                        <option value="company">对公账户</option>
+                        <option value="personal">私人账户</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">开户行</label>
+                    <input type="text" class="form-input" id="acct-bank">
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label">账号 / 卡号</label>
+                    <input type="text" class="form-input" id="acct-no">
+                </div>
+                <div class="form-group" id="acct-opening-wrap">
+                    <label class="form-label">期初余额</label>
+                    <input type="number" class="form-input" id="acct-opening" step="0.01" value="0">
+                </div>
+            </div>
+            <div class="form-group">
+                <label class="form-label">备注</label>
+                <input type="text" class="form-input" id="acct-notes">
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn" onclick="closeAccountModal()">取消</button>
+            <button class="btn btn-primary" onclick="saveAccount()">保存</button>
+        </div>
+    </div>
+</div>
+
+<!-- 流水弹窗 -->
+<div id="flow-modal" class="modal-overlay hidden" onclick="if(event.target===this) closeFlowModal()">
+    <div class="modal" style="max-width: 560px;">
+        <div class="modal-header">
+            <h3 id="flow-modal-title">记一笔</h3>
+            <button class="modal-close" onclick="closeFlowModal()">✕</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <div class="pos-segmented" id="flow-direction-seg">
+                    <button class="seg active" data-dir="in" onclick="setFlowDirection('in')">收款</button>
+                    <button class="seg" data-dir="out" onclick="setFlowDirection('out')">付款</button>
+                    <button class="seg" data-dir="internal" onclick="setFlowDirection('internal')">内部调拨</button>
+                </div>
+                <p class="form-hint" id="flow-direction-hint"></p>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label">日期</label>
+                    <input type="date" class="form-input" id="flow-date">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">金额 *</label>
+                    <input type="number" class="form-input" id="flow-amount" step="0.01" min="0" placeholder="0.00">
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label" id="flow-from-label">本公司账户</label>
+                    <select class="form-select" id="flow-from"></select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" id="flow-to-label">对方账户</label>
+                    <select class="form-select" id="flow-to"></select>
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label">分类</label>
+                    <select class="form-select" id="flow-category"></select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">方式</label>
+                    <select class="form-select" id="flow-method"></select>
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label">对方单号</label>
+                    <input type="text" class="form-input" id="flow-ref" placeholder="选填">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">备注</label>
+                    <input type="text" class="form-input" id="flow-note" placeholder="选填">
+                </div>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn" onclick="closeFlowModal()">取消</button>
+            <button class="btn btn-primary" onclick="saveFlow()">保存</button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ asset('js/accounts.js') }}"></script>
+{% endblock %}

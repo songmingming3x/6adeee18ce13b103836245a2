@@ -2,145 +2,132 @@
 {% block title %}收银台 - CRM{% endblock %}
 
 {% block content %}
-<div class="pos-container">
-    <!-- 左侧：商品选择区 -->
-    <div class="pos-products">
-        <div class="pos-header">
-            <h1 class="page-title" style="font-size: 20px; margin: 0;">💰 收银台</h1>
-            <div class="pos-search-bar">
-                <input type="text" class="form-input" id="pos-search" placeholder="搜索商品名称/条码/SKU..." oninput="filterProducts()">
+<div class="pos-shell">
+    <!-- 左：商品 -->
+    <section class="pos-left">
+        <div class="pos-topbar">
+            <div>
+                <h1 class="pos-title">收银台</h1>
+                <div class="pos-hint">搜索后按 <kbd>Enter</kbd> 直接加第一个商品 · <kbd>Esc</kbd> 清空</div>
             </div>
-        </div>
-        <div class="pos-categories" id="pos-categories">
-            <!-- 动态生成分类标签 -->
-        </div>
-        <div class="pos-product-grid" id="pos-product-grid">
-            <!-- 动态生成商品卡片 -->
-        </div>
-    </div>
-
-    <!-- 右侧：购物车 + 结算 -->
-    <div class="pos-cart">
-        <div class="pos-cart-header">
-            <span style="font-weight: 600; font-size: 16px;">🛒 购物车</span>
-            <span class="pos-item-count" id="pos-item-count">0 件</span>
-        </div>
-
-        <div class="pos-cart-list" id="pos-cart-list">
-            <div class="empty-state" style="padding: 40px 20px;">
-                <div class="empty-state-icon">🛒</div>
-                <div class="empty-state-text">购物车为空<br>点击左侧商品添加</div>
+            <div class="pos-search">
+                <span class="pos-search-icon">⌕</span>
+                <input type="text" class="pos-search-input" id="pos-search"
+                       placeholder="商品名称 / 条码 / SKU"
+                       autocomplete="off" autofocus
+                       oninput="filterProducts()">
             </div>
         </div>
 
-        <div class="pos-cart-footer">
-            <!-- 客户选择 -->
-            <div class="pos-customer">
-                <label style="font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; display: block;">客户（可选）</label>
-                <div style="display: flex; gap: 8px;">
-                    <select class="form-select" id="pos-customer-select" style="flex: 1;" onchange="onPosCustomerChange()">
-                        <option value="">散客</option>
-                    </select>
-                </div>
+        <div class="pos-categories" id="pos-categories"></div>
+
+        <div class="pos-grid-scroll">
+            <div class="pos-product-grid" id="pos-product-grid"></div>
+        </div>
+    </section>
+
+    <!-- 右：购物车 + 结算 -->
+    <aside class="pos-right">
+        <div class="pos-cart-head">
+            <span class="pos-cart-title">购物车</span>
+            <span class="pos-cart-count" id="pos-item-count">0 件</span>
+            <button class="pos-clear" onclick="clearPosCart()" title="清空购物车">清空</button>
+        </div>
+
+        <div class="pos-cart-list" id="pos-cart-list"></div>
+
+        <div class="pos-checkout-panel">
+            <!-- 客户 -->
+            <div class="pos-field">
+                <label class="pos-label">客户</label>
+                <select class="pos-select" id="pos-customer-select" onchange="onPosCustomerChange()">
+                    <option value="">散客</option>
+                </select>
             </div>
 
-            <!-- 会员信息 -->
             <div id="pos-member-panel" class="pos-member-panel hidden"></div>
 
-            <!-- 金额明细 -->
-            <div class="pos-amount-row">
-                <span>商品小计</span>
-                <span id="pos-subtotal">¥0.00</span>
-            </div>
-            <div class="pos-amount-row">
-                <span>整单折扣</span>
-                <div style="display: flex; align-items: center; gap: 6px;">
-                    <input type="number" class="form-input" id="pos-discount" value="0" min="0" max="100" 
-                           style="width: 60px; padding: 4px 8px; font-size: 13px; text-align: right;"
-                           oninput="calculateTotal()">
-                    <span style="font-size: 12px;">%</span>
+            <!-- 金额 -->
+            <div class="pos-sums">
+                <div class="pos-sum-row">
+                    <span>小计</span>
+                    <span id="pos-subtotal">¥0.00</span>
+                </div>
+                <div class="pos-sum-row">
+                    <span>整单折扣</span>
+                    <span class="pos-discount-ctl">
+                        <input type="number" id="pos-discount" value="0" min="0" max="100"
+                               inputmode="decimal" oninput="calculateTotal()">
+                        <em>%</em>
+                    </span>
+                </div>
+                <div class="pos-sum-row" id="pos-member-discount-row" style="display:none;">
+                    <span>会员折扣 <span id="pos-member-level-tag" class="pos-badge"></span></span>
+                    <span id="pos-member-discount">-¥0.00</span>
+                </div>
+                <div class="pos-sum-row" id="pos-member-pay-row" style="display:none;">
+                    <span>余额抵扣</span>
+                    <span id="pos-member-pay">¥0.00</span>
                 </div>
             </div>
-            <div class="pos-amount-row" id="pos-member-discount-row" style="display: none;">
-                <span>会员折扣 <span id="pos-member-level-tag" style="font-size: 11px;"></span></span>
-                <span id="pos-member-discount" style="color: var(--neon-green);">-¥0.00</span>
-            </div>
-            <div class="pos-amount-row" id="pos-member-pay-row" style="display: none;">
-                <span>会员余额抵扣</span>
-                <span id="pos-member-pay" style="color: var(--neon-cyan);">¥0.00</span>
+
+            <div class="pos-total-block">
+                <div class="pos-total-label">应收</div>
+                <div class="pos-total-value" id="pos-total">¥0.00</div>
             </div>
 
-            <div class="pos-amount-row pos-total">
-                <span style="font-size: 16px; font-weight: 700;">应收金额</span>
-                <span id="pos-total" style="font-size: 24px; font-weight: 700; color: var(--neon-pink);">¥0.00</span>
-            </div>
-
-            <label class="pos-use-balance hidden" id="pos-use-balance-wrap">
+            <label class="pos-using-balance hidden" id="pos-use-balance-wrap">
                 <input type="checkbox" id="pos-use-balance" checked onchange="calculateTotal()">
-                <span>使用会员余额支付（不足部分走所选支付方式）</span>
+                <span>用会员余额支付（不足部分走下方支付方式）</span>
             </label>
 
-            <!-- 支付方式 -->
-            <div class="pos-pay-methods">
-                <button class="pay-btn active" data-method="cash" onclick="selectPayMethod('cash')">
-                    💵 现金
-                </button>
-                <button class="pay-btn" data-method="wechat" onclick="selectPayMethod('wechat')">
-                    💚 微信
-                </button>
-                <button class="pay-btn" data-method="alipay" onclick="selectPayMethod('alipay')">
-                    💙 支付宝
-                </button>
-                <button class="pay-btn" data-method="card" onclick="selectPayMethod('card')">
-                    💳 刷卡
-                </button>
+            <!-- 支付方式：分段控件 -->
+            <div class="pos-segmented" id="pos-pay-methods">
+                <button class="seg active" data-method="cash" onclick="selectPayMethod('cash')">现金</button>
+                <button class="seg" data-method="wechat" onclick="selectPayMethod('wechat')">微信</button>
+                <button class="seg" data-method="alipay" onclick="selectPayMethod('alipay')">支付宝</button>
+                <button class="seg" data-method="card" onclick="selectPayMethod('card')">刷卡</button>
             </div>
 
-            <!-- 现金找零 -->
-            <div class="pos-cash-change" id="pos-cash-change">
-                <div style="display: flex; align-items: center; gap: 8px;">
-                    <span style="font-size: 13px; color: var(--text-secondary);" id="pos-cash-label">实收金额</span>
-                    <input type="number" class="form-input" id="pos-cash-received" value="0" min="0" step="0.01"
-                           style="flex: 1; padding: 6px 10px; text-align: right;"
-                           oninput="calculateChange()">
+            <div class="pos-cash" id="pos-cash-change">
+                <div class="pos-cash-row">
+                    <span class="pos-label" id="pos-cash-label">实收</span>
+                    <input type="number" class="pos-cash-input" id="pos-cash-received" value="0" min="0" step="0.01"
+                           inputmode="decimal" oninput="calculateChange()">
                 </div>
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 8px;">
-                    <span style="font-size: 13px; color: var(--text-secondary);">找零</span>
-                    <span id="pos-change" style="font-size: 18px; font-weight: 700; color: var(--neon-green);">¥0.00</span>
+                <div class="pos-cash-quick" id="pos-cash-quick"></div>
+                <div class="pos-change-row">
+                    <span>找零</span>
+                    <strong id="pos-change">¥0.00</strong>
                 </div>
             </div>
 
-            <!-- 结算按钮 -->
-            <button class="btn btn-primary pos-checkout-btn" id="pos-checkout-btn" onclick="checkout()" disabled>
-                💰 确认收款
+            <button class="pos-checkout" id="pos-checkout-btn" onclick="checkout()" disabled>
+                <span id="pos-checkout-label">收款</span>
+                <kbd>⌘↵</kbd>
             </button>
         </div>
-    </div>
+    </aside>
 </div>
 
-<!-- 收银成功弹窗 -->
+<!-- 收款成功 -->
 <div id="pos-success-modal" class="modal-overlay hidden" onclick="if(event.target===this) closePosSuccess()">
-    <div class="modal pos-success-modal" style="text-align: center; max-width: 360px;">
-        <div class="modal-header">
-            <h3 style="color: var(--neon-green);">✅ 收款成功</h3>
+    <div class="modal pos-success" style="text-align:center; max-width:380px;">
+        <div class="pos-success-icon">✓</div>
+        <div class="pos-success-title">收款成功</div>
+        <div id="pos-success-amount" class="pos-success-amount">¥0.00</div>
+        <div id="pos-success-change-row" class="pos-success-line">
+            找零 <strong id="pos-success-change">¥0.00</strong>
         </div>
-        <div class="modal-body" style="padding: 24px;">
-            <div style="font-size: 36px; margin-bottom: 16px;">🎯</div>
-            <div style="font-size: 14px; color: var(--text-secondary); margin-bottom: 8px;">订单号</div>
-            <div id="pos-success-order-no" style="font-size: 20px; font-weight: 700; font-family: var(--font-mono); color: var(--neon-cyan); margin-bottom: 16px;">-</div>
-            <div style="font-size: 14px; color: var(--text-secondary); margin-bottom: 4px;">收款金额</div>
-            <div id="pos-success-amount" style="font-size: 32px; font-weight: 700; color: var(--neon-pink); margin-bottom: 12px;">¥0.00</div>
-            <div id="pos-success-member-row" class="hidden" style="font-size: 12px; color: var(--neon-cyan); margin-bottom: 20px; font-family: var(--font-mono);">
-                会员余额抵扣 <span id="pos-success-member">¥0.00</span> · 卡内剩余 <span id="pos-success-balance">¥0.00</span>
-            </div>
-            <button class="btn btn-primary" style="width: 100%;" onclick="closePosSuccess()">
-                继续收银
-            </button>
+        <div class="pos-success-line" id="pos-success-member-row">
+            余额抵扣 <span id="pos-success-member">¥0.00</span> · 卡内剩余 <span id="pos-success-balance">¥0.00</span>
         </div>
+        <div class="pos-success-no">订单号 <span id="pos-success-order-no">-</span></div>
+        <button class="pos-success-btn" onclick="closePosSuccess()">继续收银（Enter）</button>
     </div>
 </div>
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/cashier.js?v=pos2"></script>
+<script src="{{ asset('js/cashier.js') }}"></script>
 {% endblock %}
