@@ -3,6 +3,18 @@
 一个面向个人/小团队的全功能 CRM，Flask + SQLite 单体应用，Apple 毛玻璃（浅色）风格 UI，中文界面。
 覆盖「客户 → 商机 → 合同 → 订单 → 收银 → 物流」的完整链路，并内置会员储值体系。
 
+# git
+```
+拉取（本地有未推送提交时建议用 rebase，避免多余合并节点）：
+git pull --rebase origin main
+普通合并方式则是：
+git pull origin main
+推送：
+git push origin main`
+
+```
+
+   
 ## 快速开始
 
 ```bash
