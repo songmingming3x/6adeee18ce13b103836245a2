@@ -120,3 +120,119 @@ def test_money_precision(client, db):
     detail = client.get(f'/api/orders/{order["id"]}').get_json()
     assert detail['total_amount'] == 59.97
     assert detail['items'][0]['subtotal'] == 59.97
+
+
+def test_order_rejects_invalid_input(client, db):
+    customer = create_customer(client, '校验客户')
+    product = create_product(client, name='校验商品', price=100, stock=10, sku='TST-VALID')
+
+    # 全部明细非法时，不能落一张 0 元空订单
+    resp = client.post('/api/orders', json={
+        'customer_id': customer['id'],
+        'items': [{'product_id': product['id'], 'quantity': 0}],
+    })
+    assert resp.status_code == 400
+
+    # 负单价会把订单总额算成负数
+    resp = client.post('/api/orders', json={
+        'customer_id': customer['id'],
+        'items': [{'product_id': product['id'], 'quantity': 1, 'unit_price': -50}],
+    })
+    assert resp.status_code == 400
+
+    # 折扣不能为负，也不能超过商品金额
+    resp = client.post('/api/orders', json={
+        'customer_id': customer['id'],
+        'items': [{'product_id': product['id'], 'quantity': 1}],
+        'discount': -1,
+    })
+    assert resp.status_code == 400
+
+
+def test_followups_endpoint_works(client, db):
+    customer = create_customer(client, '跟进客户')
+
+    created = client.post('/api/followups', json={
+        'customer_id': customer['id'],
+        'title': '电话回访',
+    })
+    assert created.status_code == 201, created.get_data(as_text=True)
+
+    listed = client.get('/api/followups')
+    assert listed.status_code == 200
+    assert [f['title'] for f in listed.get_json()['followups']] == ['电话回访']
+
+
+def test_batch_in_uses_each_items_unit_price(client, db):
+    from models import StockMovement
+
+    p1 = create_product(client, name='批量A', price=100, stock=0, sku='TST-BATCH-A')
+    p2 = create_product(client, name='批量B', price=200, stock=0, sku='TST-BATCH-B')
+
+    resp = client.post('/api/products/batch-in', json={'items': [
+        {'sku': 'TST-BATCH-A', 'quantity': 2, 'unit_price': 10},
+        {'sku': 'TST-BATCH-B', 'quantity': 3, 'unit_price': 100},
+    ]})
+    assert resp.status_code == 200, resp.get_data(as_text=True)
+
+    movements = StockMovement.query.filter(
+        StockMovement.product_id.in_([p1['id'], p2['id']])
+    ).all()
+    prices = {m.product_id: float(m.unit_price) for m in movements}
+    assert prices == {p1['id']: 10.0, p2['id']: 100.0}
+
+
+def test_concurrent_advance_deducts_stock_once(app, client, db):
+    """两个并发发货请求，只能有一个成功，库存只扣一次、运单只建一张。"""
+    import threading
+
+    from models import Order, Shipment
+
+    customer = create_customer(client, '并发客户')
+    product = create_product(client, name='并发商品', price=100, stock=10, sku='TST-RACE')
+    order = create_order(client, customer['id'], product['id'], quantity=3)
+    oid = order['id']
+    assert _advance(client, oid).status_code == 200  # pending -> confirmed
+
+    barrier = threading.Barrier(2)
+    results = []
+
+    def worker():
+        thread_client = app.test_client()
+        barrier.wait()
+        results.append(thread_client.post(f'/api/orders/{oid}/advance', json={}).status_code)
+
+    threads = [threading.Thread(target=worker) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert sorted(results) == [200, 409], results
+    assert client.get(f'/api/products/{product["id"]}').get_json()['stock'] == 7
+    assert Order.query.get(oid).status == 'shipped'
+    assert Shipment.query.filter_by(order_id=oid).count() == 1
+
+
+def test_shipped_order_amount_is_locked(client, db):
+    """已发货订单不能再改商品明细/折扣/运费，但联系人地址仍可修改。"""
+    customer = create_customer(client, '锁单客户')
+    product = create_product(client, name='锁单商品', price=100, stock=10, sku='TST-LOCK')
+    order = create_order(client, customer['id'], product['id'], quantity=3)
+    oid = order['id']
+    assert _advance(client, oid).status_code == 200
+    assert _advance(client, oid).status_code == 200  # 发货
+
+    assert client.put(f'/api/orders/{oid}', json={'discount': 1}).status_code == 400
+    assert client.put(f'/api/orders/{oid}', json={'shipping_fee': 5}).status_code == 400
+    assert client.put(f'/api/orders/{oid}', json={
+        'items': [{'product_id': product['id'], 'quantity': 1}],
+    }).status_code == 400
+
+    resp = client.put(f'/api/orders/{oid}', json={
+        'shipping_address': '新地址', 'discount': 0, 'shipping_fee': 0,
+    })
+    assert resp.status_code == 200, resp.get_data(as_text=True)
+    detail = client.get(f'/api/orders/{oid}').get_json()
+    assert detail['shipping_address'] == '新地址'
+    assert detail['total_amount'] == 300.0

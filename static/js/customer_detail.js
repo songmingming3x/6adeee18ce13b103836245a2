@@ -1111,9 +1111,7 @@ function openAddInteractionModal() {
     openModal('添加互动记录', content, footer);
 
     // 默认当前时间
-    const now = new Date();
-    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
-    document.getElementById('int-date').value = now.toISOString().slice(0, 16);
+    document.getElementById('int-date').value = localDateTimeValue();
 }
 
 function saveInteraction() {
@@ -2336,11 +2334,17 @@ function exportStatement() {
         ['逾期金额', s.overdue],
         ['账单生成时间', new Date().toLocaleString('zh-CN')],
     ];
-    const csv = '\ufeff' + rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+    // 防止 CSV 公式注入：Excel 会把 = + - @ 开头的单元格当公式执行
+    const csvCell = v => {
+        let text = String(v ?? '');
+        if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
+        return `"${text.replace(/"/g, '""')}"`;
+    };
+    const csv = '\ufeff' + rows.map(r => r.map(csvCell).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `对账单-${_statement.customer.name}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `对账单-${_statement.customer.name}-${localDateValue()}.csv`;
     a.click();
     URL.revokeObjectURL(a.href);
 }

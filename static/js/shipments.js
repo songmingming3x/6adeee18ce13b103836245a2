@@ -673,9 +673,7 @@ async function createShipment() {
 // ========== 添加轨迹 ==========
 
 function openAddEventModal() {
-    const now = new Date();
-    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
-    document.getElementById('event-time').value = now.toISOString().slice(0, 16);
+    document.getElementById('event-time').value = localDateTimeValue();
     document.getElementById('event-location').value = '';
     document.getElementById('event-description').value = '';
     document.getElementById('add-event-modal').classList.remove('hidden');

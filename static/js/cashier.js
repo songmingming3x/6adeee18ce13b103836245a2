@@ -27,6 +27,8 @@ function bindPosKeys() {
 
     document.addEventListener('keydown', (e) => {
         const search = document.getElementById('pos-search');
+        // 已离开收银台页面时不再响应快捷键
+        if (!search) return;
         const successOpen = !document.getElementById('pos-success-modal')?.classList.contains('hidden');
 
         if (successOpen) {
@@ -206,7 +208,7 @@ function renderPosCategories() {
     container.innerHTML = `
         <button class="pos-cat-btn ${!cur ? 'active' : ''}" onclick="filterPosCategory('')">全部</button>
         ${window._posAllCategories.map(c => `
-            <button class="pos-cat-btn ${cur === c ? 'active' : ''}" onclick="filterPosCategory('${escapeHtml(c)}')">${escapeHtml(c)}</button>
+            <button class="pos-cat-btn ${cur === c ? 'active' : ''}" data-cat="${encodeURIComponent(c)}" onclick="filterPosCategory(decodeURIComponent(this.dataset.cat))">${escapeHtml(c)}</button>
         `).join('')}
     `;
 }
@@ -240,6 +242,8 @@ function renderPosProducts() {
     });
 
     if (list.length === 0) {
+        // 清空可见列表，避免回车把上一次搜索的第一个商品加进购物车
+        window._posVisible = [];
         grid.innerHTML = `
             <div class="empty-state" style="grid-column: 1 / -1;">
                 <div class="empty-state-icon">🔍</div>
@@ -354,7 +358,8 @@ function renderPosCart() {
 // 计算总金额（整单折扣 + 会员等级折扣 + 会员余额抵扣）
 function calculatePosTotal() {
     const subtotal = window._posCart.reduce((sum, i) => sum + i.price * i.quantity, 0);
-    const discountPct = parseFloat(document.getElementById('pos-discount')?.value || 0) || 0;
+    const rawDiscountPct = parseFloat(document.getElementById('pos-discount')?.value || 0) || 0;
+    const discountPct = Math.min(100, Math.max(0, rawDiscountPct));
     const discountAmt = Math.round(subtotal * discountPct / 100 * 100) / 100;
     const afterManual = Math.round((subtotal - discountAmt) * 100) / 100;
 
@@ -408,6 +413,8 @@ function selectPosPayMethod(method) {
     if (cashEl) {
         cashEl.style.display = method === 'cash' ? 'block' : 'none';
     }
+    // 切回现金时按当前输入重算找零，避免沿用切换前的旧值
+    calculatePosChange();
 }
 
 // 计算找零
@@ -449,10 +456,12 @@ async function posCheckout() {
     }
 
     const btn = document.getElementById('pos-checkout-btn');
+    if (!btn) return;
     btn.disabled = true;
     btn.textContent = '处理中...';
 
-    const discountPct = parseFloat(document.getElementById('pos-discount')?.value || 0) || 0;
+    const discountPct = Math.min(100, Math.max(0,
+        parseFloat(document.getElementById('pos-discount')?.value || 0) || 0));
     const customerId = document.getElementById('pos-customer-select')?.value || null;
     const cashReceived = window._posPayMethod === 'cash'
         ? parseFloat(document.getElementById('pos-cash-received')?.value || 0)

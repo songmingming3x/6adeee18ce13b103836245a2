@@ -907,7 +907,7 @@ function openItemsEditModal() {
     ).join('');
 
     const itemsRows = items.map((item, idx) => `
-        <tr data-idx="${idx}">
+        <tr data-idx="${idx}" data-unit-price="${item.unit_price}">
             <td style="padding: 6px; width: 45%;">
                 <select class="form-select edit-item-product" style="font-size: 12px; padding: 6px 10px;" onchange="updateItemSubtotal(this)">
                     <option value="">选择产品</option>
@@ -954,11 +954,11 @@ function openItemsEditModal() {
             <div class="form-row">
                 <div class="form-group">
                     <label class="form-label">折扣金额</label>
-                    <input type="number" class="form-input" id="edit-discount" value="${orderData.discount || 0}" step="0.01" min="0">
+                    <input type="number" class="form-input" id="edit-discount" value="${orderData.discount || 0}" step="0.01" min="0" oninput="recalcEditTotal()">
                 </div>
                 <div class="form-group">
                     <label class="form-label">运费</label>
-                    <input type="number" class="form-input" id="edit-shipping-fee" value="${orderData.shipping_fee || 0}" step="0.01" min="0">
+                    <input type="number" class="form-input" id="edit-shipping-fee" value="${orderData.shipping_fee || 0}" step="0.01" min="0" oninput="recalcEditTotal()">
                 </div>
             </div>
         </div>
@@ -981,6 +981,7 @@ function addEditItem() {
     ).join('');
 
     const tr = document.createElement('tr');
+    tr.dataset.unitPrice = '0';
     tr.innerHTML = `
         <td style="padding: 6px; width: 45%;">
             <select class="form-select edit-item-product" style="font-size: 12px; padding: 6px 10px;" onchange="updateItemSubtotal(this)">
@@ -1014,17 +1015,16 @@ function updateItemSubtotal(el) {
     const tr = el.closest('tr');
     if (!tr) return;
 
-    const productSelect = tr.querySelector('.edit-item-product');
-    const qtyInput = tr.querySelector('.edit-item-qty');
     const priceSpan = tr.querySelector('.edit-item-price');
+    if (!priceSpan) return;
 
-    if (!productSelect || !qtyInput || !priceSpan) return;
-
-    const selectedOption = productSelect.options[productSelect.selectedIndex];
-    const price = selectedOption && selectedOption.dataset.price ? parseFloat(selectedOption.dataset.price) : 0;
-    const qty = parseInt(qtyInput.value) || 1;
-
-    priceSpan.textContent = `¥${(price * qty).toFixed(2)}`;
+    // 只有切换产品时才更新单价；改数量保留原成交价，不能覆盖成目录价
+    if (el.classList.contains('edit-item-product')) {
+        const selectedOption = el.options[el.selectedIndex];
+        const price = selectedOption && selectedOption.dataset.price ? parseFloat(selectedOption.dataset.price) : 0;
+        tr.dataset.unitPrice = price;
+        priceSpan.textContent = `¥${price.toFixed(2)}`;
+    }
     recalcEditTotal();
 }
 
@@ -1038,11 +1038,10 @@ function recalcEditTotal() {
 
     let subtotal = 0;
     tbody.querySelectorAll('tr').forEach(tr => {
-        const priceSpan = tr.querySelector('.edit-item-price');
-        if (priceSpan) {
-            const val = parseFloat(priceSpan.textContent.replace('¥', '')) || 0;
-            subtotal += val;
-        }
+        const unitPrice = parseFloat(tr.dataset.unitPrice) || 0;
+        const qtyInput = tr.querySelector('.edit-item-qty');
+        const qty = parseInt(qtyInput ? qtyInput.value : 1) || 1;
+        subtotal += unitPrice * qty;
     });
 
     const discount = parseFloat(discountEl ? discountEl.value : 0) || 0;
@@ -1070,8 +1069,7 @@ async function saveItemsEdit() {
             return;
         }
 
-        const selectedOption = productSelect.options[productSelect.selectedIndex];
-        const unitPrice = selectedOption && selectedOption.dataset.price ? parseFloat(selectedOption.dataset.price) : 0;
+        const unitPrice = parseFloat(tr.dataset.unitPrice) || 0;
 
         items.push({
             product_id: productId,
@@ -1558,12 +1556,6 @@ function openPaymentModal() {
 
 function closePaymentModal() {
     document.getElementById('payment-modal').classList.add('hidden');
-}
-
-function localDateTimeValue() {
-    const d = new Date();
-    const pad = n => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 async function submitPayment() {

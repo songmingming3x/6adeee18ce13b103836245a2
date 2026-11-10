@@ -454,7 +454,7 @@ function renderMemberDetail(m) {
             <div><span>近 12 月采购额</span><strong>¥${fmtMoney(g.amount)}</strong></div>
             <div><span>订单数</span><strong>${g.orders || 0} 单</strong></div>
             <div><span>客单价</span><strong>¥${fmtMoney(g.avg_order)}</strong></div>
-            <div><span>最近采购</span><strong>${g.last_order_at ? formatDate(g.last_order_at) + `（${g.days_since_last} 天前）` : '从未采购'}</strong></div>
+            <div><span>最近采购</span><strong>${g.last_order_at ? formatDateOnly(g.last_order_at) + `（${g.days_since_last} 天前）` : '从未采购'}</strong></div>
         </div>
 
         <div class="segment-advice" style="border-left-color: ${seg.color};">
@@ -505,7 +505,7 @@ function formatDateTime(value) {
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function formatDate(value) {
+function formatDateOnly(value) {
     if (!value) return '-';
     return String(value).substring(0, 10);
 }

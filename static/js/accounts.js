@@ -267,7 +267,7 @@ function setFlowDirection(dir) {
 }
 
 function openFlowModal(dir = 'in') {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDateValue();
     const dateEl = document.getElementById('flow-date');
     if (dateEl) dateEl.value = today;
     ['flow-amount', 'flow-ref', 'flow-note'].forEach(id => {

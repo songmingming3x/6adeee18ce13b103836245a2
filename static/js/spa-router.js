@@ -49,10 +49,11 @@ const SpaRouter = (() => {
             navigateTo(link.getAttribute('href'));
         });
 
-        // 浏览器前进后退
+        // 浏览器前进后退（首次进入的页面没有 state，回退到当前地址）
         window.addEventListener('popstate', (e) => {
-            if (e.state && e.state.url) {
-                loadPage(e.state.url, false);
+            const url = (e.state && e.state.url) || (location.pathname + location.search);
+            if (url && url !== currentPageKey) {
+                loadPage(url, false);
             }
         });
 

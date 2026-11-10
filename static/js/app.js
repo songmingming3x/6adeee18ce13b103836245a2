@@ -160,6 +160,17 @@ function formatDate(dateStr) {
     return d.toLocaleDateString('zh-CN');
 }
 
+// 本地时间格式化（不能直接用 toISOString，它按 UTC 输出，北京时间会差 8 小时）
+function localDateValue(date = new Date()) {
+    const pad = n => String(n).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function localDateTimeValue(date = new Date()) {
+    const pad = n => String(n).padStart(2, '0');
+    return `${localDateValue(date)}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 // 加载统计数据
 async function loadStats() {
     try {

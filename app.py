@@ -1,4 +1,5 @@
 import os
+import math
 from datetime import datetime, timedelta, date
 from demo_seed import seed_demo_data
 from flask import (Flask, render_template, request, jsonify, redirect, url_for,
@@ -435,7 +436,13 @@ def create_app():
         if sales_stage:
             query = query.filter(Customer.sales_stage == sales_stage)
 
-        # 排序
+        # 排序（白名单，避免把关系/查询属性传给 asc/desc 触发 500）
+        sortable = {
+            'id', 'name', 'company', 'status', 'sales_stage', 'priority',
+            'estimated_value', 'created_at', 'updated_at', 'last_contact_at',
+        }
+        if sort_by not in sortable:
+            sort_by = 'created_at'
         if hasattr(Customer, sort_by):
             col = getattr(Customer, sort_by)
             if sort_order == 'asc':
@@ -582,6 +589,8 @@ def create_app():
             ReturnItem.order_id.in_(db.session.query(Order.id).filter_by(customer_id=customer_id))
         ).count()
         has_member = Member.query.filter_by(customer_id=customer_id).first() is not None
+        account_count = Account.query.filter_by(customer_id=customer_id).count()
+        fund_flow_count = FundFlow.query.filter_by(customer_id=customer_id).count()
 
         blockers = []
         if order_count:
@@ -594,6 +603,10 @@ def create_app():
             blockers.append(f'{return_count} 笔退货')
         if has_member:
             blockers.append('1 张会员卡')
+        if account_count:
+            blockers.append(f'{account_count} 个资金账户')
+        if fund_flow_count:
+            blockers.append(f'{fund_flow_count} 条资金流水')
         if blockers:
             return jsonify({
                 'error': f'该客户存在 {"、".join(blockers)}，无法删除。'
@@ -928,7 +941,12 @@ def create_app():
         """更新标签"""
         tag = Tag.query.get_or_404(tag_id)
         data = request.get_json()
-        tag.name = data.get('name', tag.name)
+        name = (data.get('name') or '').strip()
+        if not name:
+            return jsonify({'error': '标签名称不能为空'}), 400
+        if name != tag.name and Tag.query.filter(Tag.name == name, Tag.id != tag_id).first():
+            return jsonify({'error': '标签名称已存在'}), 400
+        tag.name = name
         tag.color = data.get('color', tag.color)
         db.session.commit()
         return jsonify(tag.to_dict())
@@ -1000,8 +1018,12 @@ def create_app():
         # 生成物流单号（如果没提供）
         tracking_number = data.get('tracking_number', '').strip()
         if not tracking_number:
-            from datetime import datetime as dt
-            tracking_number = f"CRM{dt.utcnow().strftime('%Y%m%d%H%M%S')}{customer_id}"
+            import secrets
+            tracking_number = f"CRM{now_cn().strftime('%Y%m%d%H%M%S')}{customer_id}{secrets.token_hex(2).upper()}"
+
+        cost = _parse_amount(data.get('cost', 0) or 0)
+        if cost is None or cost < 0:
+            return jsonify({'error': '运费必须是非负数字'}), 400
 
         shipment = Shipment(
             customer_id=customer_id,
@@ -1009,7 +1031,7 @@ def create_app():
             carrier=data.get('carrier', ''),
             content=data.get('content', ''),
             status=data.get('status', 'pending'),
-            cost=float(data.get('cost', 0) or 0),
+            cost=cost,
             currency=data.get('currency', 'CNY'),
             notes=data.get('notes', ''),
         )
@@ -1319,6 +1341,28 @@ def create_app():
         """创建新产品"""
         data = request.get_json()
 
+        if not (data.get('name') or '').strip():
+            return jsonify({'error': '产品名称不能为空'}), 400
+
+        money_labels = {
+            'weight': '重量', 'cost_price': '成本价', 'list_price': '标价',
+            'selling_price': '售价', 'discount': '折扣',
+        }
+        numeric = {}
+        for field, label in money_labels.items():
+            value = _parse_amount(data.get(field, 0) or 0)
+            if value is None or value < 0:
+                return jsonify({'error': f'{label}必须是非负数字'}), 400
+            numeric[field] = value
+        for field, label in (('stock', '库存'), ('safety_stock', '安全库存')):
+            try:
+                value = int(data.get(field, 0) or 0)
+            except (TypeError, ValueError):
+                return jsonify({'error': f'{label}必须是非负整数'}), 400
+            if value < 0:
+                return jsonify({'error': f'{label}不能为负数'}), 400
+            numeric[field] = value
+
         # 自动生成 SKU（加随机后缀：同一秒内连续建多个产品时，纯时间戳会撞车）
         sku = (data.get('sku') or '').strip()
         if not sku:
@@ -1338,16 +1382,16 @@ def create_app():
             color=data.get('color', ''),
             unit=data.get('unit', '件'),
             barcode=data.get('barcode', ''),
-            weight=float(data.get('weight', 0) or 0),
+            weight=numeric['weight'],
             dimensions=data.get('dimensions', ''),
             origin=data.get('origin', ''),
             supplier=data.get('supplier', ''),
-            cost_price=float(data.get('cost_price', 0) or 0),
-            list_price=float(data.get('list_price', 0) or 0),
-            selling_price=float(data.get('selling_price', 0) or 0),
-            discount=float(data.get('discount', 0) or 0),
-            stock=int(data.get('stock', 0) or 0),
-            safety_stock=int(data.get('safety_stock', 0) or 0),
+            cost_price=numeric['cost_price'],
+            list_price=numeric['list_price'],
+            selling_price=numeric['selling_price'],
+            discount=numeric['discount'],
+            stock=numeric['stock'],
+            safety_stock=numeric['safety_stock'],
             status=data.get('status', 'active'),
             description=data.get('description', ''),
             notes=data.get('notes', ''),
@@ -1390,12 +1434,21 @@ def create_app():
         # 数字字段
         for field in ['cost_price', 'list_price', 'selling_price', 'discount', 'weight']:
             if field in data:
-                setattr(product, field, float(data[field] or 0))
+                value = _parse_amount(data[field] or 0)
+                if value is None or value < 0:
+                    return jsonify({'error': f'{field} 必须是非负数字'}), 400
+                setattr(product, field, value)
 
         # 整数字段
         for field in ['safety_stock']:
             if field in data:
-                setattr(product, field, int(data[field] or 0))
+                try:
+                    value = int(data[field] or 0)
+                except (TypeError, ValueError):
+                    return jsonify({'error': '安全库存必须是非负整数'}), 400
+                if value < 0:
+                    return jsonify({'error': '安全库存不能为负数'}), 400
+                setattr(product, field, value)
 
         # SKU 检查
         if 'sku' in data and data['sku'] != product.sku:
@@ -1433,6 +1486,9 @@ def create_app():
         Expense.query.filter_by(product_id=product_id).update(
             {'product_id': None}, synchronize_session=False
         )
+        CustomerPrice.query.filter_by(product_id=product_id).update(
+            {'product_id': None}, synchronize_session=False
+        )
         StockMovement.query.filter_by(product_id=product_id).delete()
         db.session.delete(product)
         db.session.commit()
@@ -1458,8 +1514,13 @@ def create_app():
         data = request.get_json()
 
         movement_type = data.get('movement_type', 'in')
-        quantity = int(data.get('quantity', 0) or 0)
-        unit_price = float(data.get('unit_price', 0) or 0)
+        try:
+            quantity = int(data.get('quantity', 0) or 0)
+        except (TypeError, ValueError):
+            return jsonify({'error': '数量必须是整数'}), 400
+        unit_price = _parse_amount(data.get('unit_price', 0) or 0)
+        if unit_price is None or unit_price < 0:
+            return jsonify({'error': '单价必须是非负数字'}), 400
         reason = data.get('reason', '')
         operator = data.get('operator', '')
         reference_no = data.get('reference_no', '')
@@ -1613,8 +1674,11 @@ def create_app():
         # 先校验所有产品是否存在
         sku_map = {}
         for item in items:
-            sku = item.get('sku', '').strip()
-            qty = int(item.get('quantity', 0) or 0)
+            sku = (item.get('sku') or '').strip()
+            try:
+                qty = int(item.get('quantity', 0) or 0)
+            except (TypeError, ValueError):
+                qty = 0
             if not sku:
                 results['failed'].append({
                     'sku': sku,
@@ -1639,17 +1703,30 @@ def create_app():
                 })
                 continue
 
+            try:
+                unit_price = float(item.get('unit_price', 0) or 0)
+            except (TypeError, ValueError):
+                unit_price = 0
+            if not math.isfinite(unit_price) or unit_price < 0:
+                results['failed'].append({
+                    'sku': sku,
+                    'quantity': qty,
+                    'error': '单价必须是非负数字'
+                })
+                continue
+
             if sku in sku_map:
-                # 同 SKU 累加
+                # 同 SKU 累加数量，单价以最后一条有效记录为准
                 sku_map[sku]['quantity'] += qty
+                sku_map[sku]['unit_price'] = unit_price
             else:
-                sku_map[sku] = {'product': product, 'quantity': qty}
+                sku_map[sku] = {'product': product, 'quantity': qty, 'unit_price': unit_price}
 
         # 执行入库
         for sku, info in sku_map.items():
             product = info['product']
             qty = info['quantity']
-            unit_price = float(items[0].get('unit_price', 0) or 0) if items else 0
+            unit_price = info['unit_price']
 
             try:
                 movement = _apply_stock_movement(
@@ -1915,6 +1992,13 @@ def create_app():
         # 这里用 _next_doc_no 取真实最大序号 +1，并在唯一索引冲突时重试。
         prefix = f'ORD{now_cn().strftime("%Y%m%d")}'
 
+        discount = _parse_amount(data.get('discount', 0) or 0)
+        shipping_fee = _parse_amount(data.get('shipping_fee', 0) or 0)
+        if discount is None or discount < 0:
+            return jsonify({'error': '折扣金额必须是非负数字'}), 400
+        if shipping_fee is None or shipping_fee < 0:
+            return jsonify({'error': '运费必须是非负数字'}), 400
+
         order = None
         for _attempt in range(5):
             order = Order(
@@ -1923,8 +2007,8 @@ def create_app():
                 contact_name=data.get('contact_name') or customer.name,
                 contact_phone=data.get('contact_phone') or customer.phone,
                 shipping_address=data.get('shipping_address') or customer.address,
-                discount=float(data.get('discount', 0) or 0),
-                shipping_fee=float(data.get('shipping_fee', 0) or 0),
+                discount=discount,
+                shipping_fee=shipping_fee,
                 notes=data.get('notes', ''),
                 status='pending',
                 order_date=now_cn(),
@@ -1943,9 +2027,14 @@ def create_app():
 
         # 添加订单项并计算金额
         subtotal = 0
+        item_count = 0
         for item_data in items_data:
             product_id = item_data.get('product_id')
-            quantity = int(item_data.get('quantity', 1))
+            try:
+                quantity = int(item_data.get('quantity', 1))
+            except (TypeError, ValueError):
+                db.session.rollback()
+                return jsonify({'error': '商品数量必须是整数'}), 400
             if not product_id or quantity <= 0:
                 continue
 
@@ -1955,7 +2044,13 @@ def create_app():
                 return jsonify({'error': f'产品ID {product_id} 不存在'}), 400
 
             # 使用传入的单价或产品售价
-            unit_price = float(item_data.get('unit_price', product.selling_price) or product.selling_price)
+            unit_price = _parse_amount(item_data.get('unit_price', product.selling_price))
+            if unit_price is None:
+                unit_price = _parse_amount(product.selling_price)
+            if unit_price is None or unit_price < 0:
+                db.session.rollback()
+                return jsonify({'error': '商品单价必须是非负数字'}), 400
+
             item_subtotal = round(unit_price * quantity, 2)
             subtotal = round(subtotal + item_subtotal, 2)
 
@@ -1970,6 +2065,15 @@ def create_app():
                 subtotal=item_subtotal,
             )
             db.session.add(order_item)
+            item_count += 1
+
+        if not item_count:
+            db.session.rollback()
+            return jsonify({'error': '订单中至少需要一件有效商品'}), 400
+
+        if order.discount > subtotal:
+            db.session.rollback()
+            return jsonify({'error': '折扣金额不能超过商品金额'}), 400
 
         # 计算总金额
         order.subtotal = subtotal
@@ -2034,7 +2138,9 @@ def create_app():
         prefix = f'ORD{now_cn().strftime("%Y%m%d")}'
 
         # 折扣处理（百分比）
-        discount_percent = float(data.get('discount_percent', 0) or 0)
+        discount_percent = _parse_amount(data.get('discount_percent', 0) or 0)
+        if discount_percent is None or not (0 <= discount_percent <= 100):
+            return jsonify({'error': '整单折扣必须在 0-100 之间'}), 400
 
         # 创建订单（直接完成状态）
         order = None
@@ -2067,9 +2173,14 @@ def create_app():
 
         # 添加订单项 + 扣减库存 + 记录库存变动
         subtotal = 0
+        item_count = 0
         for item_data in items_data:
             product_id = item_data.get('product_id')
-            quantity = int(item_data.get('quantity', 1))
+            try:
+                quantity = int(item_data.get('quantity', 1))
+            except (TypeError, ValueError):
+                db.session.rollback()
+                return jsonify({'error': '商品数量必须是整数'}), 400
             if not product_id or quantity <= 0:
                 continue
 
@@ -2078,7 +2189,12 @@ def create_app():
                 db.session.rollback()
                 return jsonify({'error': f'产品ID {product_id} 不存在'}), 400
 
-            unit_price = float(item_data.get('unit_price', product.selling_price) or product.selling_price)
+            unit_price = _parse_amount(item_data.get('unit_price', product.selling_price))
+            if unit_price is None:
+                unit_price = _parse_amount(product.selling_price)
+            if unit_price is None or unit_price < 0:
+                db.session.rollback()
+                return jsonify({'error': '商品单价必须是非负数字'}), 400
             item_subtotal = round(unit_price * quantity, 2)
             subtotal = round(subtotal + item_subtotal, 2)
 
@@ -2093,6 +2209,7 @@ def create_app():
                 subtotal=item_subtotal,
             )
             db.session.add(order_item)
+            item_count += 1
 
             # 扣减库存：统一走 _apply_stock_movement（原子扣减，库存不足抛 ValueError）
             try:
@@ -2107,6 +2224,10 @@ def create_app():
                 db.session.rollback()
                 return jsonify({'error': str(exc)}), 400
 
+        if not item_count:
+            db.session.rollback()
+            return jsonify({'error': '请至少选择一件有效商品'}), 400
+
         # 计算折扣金额和总金额（手动整单折扣 + 会员等级折扣）
         discount_amount = round(subtotal * discount_percent / 100, 2)
         after_manual = round(subtotal - discount_amount, 2)
@@ -2119,7 +2240,11 @@ def create_app():
         points_discount = 0.0
         if data.get('use_points') and member and member.status == 'active':
             max_points = int(after_member * MEMBER_MAX_POINTS_RATIO * MEMBER_POINTS_TO_CASH)
-            want = int(data.get('points_used') or max_points)
+            try:
+                want = int(data.get('points_used') or max_points)
+            except (TypeError, ValueError):
+                db.session.rollback()
+                return jsonify({'error': '使用积分必须是整数'}), 400
             points_used = max(0, min(int(member.points or 0), max_points, want))
             if points_used:
                 points_discount = round(points_used / MEMBER_POINTS_TO_CASH, 2)
@@ -2132,7 +2257,13 @@ def create_app():
 
         cash_due = round(total_amount - member_paid, 2)
         pay_method = data.get('pay_method', 'cash')
-        cash_received = float(data.get('cash_received', 0) or 0)
+        if pay_method not in [m['key'] for m in PAYMENT_METHODS]:
+            db.session.rollback()
+            return jsonify({'error': '支付方式无效'}), 400
+        cash_received = _parse_amount(data.get('cash_received', 0) or 0)
+        if cash_received is None or cash_received < 0:
+            db.session.rollback()
+            return jsonify({'error': '实收金额必须是非负数字'}), 400
 
         if pay_method == 'cash' and cash_received + 0.001 < cash_due:
             db.session.rollback()
@@ -2401,8 +2532,23 @@ def create_app():
         # 解除订单关联
         for order in contract.orders:
             order.contract_id = None
+        # 资金流水保留金额，仅解除合同引用
+        FundFlow.query.filter_by(contract_id=contract_id).update(
+            {'contract_id': None}, synchronize_session=False
+        )
+        stored_names = [a.stored_name for a in contract.attachments.all()]
         db.session.delete(contract)
         db.session.commit()
+
+        # 记录删除成功后再清理磁盘附件，避免 commit 失败导致文件丢失
+        folder = _contract_upload_dir()
+        for name in stored_names:
+            try:
+                path = os.path.join(folder, name)
+                if os.path.exists(path):
+                    os.remove(path)
+            except OSError:
+                pass
         return jsonify({'message': '删除成功'})
 
     @app.route('/api/contracts/<int:contract_id>/export', methods=['GET'])
@@ -2609,6 +2755,10 @@ def create_app():
 
         # 已发货/已完成/已取消的订单不能修改产品明细
         can_edit_items = order.status in ('pending', 'confirmed')
+        # 已发货/已完成订单金额已进入账务，锁定折扣与运费，避免出现「已收 > 应收」的错账
+        amount_locked = order.status in ('shipped', 'completed')
+        if amount_locked and 'items' in data:
+            return jsonify({'error': '已发货/已完成订单不能修改商品明细'}), 400
 
         # 更新基本信息
         if 'contact_name' in data:
@@ -2618,11 +2768,27 @@ def create_app():
         if 'shipping_address' in data:
             order.shipping_address = data['shipping_address']
         if 'discount' in data:
-            order.discount = float(data['discount'] or 0)
+            discount = _parse_amount(data['discount'] or 0)
+            if discount is None or discount < 0:
+                return jsonify({'error': '折扣金额必须是非负数字'}), 400
+            if amount_locked and abs(discount - float(order.discount or 0)) > 0.005:
+                return jsonify({'error': '已发货/已完成订单不能修改折扣金额'}), 400
+            order.discount = discount
         if 'shipping_fee' in data:
-            order.shipping_fee = float(data['shipping_fee'] or 0)
+            shipping_fee = _parse_amount(data['shipping_fee'] or 0)
+            if shipping_fee is None or shipping_fee < 0:
+                return jsonify({'error': '运费必须是非负数字'}), 400
+            if amount_locked and abs(shipping_fee - float(order.shipping_fee or 0)) > 0.005:
+                return jsonify({'error': '已发货/已完成订单不能修改运费'}), 400
+            order.shipping_fee = shipping_fee
         if 'notes' in data:
             order.notes = data['notes']
+
+        # 金额已锁定：只允许改联系人/地址/备注，不再重算总额
+        if amount_locked:
+            order.updated_at = now_cn()
+            db.session.commit()
+            return jsonify(order.to_dict(include_items=True))
 
         # 更新产品明细（仅待确认/已确认状态可修改）
         if 'items' in data and can_edit_items:
@@ -2634,9 +2800,14 @@ def create_app():
 
             # 添加新明细
             subtotal = 0
+            item_count = 0
             for item_data in items_data:
                 product_id = item_data.get('product_id')
-                quantity = int(item_data.get('quantity', 1))
+                try:
+                    quantity = int(item_data.get('quantity', 1))
+                except (TypeError, ValueError):
+                    db.session.rollback()
+                    return jsonify({'error': '商品数量必须是整数'}), 400
                 if not product_id or quantity <= 0:
                     continue
 
@@ -2645,7 +2816,12 @@ def create_app():
                     db.session.rollback()
                     return jsonify({'error': f'产品ID {product_id} 不存在'}), 400
 
-                unit_price = float(item_data.get('unit_price', product.selling_price) or product.selling_price)
+                unit_price = _parse_amount(item_data.get('unit_price', product.selling_price))
+                if unit_price is None:
+                    unit_price = _parse_amount(product.selling_price)
+                if unit_price is None or unit_price < 0:
+                    db.session.rollback()
+                    return jsonify({'error': '商品单价必须是非负数字'}), 400
                 item_subtotal = round(unit_price * quantity, 2)
                 subtotal = round(subtotal + item_subtotal, 2)
 
@@ -2660,13 +2836,26 @@ def create_app():
                     subtotal=item_subtotal,
                 )
                 db.session.add(order_item)
+                item_count += 1
+
+            if not item_count:
+                db.session.rollback()
+                return jsonify({'error': '订单中至少需要一件有效商品'}), 400
+
+            if order.discount > subtotal:
+                db.session.rollback()
+                return jsonify({'error': '折扣金额不能超过商品金额'}), 400
 
             order.subtotal = subtotal
             order.total_amount = round(subtotal - order.discount + order.shipping_fee, 2)
         elif 'items' in data and not can_edit_items:
+            if order.discount > (order.subtotal or 0):
+                return jsonify({'error': '折扣金额不能超过商品金额'}), 400
             # 不修改明细，但需要重新计算金额（如果折扣或运费变了）
             order.total_amount = round(order.subtotal - order.discount + order.shipping_fee, 2)
         else:
+            if order.discount > (order.subtotal or 0):
+                return jsonify({'error': '折扣金额不能超过商品金额'}), 400
             # 没有修改明细，重新计算总金额
             order.total_amount = round(order.subtotal - order.discount + order.shipping_fee, 2)
 
@@ -2695,6 +2884,9 @@ def create_app():
         Shipment.query.filter_by(order_id=order.id).update(
             {'order_id': None}, synchronize_session=False
         )
+        FundFlow.query.filter_by(order_id=order.id).update(
+            {'order_id': None}, synchronize_session=False
+        )
         db.session.delete(order)
         db.session.commit()
         return jsonify({'message': '删除成功'})
@@ -2712,20 +2904,38 @@ def create_app():
             'shipped': 'completed',
         }
 
-        if order.status not in next_status_map:
+        current_status = order.status
+        if current_status not in next_status_map:
             return jsonify({'error': '当前状态无法推进'}), 400
 
-        next_status = next_status_map[order.status]
+        next_status = next_status_map[current_status]
         now = now_cn()
 
+        # 原子抢占状态：并发请求里只有第一个能把订单从 current_status 推进走，
+        # 其余请求影响行数为 0，直接返回 409，避免重复扣库存、重复建运单。
+        claim = {'status': next_status, 'updated_at': now}
         if next_status == 'confirmed':
-            order.status = 'confirmed'
-            order.confirmed_at = now
+            claim['confirmed_at'] = now
+        elif next_status == 'shipped':
+            claim['shipped_at'] = now
+        else:
+            claim['completed_at'] = now
+
+        claimed = Order.query.filter(
+            Order.id == order_id, Order.status == current_status
+        ).update(claim, synchronize_session=False)
+        if not claimed:
+            db.session.rollback()
+            return jsonify({'error': '订单状态已被其他操作更新，请刷新后重试'}), 409
+
+        # 条件更新绕过了 ORM，让当前对象重新从数据库加载最新状态
+        db.session.expire(order)
+
+        if next_status == 'confirmed':
+            pass
 
         elif next_status == 'shipped':
             # 发货时：生成物流运单 + 扣减库存 + 更新产品出货统计
-            order.status = 'shipped'
-            order.shipped_at = now
 
             # 自动生成物流单号
             tracking_number = data.get('tracking_number', '')
@@ -2744,7 +2954,9 @@ def create_app():
                 tracking_number = f'{tracking_prefix}{seq:04d}'
 
             carrier = data.get('carrier', '系统发货')
-            shipping_cost = float(data.get('shipping_fee', order.shipping_fee) or order.shipping_fee)
+            shipping_cost = _parse_amount(data.get('shipping_fee'))
+            if shipping_cost is None:
+                shipping_cost = _parse_amount(order.shipping_fee) or 0.0
 
             # 构建物流内容（产品列表）
             content_parts = []
@@ -2798,7 +3010,6 @@ def create_app():
                 return jsonify({'error': str(exc)}), 400
 
         elif next_status == 'completed':
-            order.status = 'completed'
             order.completed_at = now
             # 完成时才发积分，并重算会员等级（同一订单幂等）
             _award_order_points(order)
@@ -2818,10 +3029,19 @@ def create_app():
         if order.status not in ('pending', 'confirmed'):
             return jsonify({'error': '只有待确认或已确认的订单可以取消'}), 400
 
-        order.status = 'cancelled'
-        order.cancelled_at = now_cn()
-        order.updated_at = now_cn()
+        now = now_cn()
+        # 条件更新：避免与发货操作并发时把已发货订单改成已取消
+        claimed = Order.query.filter(
+            Order.id == order_id, Order.status.in_(('pending', 'confirmed'))
+        ).update(
+            {'status': 'cancelled', 'cancelled_at': now, 'updated_at': now},
+            synchronize_session=False,
+        )
+        if not claimed:
+            db.session.rollback()
+            return jsonify({'error': '订单状态已被其他操作更新，请刷新后重试'}), 409
 
+        db.session.expire(order)
         db.session.commit()
         return jsonify(order.to_dict(include_items=False))
 
@@ -2973,7 +3193,7 @@ def create_app():
             end_date=end_date,
             is_current=is_current,
             location=data.get('location', ''),
-            salary=float(data.get('salary', 0) or 0),
+            salary=_parse_amount(data.get('salary', 0) or 0) or 0,
             description=data.get('description', ''),
             achievements=data.get('achievements', ''),
             reason_for_leaving=data.get('reason_for_leaving', ''),
@@ -3204,9 +3424,12 @@ def create_app():
 
     def _parse_amount(value):
         try:
-            return round(float(value), 2)
+            amount = float(value)
         except (TypeError, ValueError):
             return None
+        if not math.isfinite(amount):
+            return None
+        return round(amount, 2)
 
     @app.route('/api/member-levels', methods=['GET'])
     def get_member_levels():
@@ -3995,11 +4218,18 @@ def create_app():
         """生成带 BOM 的 CSV 下载响应（Excel 直接双击不乱码）"""
         import csv
         import io
+
+        def _safe(value):
+            # 防止 CSV 公式注入：Excel 会把 = + - @ 开头的单元格当公式执行
+            if isinstance(value, str) and value[:1] in ('=', '+', '-', '@', '\t', '\r'):
+                return "'" + value
+            return value
+
         buf = io.StringIO()
         writer = csv.writer(buf)
         writer.writerow(headers)
         for r in rows:
-            writer.writerow(r)
+            writer.writerow([_safe(c) for c in r])
         payload = '\ufeff' + buf.getvalue()
         return Response(
             payload,
@@ -4083,6 +4313,10 @@ def create_app():
         kind = data.get('kind') if data.get('kind') in ('own', 'external') else 'own'
         holder = data.get('holder') if data.get('holder') in ('company', 'personal') else 'company'
 
+        opening_balance = _parse_amount(data.get('opening_balance') or 0)
+        if opening_balance is None:
+            return jsonify({'error': '期初余额格式不正确'}), 400
+
         account = Account(
             name=name,
             kind=kind,
@@ -4092,7 +4326,7 @@ def create_app():
             account_no=(data.get('account_no') or '').strip(),
             contact=(data.get('contact') or '').strip(),
             customer_id=data.get('customer_id') or None,
-            opening_balance=round(float(data.get('opening_balance') or 0), 2),
+            opening_balance=opening_balance,
             status='active',
             notes=data.get('notes') or '',
         )
@@ -4114,7 +4348,10 @@ def create_app():
         if 'customer_id' in data:
             account.customer_id = data['customer_id'] or None
         if 'opening_balance' in data:
-            account.opening_balance = round(float(data.get('opening_balance') or 0), 2)
+            opening_balance = _parse_amount(data.get('opening_balance') or 0)
+            if opening_balance is None:
+                return jsonify({'error': '期初余额格式不正确'}), 400
+            account.opening_balance = opening_balance
         account.updated_at = now_cn()
         db.session.commit()
         return jsonify(account.to_dict(balance=_account_balance(account)))
@@ -4188,9 +4425,8 @@ def create_app():
         if direction not in ('in', 'out', 'internal'):
             return jsonify({'error': '请选择类型：收款 / 付款 / 内部调拨'}), 400
 
-        try:
-            amount = round(float(data.get('amount') or 0), 2)
-        except (TypeError, ValueError):
+        amount = _parse_amount(data.get('amount'))
+        if amount is None:
             return jsonify({'error': '金额格式不正确'}), 400
         if amount <= 0:
             return jsonify({'error': '金额必须大于 0'}), 400
@@ -4299,9 +4535,8 @@ def create_app():
         if not name:
             return jsonify({'error': '请选择或填写产品名称'}), 400
 
-        try:
-            price = round(float(data.get('price') or 0), 2)
-        except (TypeError, ValueError):
+        price = _parse_amount(data.get('price'))
+        if price is None:
             return jsonify({'error': '价格格式不正确'}), 400
         if price <= 0:
             return jsonify({'error': '专属价必须大于 0'}), 400
@@ -4341,10 +4576,12 @@ def create_app():
         row = CustomerPrice.query.get_or_404(price_id)
         data = request.get_json() or {}
         if 'price' in data:
-            try:
-                row.price = round(float(data['price']), 2)
-            except (TypeError, ValueError):
+            price = _parse_amount(data.get('price'))
+            if price is None:
                 return jsonify({'error': '价格格式不正确'}), 400
+            if price <= 0:
+                return jsonify({'error': '专属价必须大于 0'}), 400
+            row.price = price
         if 'min_qty' in data:
             row.min_qty = int(data.get('min_qty') or 1)
         if 'spec' in data:
@@ -4557,9 +4794,12 @@ def create_app():
         if not text:
             return default
         try:
-            return round(float(text), 2)
+            number = float(text)
         except ValueError:
             return None
+        if not math.isfinite(number):
+            return None
+        return round(number, 2)
 
     @app.route('/api/import/customers', methods=['POST'])
     def import_customers_csv():
@@ -4912,7 +5152,12 @@ def create_app():
         db.session.delete(payment)
         db.session.flush()
         if order:
-            _recalc_order_received(order)
+            received = _recalc_order_received(order)
+            if received < 0:
+                db.session.rollback()
+                return jsonify({
+                    'error': '撤销后已收金额会变为负数，请先撤销该订单的退款记录'
+                }), 400
         db.session.commit()
         return jsonify({'message': '收款记录已撤销'})
 
@@ -4938,7 +5183,10 @@ def create_app():
         return_lines = []
         for item in (data.get('items') or []):
             product_id = item.get('product_id')
-            qty = int(item.get('quantity') or 0)
+            try:
+                qty = int(item.get('quantity') or 0)
+            except (TypeError, ValueError):
+                return jsonify({'error': '退货数量必须是整数'}), 400
             if not product_id or qty <= 0:
                 continue
             order_item = next((oi for oi in order.items if oi.product_id == product_id), None)
@@ -4987,6 +5235,8 @@ def create_app():
             ))
 
         _recalc_order_received(order)
+        # 退款同步冲减订单金额，否则「已收 < 应收」会把退款重复算成客户欠款
+        order.total_amount = round(max(0.0, (order.total_amount or 0) - amount), 2)
         db.session.commit()
 
         return jsonify({
@@ -5078,9 +5328,17 @@ def create_app():
         now = now_cn()
         month_start = datetime(now.year, now.month, 1)
 
-        month_received = db.session.query(
+        month_in = db.session.query(
             db.func.coalesce(db.func.sum(Payment.amount), 0.0)
-        ).filter(Payment.paid_at >= month_start).scalar() or 0.0
+        ).filter(
+            Payment.paid_at >= month_start, Payment.direction != 'out'
+        ).scalar() or 0.0
+        month_out = db.session.query(
+            db.func.coalesce(db.func.sum(Payment.amount), 0.0)
+        ).filter(
+            Payment.paid_at >= month_start, Payment.direction == 'out'
+        ).scalar() or 0.0
+        month_received = round(float(month_in) - float(month_out), 2)
 
         active_orders = Order.query.filter(Order.status != 'cancelled').all()
         receivable_total = round(sum(
@@ -5453,6 +5711,8 @@ def create_app():
                 y, m = [int(x) for x in str(month_str).split('-')[:2]]
             except (ValueError, TypeError):
                 y, m = now.year, now.month
+        if not (1 <= m <= 12):
+            y, m = now.year, now.month
         start = datetime(y, m, 1)
         end = datetime(y + 1, 1, 1) if m == 12 else datetime(y, m + 1, 1)
         return start, end, f'{y}-{m:02d}'
@@ -5479,6 +5739,7 @@ def create_app():
             db.func.coalesce(db.func.sum(Payment.amount), 0.0)
         ).join(Order, Payment.order_id == Order.id).filter(
             Order.owner_id == employee.id,
+            Payment.direction != 'out',
             Payment.paid_at >= start,
             Payment.paid_at < end,
         ).scalar() or 0.0
@@ -5714,8 +5975,10 @@ def create_app():
         status = (data.get('status') or '').strip()
         if status not in ('approved', 'rejected'):
             return jsonify({'error': '请选择通过或驳回'}), 400
+        if approval.status != 'pending':
+            return jsonify({'error': '该审批已处理，不能重复操作'}), 400
         approval.status = status
-        approval.decided_by = (data.get('decided_by') or '老板').strip()
+        approval.decided_by = str(data.get('decided_by') or '老板').strip()
         approval.decided_at = now_cn()
         db.session.commit()
         return jsonify({'success': True, 'approval': approval.to_dict()})
@@ -5732,6 +5995,8 @@ def create_app():
                 y, m = [int(x) for x in str(month_str).split('-')[:2]]
             except (ValueError, TypeError):
                 y, m = now.year, now.month
+        if not (1 <= m <= 12):
+            y, m = now.year, now.month
         start = datetime(y, m, 1)
         end = datetime(y + 1, 1, 1) if m == 12 else datetime(y, m + 1, 1)
         return start, end, f'{y}-{m:02d}'
@@ -5750,21 +6015,26 @@ def create_app():
     def _payroll_total(start, end):
         """区间内工资应发合计（底薪 + 提成 + 奖金）"""
         total = 0.0
+        # start/end 都是月初，相差的月数即固定工资需要乘的倍数
+        months = max(1, (end.year - start.year) * 12 + (end.month - start.month))
         for e in Employee.query.filter(Employee.status == 'active').all():
             # 入职前不计工资（按整月粗算，不按天折算）
             if e.hire_date and datetime.combine(e.hire_date, datetime.min.time()) >= end:
                 continue
             m = _employee_metrics(e, start, end)
-            total += (e.base_salary or 0) + (e.bonus or 0) + m['commission']
+            total += ((e.base_salary or 0) + (e.bonus or 0)) * months + m['commission']
         return round(total, 2)
 
     def _expense_summary(start, end):
         rows = Expense.query.filter(Expense.expense_date >= start, Expense.expense_date < end).all()
-        total = round(sum(r.amount or 0 for r in rows), 2)
+        total = 0.0
         by_cat = {}
         for r in rows:
+            # 进货退货是冲减项，应按负数计入成本
+            amount = -(r.amount or 0) if r.category == 'purchase_refund' else (r.amount or 0)
+            total = round(total + amount, 2)
             by_cat.setdefault(r.category, 0)
-            by_cat[r.category] = round(by_cat[r.category] + (r.amount or 0), 2)
+            by_cat[r.category] = round(by_cat[r.category] + amount, 2)
         breakdown = []
         for c in EXPENSE_CATEGORIES:
             amt = by_cat.get(c['key'], 0)
@@ -5782,10 +6052,18 @@ def create_app():
         return round(float(value), 2)
 
     def _cash_in_between(start, end):
-        value = db.session.query(
+        """区间净流入：收款 - 退款"""
+        cash_in = db.session.query(
             db.func.coalesce(db.func.sum(Payment.amount), 0.0)
-        ).filter(Payment.paid_at >= start, Payment.paid_at < end).scalar() or 0.0
-        return round(float(value), 2)
+        ).filter(
+            Payment.paid_at >= start, Payment.paid_at < end, Payment.direction != 'out'
+        ).scalar() or 0.0
+        cash_out = db.session.query(
+            db.func.coalesce(db.func.sum(Payment.amount), 0.0)
+        ).filter(
+            Payment.paid_at >= start, Payment.paid_at < end, Payment.direction == 'out'
+        ).scalar() or 0.0
+        return round(float(cash_in) - float(cash_out), 2)
 
     def _period_bounds(period, key):
         """月 / 季 / 年 的起止时间与标准 key"""
@@ -5793,16 +6071,24 @@ def create_app():
         now = now_cn()
 
         if period == 'year':
-            year = int(key) if (key and str(key).isdigit()) else now.year
+            try:
+                year = int(key) if (key and str(key).isdigit()) else now.year
+            except (TypeError, ValueError):
+                year = now.year
+            year = min(9998, max(1, year))
             return datetime(year, 1, 1), datetime(year + 1, 1, 1), str(year)
 
         if period == 'quarter':
             text = (key or '').upper()
             if '-Q' in text:
-                y_str, q_str = text.split('-Q')[:2]
-                year, q = int(y_str), int(q_str)
+                try:
+                    y_str, q_str = text.split('-Q')[:2]
+                    year, q = int(y_str), int(q_str)
+                except (TypeError, ValueError):
+                    year, q = now.year, (now.month - 1) // 3 + 1
             else:
                 year, q = now.year, (now.month - 1) // 3 + 1
+            year = min(9998, max(1, year))
             q = min(4, max(1, q))
             start_month = (q - 1) * 3 + 1
             start = datetime(year, start_month, 1)
@@ -5960,7 +6246,10 @@ def create_app():
 
         expense_date = _parse_dt(data.get('expense_date'), now_cn())
         product_id = data.get('product_id') or None
-        quantity = int(data.get('quantity') or 0)
+        try:
+            quantity = int(data.get('quantity') or 0)
+        except (TypeError, ValueError):
+            return jsonify({'error': '数量必须是整数'}), 400
 
         paid = data.get('paid')
         paid = True if paid is None else bool(paid)
@@ -5976,6 +6265,7 @@ def create_app():
             paid_at=now_cn() if paid else None,
         )
         db.session.add(expense)
+        db.session.flush()  # 先拿到 expense.id，库存流水的 reference_no 才能反查
 
         # 进货关联了产品：同步入库
         if category == 'purchase' and product_id and quantity > 0:
@@ -5988,7 +6278,7 @@ def create_app():
                 product, 'in', quantity,
                 unit_price=round(amount / quantity, 2),
                 reason='进货支出登记自动入库',
-                reference_no=f'EXP{expense.id or ""}',
+                reference_no=f'EXP{expense.id}',
                 operator='财务',
             )
 
@@ -6029,6 +6319,25 @@ def create_app():
     @app.route('/api/expenses/<int:expense_id>', methods=['DELETE'])
     def delete_expense(expense_id):
         expense = Expense.query.get_or_404(expense_id)
+        # 进货支出删除时回滚当初的自动入库，避免库存虚增
+        # 只回滚本笔支出确实产生过的入库流水（历史数据可能没有关联流水）
+        movement = StockMovement.query.filter_by(
+            reference_no=f'EXP{expense.id}', product_id=expense.product_id
+        ).first() if expense.category == 'purchase' else None
+        if movement and (expense.quantity or 0) > 0:
+            product = Product.query.get(expense.product_id)
+            if product:
+                try:
+                    _apply_stock_movement(
+                        product, 'out', expense.quantity,
+                        unit_price=round((expense.amount or 0) / expense.quantity, 2),
+                        reason='删除进货支出回滚入库',
+                        reference_no=f'EXP{expense.id}',
+                        operator='财务',
+                    )
+                except ValueError as exc:
+                    db.session.rollback()
+                    return jsonify({'error': f'无法删除：{exc}'}), 400
         db.session.delete(expense)
         db.session.commit()
         return jsonify({'message': '已删除'})
@@ -6048,7 +6357,12 @@ def create_app():
         payroll = _payroll_total(start, end)
         cost_total = round(expense_total + payroll, 2)
         profit = round(revenue - cost_total, 2)
-        cash_net = round(cash_in - cost_total, 2)
+        # 现金净额只扣减已付款支出，未付款的应付账款不应占用现金
+        paid_expense_total = round(sum(
+            (-(r.amount or 0) if r.category == 'purchase_refund' else (r.amount or 0))
+            for r in rows if r.paid
+        ), 2)
+        cash_net = round(cash_in - paid_expense_total - payroll, 2)
         margin = round(profit / revenue * 100, 1) if revenue > 0 else 0
 
         cost_breakdown = [dict(c, amount=0.0) for c in EXPENSE_CATEGORIES]
@@ -6076,7 +6390,8 @@ def create_app():
         actual_purchase = round(sum(r.amount or 0 for r in rows if r.category == 'purchase'), 2)
 
         refunds = _refunds_between(start, end)
-        net_revenue = round(revenue - refunds, 2)
+        # 退款已在 create_order_refund 中冲减 Order.total_amount，这里不再重复扣减
+        net_revenue = revenue
         profit_net = round(net_revenue - cost_total, 2)
 
         unpaid = Expense.query.filter(
@@ -6155,12 +6470,15 @@ def create_app():
             key = _shift_month(current, -i)
             s, e, _ = _month_bounds(key)
             rev = _revenue_between(s, e)
+            refunds = _refunds_between(s, e)
             pay = _payroll_total(s, e)
             _, exp, _ = _expense_summary(s, e)
             cost = round(pay + exp, 2)
             points.append({
                 'month': key,
                 'revenue': rev,
+                'refunds': refunds,
+                'net_revenue': rev,
                 'cost': cost,
                 'payroll': pay,
                 'expense': exp,
