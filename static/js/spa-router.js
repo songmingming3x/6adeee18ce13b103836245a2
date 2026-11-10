@@ -148,6 +148,11 @@ const SpaRouter = (() => {
         mainContent.scrollTop = 0;
 
         await sleep(200);
+        // 动画结束后必须清掉内联 transform：只要它还存在（哪怕是 translateY(0)），
+        // main-content 就会成为内部 position:fixed 弹窗的定位祖先，
+        // 弹窗会相对整个长页面居中，而不是相对视口居中（表现为要下滑才能看到弹窗）。
+        mainContent.style.transform = '';
+        mainContent.style.transition = '';
         isTransitioning = false;
     }
 

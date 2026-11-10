@@ -266,7 +266,7 @@ function renderOrderCard(order) {
         <div class="detail-section order-card" style="margin-bottom: 16px; cursor: pointer; position: relative; overflow: hidden;"
              onclick="openOrderDetail(${order.id})"
              onmouseover="this.style.transform='translateX(4px)'; this.style.transition='transform 0.2s ease';"
-             onmouseout="this.style.transform='translateX(0)';">
+             onmouseout="this.style.transform='';">
 
             <!-- 目标达成印章（已完成/已取消状态显示） -->
             ${order.status === 'completed' ? `

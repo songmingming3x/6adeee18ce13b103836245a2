@@ -795,7 +795,8 @@ tr:hover td {
     text-shadow: none;
 }
 
-.btn-close {
+.btn-close,
+.modal-close {
     width: 36px;
     height: 36px;
     border: 1px solid rgba(255, 59, 48, 0.22);
@@ -810,7 +811,8 @@ tr:hover td {
     font-family: var(--font-display);
 }
 
-.btn-close:hover {
+.btn-close:hover,
+.modal-close:hover {
     background: rgba(255, 59, 48, 0.088);
     text-shadow: none;
     box-shadow: var(--shadow-xs);
