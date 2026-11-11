@@ -10,7 +10,7 @@ git pull --rebase origin main
 普通合并方式则是：
 git pull origin main
 推送：
-git push origin main`
+git push origin main
 
 ```
 
