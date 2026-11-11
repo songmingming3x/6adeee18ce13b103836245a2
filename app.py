@@ -3334,39 +3334,6 @@ def create_app():
             'status_counts': {s: c for s, c in status_counts},
         })
 
-    # ========== 系统重置 ==========
-    @app.route('/api/system/reset', methods=['POST'])
-    def system_reset():
-        """重置所有数据，生成丰富的示例数据"""
-        data = request.get_json(silent=True) or {}
-        confirm_text = (data.get('confirm_text') or '').strip()
-
-        if confirm_text != '重置所有数据':
-            return jsonify({'error': '确认文字不正确，请输入"重置所有数据"'}), 400
-
-        try:
-            # 清空所有表：按外键依赖倒序删除（配合 PRAGMA foreign_keys=ON 不会留孤儿）
-            # 之前手写删除顺序漏了收款/退货/合同/审批等表，重置后仍残留旧数据
-            for table in reversed(db.metadata.sorted_tables):
-                db.session.execute(table.delete())
-
-            # 演示数据已抽到 demo_seed.py（避免 app.py 继续膨胀）
-            stats = seed_demo_data(
-                now_cn=now_cn,
-                gen_member_no=_gen_member_no,
-                member_add_transaction=_member_add_transaction,
-                calc_recharge_bonus=calc_recharge_bonus,
-            )
-
-            return jsonify({
-                'success': True,
-                'message': '系统已重置，示例数据已生成',
-                **stats,
-            })
-        except Exception as e:
-            db.session.rollback()
-            return jsonify({'error': str(e)}), 500
-
     # ==========================================================
     # ========== API: 会员体系 ==================================
     # ==========================================================

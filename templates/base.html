@@ -93,9 +93,6 @@
                         <span class="stat-mini-label">关系</span>
                     </div>
                 </div>
-                <button class="btn btn-danger btn-sm" onclick="openResetModal()" style="width: 100%; margin-top: 12px; font-size: 11px;">
-                    🔄 重置所有数据
-                </button>
             </div>
         </aside>
 
@@ -118,44 +115,6 @@
         </div>
     </div>
 
-    <!-- 系统重置确认弹窗 -->
-    <div id="reset-modal" class="modal-overlay hidden" onclick="if(event.target === this) closeResetModal()">
-        <div class="modal" style="max-width: 480px;">
-            <div class="modal-header">
-                <h3 style="color: var(--red-ink);">⚠️ 系统重置</h3>
-                <button class="btn-close" onclick="closeResetModal()">×</button>
-            </div>
-            <div class="modal-body">
-                <div style="padding: 8px 0 16px;">
-                    <div style="font-size: 14px; color: var(--text-primary); margin-bottom: 12px; line-height: 1.6;">
-                        此操作将 <strong style="color: var(--red-ink);">永久删除</strong> 所有数据，包括：
-                    </div>
-                    <ul style="color: var(--text-secondary); font-size: 13px; line-height: 2; padding-left: 20px; margin-bottom: 16px;">
-                        <li>所有客户信息及关系网络</li>
-                        <li>所有物流运单及轨迹记录</li>
-                        <li>所有产品及库存记录</li>
-                        <li>所有标签、互动、职业履历</li>
-                    </ul>
-                    <div style="font-size: 13px; color: var(--text-primary); margin-bottom: 16px; padding: 10px 14px; background: rgba(138, 109, 0, 0.056); border-left: 2px solid var(--neon-yellow);">
-                        重置后将只保留一条测试客户数据，此操作不可撤销！
-                    </div>
-                    <div style="margin-bottom: 8px; font-size: 12px; color: var(--text-secondary);">
-                        请输入 <strong style="color: var(--red-ink);">"重置所有数据"</strong> 以确认：
-                    </div>
-                    <input type="text" id="reset-confirm-input" class="form-input"
-                           placeholder="请输入确认文字..."
-                           oninput="checkResetConfirm()"
-                           onkeydown="if(event.key==='Enter') confirmReset()">
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button class="btn" onclick="closeResetModal()">取消</button>
-                <button class="btn btn-danger" id="reset-confirm-btn" onclick="confirmReset()" disabled>
-                    🔄 确认重置
-                </button>
-            </div>
-        </div>
-    </div>
 
     <!-- 提醒中心 -->
     <div id="reminder-panel" class="modal-overlay hidden" onclick="if(event.target===this) closeReminderPanel()">

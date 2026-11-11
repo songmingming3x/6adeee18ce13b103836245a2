@@ -193,59 +193,8 @@ document.addEventListener('DOMContentLoaded', () => {
 document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
         closeModal();
-        closeResetModal();
     }
 });
-
-// ========== 系统重置 ==========
-
-function openResetModal() {
-    document.getElementById('reset-confirm-input').value = '';
-    document.getElementById('reset-confirm-btn').disabled = true;
-    document.getElementById('reset-modal').classList.remove('hidden');
-    setTimeout(() => document.getElementById('reset-confirm-input').focus(), 100);
-}
-
-function closeResetModal() {
-    document.getElementById('reset-modal').classList.add('hidden');
-}
-
-function checkResetConfirm() {
-    const input = document.getElementById('reset-confirm-input').value.trim();
-    const btn = document.getElementById('reset-confirm-btn');
-    btn.disabled = input !== '重置所有数据';
-}
-
-async function confirmReset() {
-    const btn = document.getElementById('reset-confirm-btn');
-    if (btn.disabled) return;
-
-    const confirmText = document.getElementById('reset-confirm-input').value.trim();
-    if (confirmText !== '重置所有数据') {
-        showToast('确认文字不正确', 'error');
-        return;
-    }
-
-    btn.disabled = true;
-    btn.textContent = '⏳ 重置中...';
-
-    try {
-        await api('/api/system/reset', {
-            method: 'POST',
-            body: { confirm_text: confirmText }
-        });
-        showToast('系统已重置，正在刷新...', 'success');
-        closeResetModal();
-        // 延迟一下再跳转，让用户看到提示
-        setTimeout(() => {
-            if (window.SpaRouter) { window.SpaRouter.navigateTo('/customers'); } else { window.location.href = '/customers'; }
-        }, 1200);
-    } catch (err) {
-        btn.disabled = false;
-        btn.textContent = '🔄 确认重置';
-    }
-}
-
 
 // ========== 提醒中心 ==========
 

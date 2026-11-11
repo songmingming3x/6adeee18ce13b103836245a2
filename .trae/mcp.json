@@ -1,0 +1,12 @@
+{
+  "crm": {
+    "command": "python3",
+    "args": [
+      "/Users/mac/Downloads/code_lib/6adeee18ce13b103836245a2/crm_mcp_server.py"
+    ],
+    "cwd": "/Users/mac/Downloads/code_lib/6adeee18ce13b103836245a2",
+    "env": {
+      "CRM_BASE_URL": "http://localhost:5001"
+    }
+  }
+}
