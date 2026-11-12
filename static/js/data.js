@@ -5,7 +5,7 @@ const _importState = { customers: null, products: null };
 
 const IMPORT_REQUIRED = {
     customers: { any: ['姓名', '客户姓名', '客户', 'name'], label: '姓名' },
-    products: { any: ['名称', '产品名称', 'name'], label: '名称' },
+    products: { any: ['名称', '产品名称', '品名', 'name'], label: '名称/品名' },
 };
 
 function initDataPage() {
@@ -80,9 +80,15 @@ function exportCsv(kind) {
 function onPickFile(kind, input) {
     const file = input.files && input.files[0];
     if (!file) return;
-    if (file.size > 5 * 1024 * 1024) {
-        showToast('文件超过 5MB，请拆分后再导入', 'error');
+    if (file.size > 30 * 1024 * 1024) {
+        showToast('文件超过 30MB，请拆分后再导入', 'error');
         input.value = '';
+        return;
+    }
+    // Excel 交给服务端解析（openpyxl），前端只做文件名/大小预览
+    if (/\.(xlsx|xlsm)$/i.test(file.name)) {
+        _importState[kind] = { file, headers: [], rows: [], excel: true };
+        renderImportPreview(kind);
         return;
     }
     const reader = new FileReader();
@@ -160,6 +166,25 @@ function renderImportPreview(kind) {
     const box = document.getElementById(`preview-${kind}`);
     const state = _importState[kind];
     if (!box || !state) return;
+
+    if (state.excel) {
+        const sizeMb = (state.file.size / 1024 / 1024).toFixed(1);
+        box.innerHTML = `
+            <div class="import-preview">
+                <div class="import-file-row">
+                    <span class="import-file-name">📊 ${escapeHtml(state.file.name)}</span>
+                    <span class="import-file-meta">Excel · ${sizeMb} MB</span>
+                    <button class="btn btn-xs" onclick="clearImport('${kind}')">重选</button>
+                </div>
+                <div class="import-more">Excel 由服务器解析：自动取数据行最多的工作表，表头按列名自动匹配</div>
+                <div class="data-actions">
+                    <button class="btn btn-primary btn-sm" id="import-btn-${kind}"
+                            onclick="submitImport('${kind}')">✅ 确认导入</button>
+                </div>
+            </div>
+        `;
+        return;
+    }
 
     const required = IMPORT_REQUIRED[kind];
     const hasRequired = state.headers.some(h => required.any.includes(h.trim().toLowerCase()) || required.any.includes(h));
@@ -243,6 +268,7 @@ function renderImportResult(kind, data) {
         <div class="import-result">
             <div class="import-result-head">
                 <span class="ok">✅ 新增 ${data.created}</span>
+                ${data.merged ? `<span class="skip">🔗 合并同 SKU ${data.merged} 行</span>` : ''}
                 ${data.updated ? `<span class="ok">🧾 补全信用代码 ${data.updated}</span>` : ''}
                 <span class="skip">⏭ 跳过 ${data.skipped}</span>
                 <span class="${data.error_count ? 'err' : ''}">⚠️ 失败 ${data.error_count}</span>

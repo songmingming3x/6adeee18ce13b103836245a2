@@ -132,11 +132,11 @@
             <a class="card-sub" href="/api/export/template/customers.csv">下载模板 ⬇</a>
         </div>
         <p class="data-desc">必填「姓名」；同名同手机号视为重复自动跳过；标签可用「、」分隔，不存在会自动创建。</p>
-        <input type="file" id="file-customers" accept=".csv,text/csv" class="hidden" onchange="onPickFile('customers', this)">
+        <input type="file" id="file-customers" accept=".csv,.xlsx,text/csv" class="hidden" onchange="onPickFile('customers', this)">
         <div class="import-zone" id="zone-customers" onclick="document.getElementById('file-customers').click()">
             <div class="import-zone-icon">📄</div>
-            <div>点击选择 CSV 文件</div>
-            <div class="import-zone-sub">支持 UTF-8 / GBK 编码，单次最多 5000 行</div>
+            <div>点击选择 CSV / Excel 文件</div>
+            <div class="import-zone-sub">支持 CSV（UTF-8/GBK）与 .xlsx，单次最多 60000 行</div>
         </div>
         <div id="preview-customers"></div>
         <div id="import-result-customers"></div>
@@ -146,14 +146,14 @@
     <div class="card data-card">
         <div class="card-header">
             <span class="card-title">📥 导入产品</span>
-            <a class="card-sub" href="/api/export/template/products.csv">下载模板 ⬇</a>
+            <a class="card-sub" href="/api/export/template/products.xlsx">下载模板 ⬇</a>
         </div>
-        <p class="data-desc">必填「名称」；有 SKU 时按 SKU 判重，没有 SKU 时按名称判重，缺 SKU 会自动生成。</p>
-        <input type="file" id="file-products" accept=".csv,text/csv" class="hidden" onchange="onPickFile('products', this)">
+        <p class="data-desc">建议用库存导出表原表导入（品名/条码/库存数量等列名自动识别）；同一 SKU 多仓多行自动合并库存，已存在的 SKU 跳过。</p>
+        <input type="file" id="file-products" accept=".csv,.xlsx,text/csv" class="hidden" onchange="onPickFile('products', this)">
         <div class="import-zone" id="zone-products" onclick="document.getElementById('file-products').click()">
             <div class="import-zone-icon">📦</div>
-            <div>点击选择 CSV 文件</div>
-            <div class="import-zone-sub">支持 UTF-8 / GBK 编码，单次最多 5000 行</div>
+            <div>点击选择 CSV / Excel 文件</div>
+            <div class="import-zone-sub">支持 .xlsx 与 CSV，单次最多 60000 行；多工作表默认取数据行最多的一张</div>
         </div>
         <div id="preview-products"></div>
         <div id="import-result-products"></div>

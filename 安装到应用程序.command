@@ -3,8 +3,8 @@
 # 安装 CRM 到「应用程序」目录
 #
 # 本次修复（对应审查报告 P0-1）：
-#   1. 不再手工列举要复制的文件。旧版漏了 demo_seed.py / migrate.py / blueprints/，
-#      装完一启动就是 ModuleNotFoundError: No module named 'demo_seed'。
+#   1. 不再手工列举要复制的文件。旧版漏了 migrate.py / blueprints/，
+#      装完一启动就是 ModuleNotFoundError。
 #      改成整目录 rsync —— 以后源目录新增任何模块都会被自动带上。
 #   2. 依赖改为按 requirements.txt 安装。旧版只装 flask + flask-sqlalchemy，
 #      换台机器后「合同导出 Word」直接崩、中文拼音排序静默失效。
@@ -169,7 +169,7 @@ chmod +x "$DEST_PATH/Contents/MacOS/CRM"
 echo ""
 echo "🔎 安装自检..."
 CHECK_FAIL=0
-for f in app.py models.py config.py demo_seed.py migrate.py requirements.txt; do
+for f in app.py models.py config.py migrate.py requirements.txt; do
     if [ ! -f "$RESOURCES/$f" ]; then
         echo "   ❌ 缺少文件 $f"
         CHECK_FAIL=1
@@ -187,7 +187,7 @@ if [ "$CHECK_FAIL" -eq 0 ]; then
     CHECK_DATA="$(mktemp -d)"
     if ( cd "$RESOURCES" && PYTHONDONTWRITEBYTECODE=1 CRM_DATA_DIR="$CHECK_DATA" \
          python3 -c "import app" >/dev/null 2>&1 ); then
-        echo "   ✅ 模块导入通过：app / models / demo_seed / migrate / blueprints 全部就位"
+        echo "   ✅ 模块导入通过：app / models / migrate / blueprints 全部就位"
     else
         echo "   ❌ 模块导入失败，真实报错："
         ( cd "$RESOURCES" && PYTHONDONTWRITEBYTECODE=1 CRM_DATA_DIR="$CHECK_DATA" \

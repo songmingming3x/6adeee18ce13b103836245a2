@@ -1,14 +1,13 @@
 import os
 import math
-from datetime import datetime, timedelta, date
-from demo_seed import seed_demo_data
-from flask import (Flask, render_template, request, jsonify, redirect, url_for,
+from datetime import datetime, timedelta
+from flask import (Flask, render_template, request, jsonify,
                    Response, send_file, after_this_request)
 from sqlalchemy import event
 from sqlalchemy.exc import IntegrityError
 from config import Config
 from migrate import run_startup_migrations
-from models import db, Customer, Relationship, Tag, Interaction, RELATIONSHIP_TYPES, CustomerProfile, RADAR_METRICS, Shipment, TrackingEvent, SHIPMENT_STATUS, Product, StockMovement, PRODUCT_STATUS, STOCK_MOVEMENT_TYPES, Career, Order, OrderItem, ORDER_STATUS, Contract, CONTRACT_STATUS
+from models import db, Customer, Relationship, Tag, Interaction, RELATIONSHIP_TYPES, CustomerProfile, RADAR_METRICS, Shipment, TrackingEvent, SHIPMENT_STATUS, Product, StockMovement, PRODUCT_STATUS, STOCK_MOVEMENT_TYPES, Career, Order, OrderItem, ORDER_STATUS, Contract
 from models import CustomerPrice
 from models import (Account, FundFlow, ACCOUNT_KINDS, ACCOUNT_HOLDERS,
                     FUND_DIRECTIONS, FUND_CATEGORIES, FUND_METHODS)
@@ -18,7 +17,7 @@ from models import (now_cn, from_timestamp_cn, Member, MemberTransaction, MEMBER
                     Expense, MonthlyPlan, Budget, ReturnItem, EXPENSE_CATEGORIES,
                     MEMBER_TRANSACTION_TYPES, RECHARGE_BONUS_TIERS, MEMBER_POINTS_PER_YUAN,
                     MEMBER_POINTS_TO_CASH, MEMBER_MAX_POINTS_RATIO, MEMBER_GROWTH_WINDOW_DAYS,
-                    MEMBER_SEGMENTS, get_member_segment, get_member_level_by_amount,
+                    MEMBER_SEGMENTS,
                     calc_recharge_bonus, get_member_level)
 
 try:
@@ -1210,12 +1209,8 @@ def create_app():
 
     # ========== API: 产品管理 ==========
 
-    @app.route('/api/products', methods=['GET'])
-    def get_products():
-        """获取产品列表，支持搜索和筛选"""
-        query = Product.query
-
-        # 搜索
+    def _apply_product_filters(query):
+        """产品列表与产品统计共用的筛选条件"""
         search = request.args.get('search', '').strip()
         if search:
             like = f'%{search}%'
@@ -1229,7 +1224,6 @@ def create_app():
                 )
             )
 
-        # 筛选
         category = request.args.get('category', '')
         if category:
             query = query.filter(Product.category == category)
@@ -1238,11 +1232,16 @@ def create_app():
         if status:
             query = query.filter(Product.status == status)
 
-        low_stock = request.args.get('low_stock')
-        if low_stock == 'true':
+        if request.args.get('low_stock') == 'true':
             query = query.filter(Product.stock <= Product.safety_stock, Product.safety_stock > 0)
+        return query
 
-        # 排序
+    @app.route('/api/products', methods=['GET'])
+    def get_products():
+        """获取产品列表：带 page 参数返回分页结构，不带则返回完整数组（兼容旧调用）"""
+        query = _apply_product_filters(Product.query)
+
+        # 排序（带 id 兜底，保证分页时顺序稳定）
         sort_by = request.args.get('sort', 'updated_at')
         sort_order = request.args.get('order', 'desc')
 
@@ -1260,17 +1259,52 @@ def create_app():
 
         sort_col = sort_map.get(sort_by, Product.updated_at)
         if sort_order == 'desc':
-            query = query.order_by(sort_col.desc())
+            query = query.order_by(sort_col.desc(), Product.id.desc())
         else:
-            query = query.order_by(sort_col.asc())
+            query = query.order_by(sort_col.asc(), Product.id.asc())
 
-        products = query.all()
-        return jsonify([p.to_dict() for p in products])
+        page = request.args.get('page', type=int)
+        if page is None:
+            products = query.all()
+            return jsonify([p.to_dict() for p in products])
+
+        page_size = request.args.get('page_size', default=48, type=int) or 48
+        page_size = max(1, min(page_size, 200))
+        page = max(1, page)
+        total = query.order_by(None).count()
+        products = query.offset((page - 1) * page_size).limit(page_size).all()
+        return jsonify({
+            'items': [p.to_dict() for p in products],
+            'total': total,
+            'page': page,
+            'page_size': page_size,
+            'pages': (total + page_size - 1) // page_size,
+        })
+
+    @app.route('/api/products/lookup', methods=['GET'])
+    def lookup_products():
+        """按 SKU 批量反查产品（批量入库预览用，避免拉取全量产品）"""
+        raw = (request.args.get('skus') or '').strip()
+        if not raw:
+            return jsonify({'items': []})
+        skus = [s.strip().lower() for s in raw.replace('，', ',').split(',') if s.strip()][:2000]
+        items = []
+        for start in range(0, len(skus), 300):
+            chunk = skus[start:start + 300]
+            rows = Product.query.filter(db.func.lower(Product.sku).in_(chunk)).all()
+            items.extend({
+                'sku': p.sku,
+                'name': p.name,
+                'stock': p.stock,
+                'cost_price': p.cost_price,
+                'category': p.category,
+            } for p in rows)
+        return jsonify({'items': items})
 
     @app.route('/api/products/stats', methods=['GET'])
     def get_product_stats():
-        """产品统计概览"""
-        products = Product.query.all()
+        """产品统计概览（与产品列表使用同一套筛选条件）"""
+        products = _apply_product_filters(Product.query).all()
         # 服务类没有实物库存，不计入库存数量/货值/低库存预警
         stock_products = [p for p in products if (p.category or '') != '服务']
         total_products = len(products)
@@ -2559,7 +2593,7 @@ def create_app():
         terms = contract.terms or {}
 
         from docx import Document
-        from docx.shared import Pt, Cm, RGBColor
+        from docx.shared import Pt
         from docx.enum.text import WD_ALIGN_PARAGRAPH
         from docx.enum.table import WD_TABLE_ALIGNMENT
         from docx.oxml.ns import qn
@@ -4362,10 +4396,6 @@ def create_app():
                                         FundFlow.reference_no.like(like),
                                         FundFlow.flow_no.like(like)))
 
-        summary_in = float(db.session.query(
-            db.func.coalesce(db.func.sum(FundFlow.amount), 0)
-        ).filter(FundFlow.direction == 'in').scalar() or 0)
-
         page = max(1, request.args.get('page', 1, type=int))
         per_page = min(200, max(1, request.args.get('per_page', 30, type=int)))
         total = query.count()
@@ -4692,6 +4722,18 @@ def create_app():
             ])
         return _csv_response(f'members-{datetime.now().strftime("%Y%m%d")}.csv', headers, rows)
 
+    # 产品模板列与库存导出表（download 工作表）保持一致，导入时按列名自动映射
+    PRODUCT_TEMPLATE_HEADERS = [
+        '实体仓编码', '店仓编码', '店仓名称', '品名', '大类', '款号.中类', '款号.小类',
+        '条码', '款号', '款色', '性别', '颜色', '色号', '尺寸', '尺寸名', '吊牌价',
+        '年份', '款号.季节', '款号.品牌', '库存数量', '可配数量',
+    ]
+    PRODUCT_TEMPLATE_SAMPLE = [
+        'A', 'A-SHARE', '伯希和总仓-共享', '女款长袖T恤', '服装', '长T恤', '立领长T',
+        '12431538682405', '124315386', '124315386824', '女', '暖日白', '824', '05', 'XL', 330,
+        '2024', '秋', 'PELLIOT伯希和', 158, 149,
+    ]
+
     @app.route('/api/export/template/<kind>.csv', methods=['GET'])
     def export_import_template(kind):
         """下载导入模板（表头 + 一行示例）"""
@@ -4703,26 +4745,110 @@ def create_app():
                       '活跃', '意向', 50000, '采购部', '重要客户、待跟进', '通过展会认识']
             return _csv_response('customers-template.csv', headers, [sample])
         if kind == 'products':
-            headers = ['SKU', '名称', '分类', '品牌', '规格', '单位', '成本价', '售价',
-                       '库存', '安全库存', '状态', '描述']
-            sample = ['SKU-DEMO-001', '示例产品', '软件', '自有品牌', '标准版', '套',
-                      1000, 2000, 100, 10, '在售', '示例描述']
-            return _csv_response('products-template.csv', headers, [sample])
+            return _csv_response('products-template.csv', PRODUCT_TEMPLATE_HEADERS,
+                                 [PRODUCT_TEMPLATE_SAMPLE])
         return jsonify({'error': '未知模板类型'}), 404
+
+    @app.route('/api/export/template/<kind>.xlsx', methods=['GET'])
+    def export_import_template_xlsx(kind):
+        """下载 Excel 导入模板（产品模板与库存导出表列一致）"""
+        import io
+
+        if kind != 'products':
+            return jsonify({'error': '该类型暂只支持 CSV 模板'}), 404
+
+        try:
+            import openpyxl
+            from openpyxl.styles import Font, Alignment
+        except ImportError:
+            return jsonify({'error': '服务器缺少 openpyxl，无法生成 Excel 模板'}), 500
+
+        workbook = openpyxl.Workbook()
+        worksheet = workbook.active
+        worksheet.title = '产品导入'
+        worksheet.append(PRODUCT_TEMPLATE_HEADERS)
+        worksheet.append(PRODUCT_TEMPLATE_SAMPLE)
+
+        for cell in worksheet[1]:
+            cell.font = Font(bold=True)
+            cell.alignment = Alignment(horizontal='center')
+        worksheet.freeze_panes = 'A2'
+        for idx, header in enumerate(PRODUCT_TEMPLATE_HEADERS, start=1):
+            worksheet.column_dimensions[openpyxl.utils.get_column_letter(idx)].width = 14
+
+        buf = io.BytesIO()
+        workbook.save(buf)
+        buf.seek(0)
+        return send_file(
+            buf,
+            mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            as_attachment=True,
+            download_name='products-template.xlsx',
+        )
 
     # ---------- 导入 ----------
 
     def _norm_header(text):
         return (text or '').strip().lower().replace(' ', '').replace('_', '').replace('-', '')
 
-    def _read_upload_csv(upload):
-        """读取上传的 CSV，自动识别 UTF-8 / GBK，返回 (表头, 行列表)"""
+    MAX_IMPORT_ROWS = 60000
+
+    def _read_upload_xlsx(raw, sheet_hint=None):
+        """读取 Excel：多工作表时默认取数据行最多的那张（库存导出常带透视表）"""
+        import io
+
+        try:
+            import openpyxl
+        except ImportError:
+            return None, None, '服务器缺少 openpyxl，无法读取 Excel，请上传 CSV', {}
+
+        try:
+            workbook = openpyxl.load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+        except Exception:
+            return None, None, '无法解析 Excel 文件，请确认是 .xlsx 格式', {}
+
+        try:
+            wanted = (sheet_hint or '').strip()
+            if wanted:
+                if wanted not in workbook.sheetnames:
+                    return None, None, f'找不到工作表「{wanted}」', {}
+                worksheet = workbook[wanted]
+            else:
+                worksheet = max(workbook.worksheets, key=lambda s: s.max_row or 0)
+
+            headers = None
+            rows = []
+            for values in worksheet.iter_rows(values_only=True):
+                if headers is None:
+                    if not any(v not in (None, '') for v in values):
+                        continue
+                    headers = [str(v).strip() if v not in (None, '') else f'列{i + 1}'
+                               for i, v in enumerate(values)]
+                    continue
+                if not any(v not in (None, '') for v in values):
+                    continue
+                rows.append({headers[i]: values[i]
+                             for i in range(min(len(headers), len(values)))})
+                if len(rows) > MAX_IMPORT_ROWS:
+                    return None, None, f'单次最多导入 {MAX_IMPORT_ROWS} 行', {}
+            if not headers:
+                return None, None, 'Excel 没有表头', {}
+            return headers, rows, None, {'sheet': worksheet.title}
+        finally:
+            workbook.close()
+
+    def _read_upload_table(upload, sheet_hint=None):
+        """读取上传的 CSV / Excel，返回 (表头, 行字典, 错误, 附加信息)"""
         import csv
         import io
 
         raw = upload.read()
         if not raw:
-            return None, None, '文件是空的'
+            return None, None, '文件是空的', {}
+
+        if (upload.filename or '').lower().endswith(('.xlsx', '.xlsm')):
+            return _read_upload_xlsx(raw, sheet_hint)
+
         text = None
         for enc in ('utf-8-sig', 'utf-8', 'gbk', 'gb18030'):
             try:
@@ -4731,15 +4857,15 @@ def create_app():
             except UnicodeDecodeError:
                 continue
         if text is None:
-            return None, None, '无法识别文件编码，请另存为 UTF-8 或 GBK 的 CSV'
+            return None, None, '无法识别文件编码，请另存为 UTF-8 或 GBK 的 CSV', {}
 
         reader = csv.DictReader(io.StringIO(text))
         if not reader.fieldnames:
-            return None, None, 'CSV 没有表头'
+            return None, None, 'CSV 没有表头', {}
         rows = list(reader)
-        if len(rows) > 5000:
-            return None, None, '单次最多导入 5000 行'
-        return reader.fieldnames, rows, None
+        if len(rows) > MAX_IMPORT_ROWS:
+            return None, None, f'单次最多导入 {MAX_IMPORT_ROWS} 行', {}
+        return reader.fieldnames, rows, None, {'sheet': None}
 
     def _map_headers(fieldnames, aliases):
         """把任意表头映射到标准字段名"""
@@ -4772,9 +4898,9 @@ def create_app():
     def import_customers_csv():
         upload = request.files.get('file')
         if not upload:
-            return jsonify({'error': '请上传 CSV 文件'}), 400
+            return jsonify({'error': '请上传 CSV 或 Excel 文件'}), 400
 
-        fieldnames, rows, err = _read_upload_csv(upload)
+        fieldnames, rows, err, _info = _read_upload_table(upload, request.form.get('sheet'))
         if err:
             return jsonify({'error': err}), 400
 
@@ -4885,36 +5011,52 @@ def create_app():
 
     @app.route('/api/import/products', methods=['POST'])
     def import_products_csv():
+        import time
+
+        started = time.perf_counter()
         upload = request.files.get('file')
         if not upload:
-            return jsonify({'error': '请上传 CSV 文件'}), 400
+            return jsonify({'error': '请上传 CSV 或 Excel 文件'}), 400
 
-        fieldnames, rows, err = _read_upload_csv(upload)
+        fieldnames, rows, err, info = _read_upload_table(upload, request.form.get('sheet'))
         if err:
             return jsonify({'error': err}), 400
 
+        # 兼容旧模板列名，同时支持库存导出表（条码/品名/大类/库存数量…）
         aliases = {
-            'sku': ['sku', '编码', '产品编码', '条码', '产品编号'],
-            'name': ['名称', '产品名称', 'name'],
-            'category': ['分类', 'category'],
-            'brand': ['品牌', 'brand'],
-            'spec': ['规格', '型号', 'spec'],
-            'unit': ['单位', 'unit'],
+            'sku': ['sku', '条码', '条形码', 'barcode', '编码', '产品编码', '产品编号', '货号'],
+            'name': ['名称', '产品名称', '品名', 'name'],
+            'category': ['分类', '大类', 'category'],
+            'brand': ['品牌', '款号.品牌', '款号品牌', 'brand'],
+            'style_no': ['款号', '型号', 'style'],
+            'style_color': ['款色', '款号.款色'],
+            'sub_category': ['中类', '款号.中类'],
+            'sub_type': ['小类', '款号.小类'],
+            'spec': ['规格', 'spec'],
+            'size_name': ['尺寸名', '尺码', 'size'],
+            'color': ['颜色', 'color'],
+            'gender': ['性别', 'gender'],
+            'year': ['年份', 'year'],
+            'season': ['季节', '款号.季节', 'season'],
+            'warehouse': ['店仓名称', '仓库', 'warehouse', '实体仓编码', '店仓编码'],
             'cost_price': ['成本价', 'costprice', 'cost'],
-            'selling_price': ['售价', '销售价', 'sellingprice', 'price'],
-            'stock': ['库存', 'stock'],
+            'selling_price': ['售价', '销售价', '吊牌价', '定价', 'sellingprice', 'price', 'listprice'],
+            'stock': ['库存', '库存数量', 'stock'],
+            'available': ['可配数量', 'available'],
+            'unit': ['单位', 'unit'],
             'safety_stock': ['安全库存', 'safetystock'],
             'status': ['状态', 'status'],
             'description': ['描述', '说明', 'description'],
         }
         mapping = _map_headers(fieldnames, aliases)
         if 'name' not in mapping.values():
-            return jsonify({'error': 'CSV 里找不到「名称」列，请用模板表头'}), 400
+            return jsonify({'error': '文件里找不到「名称/品名」列，请用模板表头'}), 400
 
-        status_map = {'在售': 'active', '缺货': 'out_of_stock', '停产': 'discontinued'}
-        created = skipped = 0
+        status_map = {'在售': 'active', '缺货': 'out_of_stock', '停产': 'discontinued',
+                      '已下架': 'discontinued'}
         errors = []
-        seq = Product.query.count()
+        items = {}
+        merged_rows = 0
 
         for idx, row in enumerate(rows, start=2):
             record = {canon: row.get(raw) for raw, canon in mapping.items()}
@@ -4922,21 +5064,6 @@ def create_app():
             if not name:
                 errors.append({'row': idx, 'message': '名称为空'})
                 continue
-
-            sku = _cell(record, 'sku')
-            if sku:
-                if Product.query.filter_by(sku=sku).first():
-                    skipped += 1
-                    continue
-            else:
-                if Product.query.filter_by(name=name).first():
-                    skipped += 1
-                    continue
-                seq += 1
-                sku = f'IMP{datetime.now().strftime("%Y%m%d")}{seq:04d}'
-                while Product.query.filter_by(sku=sku).first():
-                    seq += 1
-                    sku = f'IMP{datetime.now().strftime("%Y%m%d")}{seq:04d}'
 
             cost = _num(_cell(record, 'cost_price'), 0)
             price = _num(_cell(record, 'selling_price'), 0)
@@ -4949,34 +5076,155 @@ def create_app():
                 errors.append({'row': idx, 'message': '库存/安全库存包含非数字内容'})
                 continue
 
+            sku = _cell(record, 'sku')
+            key = sku or f'#row{idx}'
+            stock = int(stock)
+            warehouse = _cell(record, 'warehouse')
+
+            item = items.get(key)
+            if item:
+                # 同一 SKU 出现在多个仓库：库存合并相加，仓库明细留在描述里
+                item['stock'] += stock
+                item['rows'] += 1
+                item['available'] += _num(_cell(record, 'available'), 0) or 0
+                merged_rows += 1
+                if warehouse:
+                    item['warehouses'].append(f'{warehouse} {stock}')
+                continue
+
             status = _cell(record, 'status')
             status = status_map.get(status, status if status in status_map.values() else 'active')
+            items[key] = {
+                'sku': sku,
+                'name': name,
+                'category': _cell(record, 'category') or None,
+                'brand': _cell(record, 'brand') or None,
+                'spec': _cell(record, 'style_no') or _cell(record, 'spec') or None,
+                'color': _cell(record, 'color') or None,
+                'dimensions': _cell(record, 'size_name') or None,
+                'unit': _cell(record, 'unit') or '件',
+                'barcode': sku or None,
+                'cost_price': cost,
+                'list_price': price,
+                'selling_price': price,
+                'stock': stock,
+                'safety_stock': int(safety),
+                'status': status,
+                'style_color': _cell(record, 'style_color'),
+                'gender': _cell(record, 'gender'),
+                'year': _cell(record, 'year'),
+                'season': _cell(record, 'season'),
+                'sub_category': _cell(record, 'sub_category'),
+                'sub_type': _cell(record, 'sub_type'),
+                'available': _num(_cell(record, 'available'), 0) or 0,
+                'description': _cell(record, 'description'),
+                'warehouses': [f'{warehouse} {stock}'] if warehouse else [],
+                'rows': 1,
+            }
 
-            product = Product(
-                sku=sku,
-                name=name,
-                category=_cell(record, 'category') or None,
-                brand=_cell(record, 'brand') or None,
-                spec=_cell(record, 'spec') or None,
-                unit=_cell(record, 'unit') or '件',
-                cost_price=cost,
-                selling_price=price,
-                stock=int(stock),
-                safety_stock=int(safety),
-                status=status,
-                description=_cell(record, 'description') or None,
-            )
-            db.session.add(product)
+        def _build_description(item):
+            parts = []
+            if item['sub_category'] or item['sub_type']:
+                parts.append('/'.join(x for x in (item['sub_category'], item['sub_type']) if x))
+            if item['style_color']:
+                parts.append(f"款色 {item['style_color']}")
+            if item['gender']:
+                parts.append(item['gender'])
+            if item['year'] or item['season']:
+                parts.append(' '.join(x for x in (item['year'], item['season']) if x))
+            if len(item['warehouses']) > 1:
+                parts.append('仓库 ' + '，'.join(item['warehouses']))
+            elif item['available']:
+                parts.append(f'可配 {int(item["available"])}')
+            return '；'.join(parts) or item['description'] or None
+
+        existing_skus = set()
+        sku_list = [it['sku'] for it in items.values() if it['sku']]
+        for start in range(0, len(sku_list), 500):
+            chunk = sku_list[start:start + 500]
+            existing_skus.update(s for (s,) in db.session.query(Product.sku)
+                                 .filter(Product.sku.in_(chunk)).all())
+
+        no_sku_items = [it for it in items.values() if not it['sku']]
+        existing_names = set()
+        name_list = [it['name'] for it in no_sku_items]
+        for start in range(0, len(name_list), 500):
+            chunk = name_list[start:start + 500]
+            existing_names.update(n for (n,) in db.session.query(Product.name)
+                                  .filter(Product.name.in_(chunk)).all())
+
+        used_skus = set(existing_skus)
+        seq = Product.query.count() if no_sku_items else 0
+        date_part = datetime.now().strftime('%Y%m%d')
+        if no_sku_items:
+            used_skus.update(s for (s,) in db.session.query(Product.sku)
+                             .filter(Product.sku.like(f'IMP{date_part}%')).all())
+
+        created = skipped = 0
+        payload = []
+        now = now_cn()
+        for item in items.values():
+            sku = item['sku']
+            if sku:
+                if sku in existing_skus:
+                    skipped += 1
+                    continue
+            else:
+                if item['name'] in existing_names:
+                    skipped += 1
+                    continue
+                seq += 1
+                sku = f'IMP{date_part}{seq:04d}'
+                while sku in used_skus:
+                    seq += 1
+                    sku = f'IMP{date_part}{seq:04d}'
+                used_skus.add(sku)
+
+            payload.append({
+                'sku': sku,
+                'name': item['name'],
+                'category': item['category'],
+                'brand': item['brand'],
+                'spec': item['spec'],
+                'color': item['color'],
+                'unit': item['unit'],
+                'barcode': item['barcode'],
+                'dimensions': item['dimensions'],
+                'cost_price': item['cost_price'],
+                'list_price': item['list_price'],
+                'selling_price': item['selling_price'],
+                'stock': item['stock'],
+                'safety_stock': item['safety_stock'],
+                'status': item['status'],
+                'description': _build_description(item),
+                'created_at': now,
+                'updated_at': now,
+            })
             created += 1
 
-        db.session.commit()
+        try:
+            if payload:
+                db.session.bulk_insert_mappings(Product, payload)
+            db.session.commit()
+        except Exception as exc:
+            db.session.rollback()
+            return jsonify({'error': f'写入数据库失败：{exc}'}), 500
+
+        elapsed = round((time.perf_counter() - started) * 1000, 1)
+        message = f'导入完成：新增 {created} 个产品'
+        if merged_rows:
+            message += f'（{merged_rows} 行同 SKU 多仓库存已合并）'
+        message += f'，跳过已存在 {skipped} 个，失败 {len(errors)} 行，用时 {elapsed / 1000:.2f}s'
         return jsonify({
             'created': created,
             'skipped': skipped,
+            'merged': merged_rows,
             'total': len(rows),
+            'sheet': info.get('sheet'),
             'errors': errors[:50],
             'error_count': len(errors),
-            'message': f'导入完成：新增 {created} 个产品，跳过重复 {skipped} 个，失败 {len(errors)} 个',
+            'elapsed_ms': elapsed,
+            'message': message,
         })
 
     # ==========================================================
@@ -6323,14 +6571,12 @@ def create_app():
         rows, expense_total, breakdown = _expense_summary(start, end)
         payroll = _payroll_total(start, end)
         cost_total = round(expense_total + payroll, 2)
-        profit = round(revenue - cost_total, 2)
         # 现金净额只扣减已付款支出，未付款的应付账款不应占用现金
         paid_expense_total = round(sum(
             (-(r.amount or 0) if r.category == 'purchase_refund' else (r.amount or 0))
             for r in rows if r.paid
         ), 2)
         cash_net = round(cash_in - paid_expense_total - payroll, 2)
-        margin = round(profit / revenue * 100, 1) if revenue > 0 else 0
 
         cost_breakdown = [dict(c, amount=0.0) for c in EXPENSE_CATEGORIES]
         cost_breakdown.append({'key': 'salary', 'label': '工资', 'icon': '👥', 'color': '#1B7F3B', 'amount': payroll})

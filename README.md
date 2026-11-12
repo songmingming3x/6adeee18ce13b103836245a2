@@ -36,7 +36,6 @@ PORT=5002 FLASK_DEBUG=0 python3 app.py
   - 可用环境变量 `CRM_DATA_DIR` 覆盖
 - 目录里有：`crm.db`（SQLite，首次启动自动建表 + 增量迁移老表）、`secret_key`（会话密钥，也可用 `SECRET_KEY` 覆盖）、`uploads/`（合同附件）
 - 从旧版本（数据在 `instance/` 里）升级时，首次启动会自动把数据迁到上面的目录，原文件保留不删
-- 重置数据：侧边栏底部「重置所有数据」，会重建一整套演示数据（含会员）
 
 ## 功能模块
 
@@ -97,9 +96,10 @@ POST   /api/cashier/checkout                 收银（支持 use_member_balance�
 GET    /api/data/overview                    数据概览（各表条数/库大小）
 GET    /api/backup/db                        下载数据库一致性快照
 GET    /api/export/{customers|orders|products|members}.csv   导出 CSV
-GET    /api/export/template/{customers|products}.csv         导入模板
-POST   /api/import/customers                 CSV 导入客户（multipart: file）
-POST   /api/import/products                  CSV 导入产品（multipart: file）
+GET    /api/export/template/{customers|products}.csv         导入模板（CSV）
+GET    /api/export/template/products.xlsx                    产品导入模板（与库存导出表列一致）
+POST   /api/import/customers                 导入客户（CSV / xlsx，multipart: file）
+POST   /api/import/products                 导入产品（CSV / xlsx，multipart: file；同 SKU 多仓自动合并库存）
 ```
 
 ## 目录结构
@@ -108,7 +108,6 @@ POST   /api/import/products                  CSV 导入产品（multipart: file�
 app.py                 全部路由与业务逻辑（create_app 内注册）
 models.py              SQLAlchemy 模型（客户/订单/合同/会员…）
 config.py              配置（密钥、数据库 URI、DEBUG）
-seed_data.py           独立示例数据脚本
 templates/             页面模板（Jinja2 + SPA 外壳）
 static/js/             每页一个 js 模块
 static/css/style.css   全局样式（Apple 毛玻璃主题：半透明表面 + backdrop blur + 系统蓝）

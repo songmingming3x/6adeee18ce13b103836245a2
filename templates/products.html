@@ -66,7 +66,7 @@
 <div class="search-bar">
     <div class="search-input-wrap">
         <span class="search-icon">🔍</span>
-        <input type="text" class="search-input" id="search-input" placeholder="搜索产品名称/SKU/品牌/分类..." oninput="loadProducts()">
+        <input type="text" class="search-input" id="search-input" placeholder="搜索产品名称/SKU/品牌/分类..." oninput="onProductSearchInput()">
     </div>
     <select class="filter-select" id="category-filter" onchange="loadProducts()">
         <option value="">全部分类</option>
@@ -90,6 +90,9 @@
 <div id="products-list" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 16px;">
     <!-- 动态生成 -->
 </div>
+
+<!-- 分页 -->
+<div class="pagination" id="products-pager"></div>
 
 <!-- 产品详情弹窗 -->
 <div id="product-detail-modal" class="modal-overlay hidden" onclick="if(event.target === this) closeProductDetail()">
@@ -183,7 +186,7 @@
                 </label>
                 <textarea id="batch-input" class="form-textarea" rows="6"
                     placeholder="支持格式：&#10;SKU:数量 （分号分隔） 如：PRD-PH-001:10; PRD-PH-002:5&#10;SKU 数量 （空格/制表符分隔，一行一个）&#10;SKU,数量 （逗号分隔，CSV 格式）&#10;连续输入相同SKU自动累加数量"
-                    oninput="parseBatchInput()"></textarea>
+                    oninput="onBatchInput()"></textarea>
                 <div style="margin-top: 6px; display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; color: var(--text-muted); font-family: var(--font-mono);">
                     <span>识别：<span style="color: var(--text-primary);">空格</span> <span style="color: var(--text-primary);">逗号</span> <span style="color: var(--text-primary);">冒号</span> <span style="color: var(--text-primary);">等号</span> <span style="color: var(--text-primary);">分号/换行</span></span>
                 </div>

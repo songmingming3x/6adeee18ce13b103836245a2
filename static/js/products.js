@@ -1,8 +1,7 @@
 (function() {
 // ========== 产品管理页面 ==========
 
-let allProducts = [];        // 全量产品数据（用于统计）
-let filteredProducts = [];   // 筛选后的产品（用于列表显示）
+let filteredProducts = [];   // 当前页的产品（服务端分页返回）
 let allCategories = [];
 let allStatuses = [];
 let allMovementTypes = [];
@@ -10,6 +9,12 @@ let currentProduct = null;
 let currentMovementProductId = null;
 let currentSalesPeriod = 'month';
 let currentSalesData = null;
+
+// 服务端分页：每页 48 条，只请求/渲染当前页
+const PRODUCT_PAGE_SIZE = 48;
+let currentProductPage = 1;
+let productTotal = 0;
+let productPages = 1;
 
 // 状态配置
 const STATUS_CONFIG = {
@@ -36,34 +41,95 @@ document.addEventListener('DOMContentLoaded', () => {
 
 async function loadAllData() {
     try {
-        const [stats, categories, statuses, movementTypes, products] = await Promise.all([
+        const [stats, categories, statuses, movementTypes] = await Promise.all([
             api('/api/products/stats').catch(() => null),
             api('/api/products/categories').catch(() => []),
             api('/api/product-status').catch(() => []),
             api('/api/stock-movement-types').catch(() => []),
-            api('/api/products').catch(() => []),
         ]);
 
         allCategories = categories;
         allStatuses = statuses;
         allMovementTypes = movementTypes;
-        allProducts = products;
-        filteredProducts = products;
 
         populateCategoryFilter();
         populateStatusFilter();
         renderStats(stats);
-        renderProducts();
+        currentProductPage = 1;
+        await fetchProductPage(false);
         loadSalesRanking(currentSalesPeriod);
     } catch (err) {
         console.error(err);
     }
 }
 
+// 组装列表/统计共用的筛选参数
+function buildProductQuery(includePaging) {
+    const params = new URLSearchParams();
+    const search = document.getElementById('search-input').value.trim();
+    const category = document.getElementById('category-filter').value;
+    const status = document.getElementById('status-filter').value;
+
+    if (search) params.set('search', search);
+    if (category) params.set('category', category);
+    if (status) params.set('status', status);
+
+    const sortVal = document.getElementById('sort-select').value || 'updated_at_desc';
+    const [sortField, sortOrder] = sortVal.split('_');
+    if (sortField) {
+        params.set('sort', sortField);
+        params.set('order', sortOrder || 'desc');
+    }
+
+    if (includePaging) {
+        params.set('page', currentProductPage);
+        params.set('page_size', PRODUCT_PAGE_SIZE);
+    }
+    return params;
+}
+
+async function fetchProductPage(withStats) {
+    const listParams = buildProductQuery(true);
+    const requests = [api('/api/products?' + listParams.toString())];
+    if (withStats) {
+        requests.push(api('/api/products/stats?' + buildProductQuery(false).toString()).catch(() => null));
+    }
+
+    try {
+        const [resp, stats] = await Promise.all(requests);
+        if (!resp || !Array.isArray(resp.items)) return;
+
+        filteredProducts = resp.items;
+        productTotal = resp.total || 0;
+        productPages = resp.pages || 1;
+        if (currentProductPage > productPages) {
+            currentProductPage = Math.max(1, productPages);
+        }
+        renderProducts(filteredProducts);
+        if (withStats && stats) renderStats(stats);
+    } catch (err) {
+        console.error(err);
+    }
+}
+
+// 筛选条件变化：回到第一页并同步统计
+async function loadProducts() {
+    currentProductPage = 1;
+    await fetchProductPage(true);
+}
+
+// 搜索框输入防抖，避免每敲一个字符都请求一次
+let productSearchTimer = null;
+function onProductSearchInput() {
+    clearTimeout(productSearchTimer);
+    productSearchTimer = setTimeout(() => loadProducts(), 300);
+}
+
 // ========== 统计数据 ==========
 
 function renderStats(statsData) {
-    const stats = statsData || computeStats(allProducts);
+    const stats = statsData || {};
+    const avgMargin = stats.avg_margin !== undefined ? stats.avg_margin : (stats.avg_gross_margin || 0);
 
     // 第一行：核心指标
     const row1 = document.getElementById('stats-row');
@@ -82,7 +148,7 @@ function renderStats(statsData) {
         row2.innerHTML = [
             { label: '累计出货量', value: formatNumber(stats.total_shipped_quantity || 0), icon: '📤', color: '#0063CC', sub: 'SHIPPED QTY' },
             { label: '累计出货金额', value: '¥' + formatNumber(stats.total_shipped_amount || 0), icon: '💵', color: '#A21CAF', sub: 'SHIPPED AMOUNT' },
-            { label: '平均毛利率', value: (stats.avg_gross_margin || 0).toFixed(1) + '%', icon: '📈', color: '#1B7F3B', sub: 'AVG MARGIN' },
+            { label: '平均毛利率', value: (avgMargin || 0).toFixed(1) + '%', icon: '📈', color: '#1B7F3B', sub: 'AVG MARGIN' },
             { label: '低库存预警', value: stats.low_stock_count || 0, icon: '⚠️', color: '#D70015', sub: 'LOW STOCK', pulse: (stats.low_stock_count || 0) > 0 },
         ].map(s => renderStatCard(s)).join('');
     }
@@ -107,66 +173,6 @@ function renderStatCard(stat) {
             </div>
         </div>
     `;
-}
-
-function computeStats(products) {
-    if (!products || products.length === 0) {
-        return {
-            total_products: 0,
-            total_stock: 0,
-            total_stock_value: 0,
-            total_stock_sales_value: 0,
-            total_shipped_quantity: 0,
-            total_shipped_amount: 0,
-            avg_gross_margin: 0,
-            low_stock_count: 0,
-        };
-    }
-
-    let totalStock = 0;
-    let stockValue = 0;
-    let stockSalesValue = 0;
-    let totalShippedQty = 0;
-    let totalShippedAmount = 0;
-    let totalMargin = 0;
-    let marginCount = 0;
-    let lowStockCount = 0;
-
-    products.forEach(p => {
-        const stock = parseInt(p.stock) || 0;
-        const safetyStock = parseInt(p.safety_stock) || 0;
-        const costPrice = parseFloat(p.cost_price) || 0;
-        const sellingPrice = parseFloat(p.selling_price) || 0;
-        const discount = parseFloat(p.discount) || 0;
-        const actualPrice = sellingPrice * (1 - discount / 100);
-
-        totalStock += stock;
-        stockValue += stock * costPrice;
-        stockSalesValue += stock * actualPrice;
-        totalShippedQty += parseInt(p.shipped_quantity) || 0;
-        totalShippedAmount += parseFloat(p.shipped_amount) || 0;
-
-        if (actualPrice > 0 && costPrice > 0) {
-            const margin = ((actualPrice - costPrice) / actualPrice) * 100;
-            totalMargin += margin;
-            marginCount++;
-        }
-
-        if (stock <= safetyStock) {
-            lowStockCount++;
-        }
-    });
-
-    return {
-        total_products: products.length,
-        total_stock: totalStock,
-        total_stock_value: stockValue,
-        total_stock_sales_value: stockSalesValue,
-        total_shipped_quantity: totalShippedQty,
-        total_shipped_amount: totalShippedAmount,
-        avg_gross_margin: marginCount > 0 ? totalMargin / marginCount : 0,
-        low_stock_count: lowStockCount,
-    };
 }
 
 // ========== 筛选器 ==========
@@ -203,77 +209,6 @@ function populateStatusFilter() {
 
 // ========== 产品列表 ==========
 
-async function loadProducts() {
-    const search = document.getElementById('search-input').value.trim().toLowerCase();
-    const category = document.getElementById('category-filter').value;
-    const status = document.getElementById('status-filter').value;
-    const sortVal = document.getElementById('sort-select').value;
-
-    // 基于全量数据做本地筛选
-    let filtered = allProducts;
-
-    // 状态筛选
-    if (status) {
-        filtered = filtered.filter(p => p.status === status);
-    }
-
-    // 分类筛选
-    if (category) {
-        filtered = filtered.filter(p =>
-            (p.category || '').toLowerCase() === category.toLowerCase()
-        );
-    }
-
-    // 搜索筛选
-    if (search) {
-        filtered = filtered.filter(p =>
-            (p.sku || '').toLowerCase().includes(search) ||
-            (p.name || '').toLowerCase().includes(search) ||
-            (p.brand || '').toLowerCase().includes(search) ||
-            (p.category || '').toLowerCase().includes(search) ||
-            (p.barcode || '').toLowerCase().includes(search)
-        );
-    }
-
-    // 排序
-    const [sortField, sortOrder] = sortVal.split('_');
-    filtered.sort((a, b) => {
-        let valA, valB;
-        switch (sortField) {
-            case 'stock':
-                valA = parseInt(a.stock) || 0;
-                valB = parseInt(b.stock) || 0;
-                break;
-            case 'price':
-                valA = parseFloat(a.selling_price) || 0;
-                valB = parseFloat(b.selling_price) || 0;
-                break;
-            case 'name':
-                valA = (a.name || '').toLowerCase();
-                valB = (b.name || '').toLowerCase();
-                break;
-            case 'margin':
-                valA = computeGrossMargin(a);
-                valB = computeGrossMargin(b);
-                break;
-            case 'shipped':
-                valA = parseInt(a.shipped_quantity) || 0;
-                valB = parseInt(b.shipped_quantity) || 0;
-                break;
-            default:
-                return 0;
-        }
-        if (typeof valA === 'string') {
-            return sortOrder === 'asc' ? valA.localeCompare(valB) : valB.localeCompare(valA);
-        }
-        return sortOrder === 'asc' ? valA - valB : valB - valA;
-    });
-
-    filteredProducts = filtered;
-    renderStats(computeStats(filtered));
-    renderProducts(filtered);
-}
-
 function computeGrossMargin(p) {
     const costPrice = parseFloat(p.cost_price) || 0;
     const sellingPrice = parseFloat(p.selling_price) || 0;
@@ -295,10 +230,39 @@ function renderProducts(products) {
                 <button class="btn btn-primary" onclick="openCreateProduct()">创建第一个产品</button>
             </div>
         `;
+        renderProductPager();
         return;
     }
 
+    // 服务端已分页，直接渲染当前页数据
     container.innerHTML = list.map(p => renderProductCard(p)).join('');
+    renderProductPager();
+}
+
+function renderProductPager() {
+    const pager = document.getElementById('products-pager');
+    if (!pager) return;
+    const infoStyle = 'color: var(--text-muted); font-size: 12px; font-family: var(--font-mono);';
+    if (productPages <= 1) {
+        pager.innerHTML = productTotal ? `<div style="${infoStyle}">共 ${productTotal} 个产品</div>` : '';
+        return;
+    }
+    const start = (currentProductPage - 1) * PRODUCT_PAGE_SIZE + 1;
+    const end = Math.min(currentProductPage * PRODUCT_PAGE_SIZE, productTotal);
+    pager.innerHTML = `
+        <button class="page-btn" ${currentProductPage <= 1 ? 'disabled' : ''}
+                onclick="goProductPage(${currentProductPage - 1})">上一页</button>
+        <span style="${infoStyle}">第 ${start}-${end} 个 / 共 ${productTotal} 个 · ${currentProductPage}/${productPages} 页</span>
+        <button class="page-btn" ${currentProductPage >= productPages ? 'disabled' : ''}
+                onclick="goProductPage(${currentProductPage + 1})">下一页</button>
+    `;
+}
+
+async function goProductPage(page) {
+    if (page < 1 || (productPages && page > productPages)) return;
+    currentProductPage = page;
+    await fetchProductPage(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 function renderProductCard(p) {
@@ -862,7 +826,7 @@ async function createProduct() {
 
 function openStockMovement(productId, type) {
     currentMovementProductId = productId;
-    const product = allProducts.find(p => p.id === productId);
+    const product = filteredProducts.find(p => p.id === productId);
     if (!product) return;
 
     document.getElementById('movement-product-name').textContent = `${product.sku || ''} - ${product.name || '未知产品'}`;
@@ -1377,13 +1341,40 @@ function closeBatchIn() {
 }
 
 function fillBatchExample() {
-    // 用真实存在的 SKU 作为示例
-    const examples = allProducts.slice(0, 4).map(p => `${p.sku} ${Math.floor(Math.random() * 20) + 5}`).join('\n');
+    // 用当前页真实存在的 SKU 作为示例
+    const examples = filteredProducts.slice(0, 4)
+        .map(p => `${p.sku} ${Math.floor(Math.random() * 20) + 5}`).join('\n');
+    if (!examples) {
+        showToast('当前页没有产品可作为示例', 'error');
+        return;
+    }
     document.getElementById('batch-input').value = examples;
     parseBatchInput();
 }
 
-function parseBatchInput() {
+const productLookup = new Map();   // sku(小写) -> 产品摘要 | null（null 表示不存在）
+let batchParseTimer = null;
+
+function onBatchInput() {
+    clearTimeout(batchParseTimer);
+    batchParseTimer = setTimeout(() => parseBatchInput(), 300);
+}
+
+async function ensureProductLookup(skus) {
+    const missing = [...new Set(skus.map(s => s.toLowerCase()))].filter(s => !productLookup.has(s));
+    if (missing.length === 0) return;
+    try {
+        const res = await api('/api/products/lookup?skus=' + encodeURIComponent(missing.join(',')));
+        (res.items || []).forEach(p => productLookup.set((p.sku || '').toLowerCase(), p));
+    } catch (e) {
+        console.error(e);
+    }
+    missing.forEach(s => {
+        if (!productLookup.has(s)) productLookup.set(s, null);
+    });
+}
+
+async function parseBatchInput() {
     const text = document.getElementById('batch-input').value.trim();
     if (!text) {
         batchParseResult = { valid: [], errors: [], totalLines: 0, totalQty: 0, totalAmount: 0 };
@@ -1393,8 +1384,8 @@ function parseBatchInput() {
 
     // 按分号、换行分割行
     const lines = text.split(/[;\n]+/).map(l => l.trim()).filter(l => l);
-    const skuMap = {}; // sku -> quantity
     const errors = [];
+    const parsed = [];
     let totalQty = 0;
     let totalAmount = 0;
     const valid = [];
@@ -1437,14 +1428,19 @@ function parseBatchInput() {
             return;
         }
 
-        // 查找产品
-        const product = allProducts.find(p => p.sku === sku || p.sku.toLowerCase() === sku.toLowerCase());
+        parsed.push({ sku, qty, line, idx });
+    });
+
+    // 按 SKU 批量反查产品（不再拉取全量产品）
+    await ensureProductLookup(parsed.map(x => x.sku));
+
+    const skuMap = {}; // sku -> { product, quantity }
+    parsed.forEach(({ sku, qty, line, idx }) => {
+        const product = productLookup.get(sku.toLowerCase());
         if (!product) {
             errors.push({ line: idx + 1, sku: sku, quantity: qty, error: '产品不存在' });
             return;
         }
-
-        // 同 SKU 累加
         if (sku in skuMap) {
             skuMap[sku].quantity += qty;
         } else {
@@ -1631,6 +1627,7 @@ async function submitBatchIn() {
         alert(`批量入库完成！\n\n批次号: ${batchNo}\n成功: ${result.success.length} 项\n总数量: ${result.total_quantity} 件\n总金额: ¥${formatNumber(Math.round(result.total_amount))}\n${result.failed.length > 0 ? '\n失败: ' + result.failed.length + ' 项' : ''}`);
 
         closeBatchIn();
+        productLookup.clear();   // 库存已变化，清掉反查缓存
         loadAllData();
     } catch (err) {
         showToast('批量入库失败: ' + (err.message || '未知错误'), 'error');
@@ -1759,6 +1756,7 @@ function deleteProduct(id, name) {
 // SPA 路由切换时重新初始化 / 内联 onclick/onchange 调用
 window.initProductsPage = initProductsPage;
 window.loadProducts = loadProducts;
+window.onProductSearchInput = onProductSearchInput;
 window.openCreateProduct = openCreateProduct;
 window.closeCreateProduct = closeCreateProduct;
 window.createProduct = createProduct;
@@ -1774,6 +1772,9 @@ window.submitStockMovement = submitStockMovement;
 window.openBatchIn = openBatchIn;
 window.closeBatchIn = closeBatchIn;
 window.fillBatchExample = fillBatchExample;
+window.onBatchInput = onBatchInput;
+window.parseBatchInput = parseBatchInput;
 window.submitBatchIn = submitBatchIn;
 window.switchSalesPeriod = switchSalesPeriod;
+window.goProductPage = goProductPage;
 })();
