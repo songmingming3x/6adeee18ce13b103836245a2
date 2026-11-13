@@ -229,32 +229,20 @@ async function openCreateMemberModal() {
     const hint = document.getElementById('create-member-hint');
     if (!select) return;
 
-    select.innerHTML = '<option value="">加载中...</option>';
-    try {
-        const [custRes, memberRes] = await Promise.all([
-            api('/api/customers?per_page=500'),
-            api('/api/members?per_page=500'),
-        ]);
-        const customers = Array.isArray(custRes) ? custRes : (custRes.customers || []);
-        const memberCustomers = new Set((memberRes.members || []).map(m => m.customer_id));
-        const available = customers.filter(c => !memberCustomers.has(c.id));
-
-        if (!available.length) {
-            select.innerHTML = '<option value="">所有客户都已开通会员</option>';
-            hint.textContent = '没有可开卡的客户了';
-        } else {
-            select.innerHTML = '<option value="">请选择客户</option>' + available
-                .map(c => `<option value="${c.id}">${escapeHtml(c.name)}${c.company ? ' · ' + escapeHtml(c.company) : ''}</option>`)
-                .join('');
-            hint.textContent = `还有 ${available.length} 位客户未开通会员`;
-        }
-    } catch (e) {
-        select.innerHTML = '<option value="">客户加载失败</option>';
-        return;
-    }
+    // 不再拉全量客户：放大镜里只搜「未开卡客户」，服务端分页
+    select.innerHTML = '<option value="">请选择客户（可点右侧放大镜搜索或新增）</option>';
+    if (hint) hint.textContent = '可搜索全部未开卡客户，找不到可直接自定义新增';
 
     document.getElementById('create-member-remark').value = '';
     document.getElementById('member-create-modal').classList.remove('hidden');
+    EntityPicker.attach(select, 'customer', {
+        params: { has_member: '0' },
+        onLoaded: (res) => {
+            if (hint && res && typeof res.total === 'number') {
+                hint.textContent = `还有 ${res.total} 位客户未开通会员，支持搜索或自定义新增`;
+            }
+        },
+    });
 }
 
 function closeCreateMemberModal() {

@@ -10,3 +10,8 @@ instance/
 *.log
 .venv/
 venv/
+
+# 打包产物
+build/
+dist/
+.venv-build/

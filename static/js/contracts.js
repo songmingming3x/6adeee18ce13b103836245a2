@@ -7,12 +7,10 @@ let _contractsPerPage = 20;
 let _editingContractId = null;
 let _contractItems = [];
 let _allProducts = [];
-let _allCustomers = [];
 
 function initContractsPage() {
     loadContracts(1);
-    loadProductsForContract();
-    loadCustomersForContract();
+    initContractPickers();
     loadExpiringBanner();
 }
 
@@ -147,27 +145,29 @@ function renderContractPagination() {
 
 // ===== 新建/编辑弹窗 =====
 
-async function loadProductsForContract() {
-    try {
-        const res = await api('/api/products?per_page=500');
-        _allProducts = Array.isArray(res) ? res : (res.products || []);
-    } catch(e) {
-        _allProducts = [];
+// 合同弹窗里的三个选择器都走放大镜：甲方客户、甲方公司、乙方（本公司）
+function initContractPickers() {
+    if (!window.EntityPicker) return;
+    const sel = document.getElementById('contract-customer');
+    if (sel) {
+        sel.innerHTML = '<option value="">请选择客户（点放大镜搜索或新增）</option>';
+        EntityPicker.attach(sel, 'customer');
     }
-}
+    const partyACompany = document.getElementById('contract-party-a-company');
+    if (partyACompany) EntityPicker.attach(partyACompany, 'company');
 
-async function loadCustomersForContract() {
-    try {
-        const res = await api('/api/customers?per_page=500');
-        _allCustomers = Array.isArray(res) ? res : (res.customers || []);
-        // 填充客户下拉
-        const sel = document.getElementById('contract-customer');
-        if (sel) {
-            sel.innerHTML = '<option value="">请选择客户</option>' +
-                _allCustomers.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
-        }
-    } catch(e) {
-        _allCustomers = [];
+    // 乙方公司：从「客户管理」里标记为本公司的记录中选，选中后带出税号/开户行/账号/电话/地址
+    const partyBName = document.getElementById('contract-party-b-name');
+    if (partyBName) {
+        EntityPicker.attach(partyBName, 'own_company', {
+            onSelect: (c) => {
+                _setVal('contract-party-b-tax-no', c.tax_no || '');
+                _setVal('contract-party-b-bank', c.bank_name || '');
+                _setVal('contract-party-b-account', c.bank_account || '');
+                _setVal('contract-party-b-phone', c.phone || '');
+                _setVal('contract-party-b-address', c.address || '');
+            },
+        });
     }
 }
 
@@ -177,7 +177,7 @@ let _contractTermDefaults = {};
 let _contractDisputeOptions = [];
 
 async function loadContractDefaults() {
-    if (_contractDefaults) return;
+    // 每次都重新取：本公司/供方信息可能刚在客户管理里改过，不能缓存旧抬头
     try {
         const res = await api('/api/contracts/defaults');
         _contractDefaults = res.party_b || {};
@@ -243,7 +243,7 @@ function numberToChinese(amount) {
     return (negative ? '负' : '') + result;
 }
 
-function fillPartyAFromCustomer() {
+async function fillPartyAFromCustomer() {
     const cid = parseInt(document.getElementById('contract-customer').value);
     if (!cid) {
         // 取消选择 → 清空甲方抬头，避免残留上一个客户的信息
@@ -253,8 +253,13 @@ function fillPartyAFromCustomer() {
         _setVal('contract-party-a-tax-no', '');
         return;
     }
-    const c = (_allCustomers || []).find(x => x.id === cid);
-    if (!c) return;
+    // 客户下拉只保留当前选择，详情按需从服务端获取
+    let c;
+    try {
+        c = await api(`/api/customers/${cid}`);
+    } catch (e) {
+        return;
+    }
     // 切换客户时无条件覆盖：之前"只在空值时填充"会导致换客户后公司名不变
     _setVal('contract-party-a-company', c.company || c.name || '');
     _setVal('contract-party-a-phone', c.phone || '');
@@ -302,11 +307,21 @@ async function openContractModal() {
     _setVal('contract-status', 'draft');
     _setVal('contract-customer', '');
 
-    // 乙方（供方）默认值
+    // 乙方（供方）默认值：全部来自客户管理里标记的「本公司」，没有则留空并提示
+    const ownHint = document.getElementById('contract-party-b-hint');
+    if (ownHint) ownHint.classList.toggle('hidden', !!_contractDefaults.name);
+    const bNameEl = document.getElementById('contract-party-b-name');
+    if (bNameEl) {
+        bNameEl.placeholder = _contractDefaults.name
+            ? '可手动填写，也可点放大镜从「本公司」里选'
+            : '还没有本公司，可直接填写或先去客户列表标记';
+    }
     _setVal('contract-party-b-name', _contractDefaults.name || '');
     _setVal('contract-party-b-tax-no', _contractDefaults.tax_no || '');
     _setVal('contract-party-b-bank', _contractDefaults.bank || '');
     _setVal('contract-party-b-account', _contractDefaults.account || '');
+    _setVal('contract-party-b-phone', _contractDefaults.phone || '');
+    _setVal('contract-party-b-address', _contractDefaults.address || '');
 
     // 条款默认文案
     applyTermDefaults(_contractTermDefaults);
@@ -321,6 +336,8 @@ async function openContractModal() {
 
     renderContractItems();
     document.getElementById('contract-modal').classList.remove('hidden');
+
+    initContractPickers();
 }
 
 async function editContract(id) {
@@ -336,7 +353,16 @@ async function editContract(id) {
         loadCustomerPricesForContract(c.customer_id);
         _setVal('contract-title', c.title || '');
         _setVal('contract-status', c.status || 'draft');
-        _setVal('contract-customer', c.customer_id || '');
+
+        // 编辑时把当前客户补进下拉（下拉平时只放一个占位项）
+        const custSel = document.getElementById('contract-customer');
+        if (custSel && c.customer_id) {
+            const cname = (c.customer && c.customer.name) || c.party_a_company || `客户 #${c.customer_id}`;
+            if (!Array.from(custSel.options).some(o => o.value === String(c.customer_id))) {
+                custSel.add(new Option(cname, String(c.customer_id)));
+            }
+            custSel.value = String(c.customer_id);
+        }
 
         _setVal('contract-party-a-company', c.party_a_company || '');
         _setVal('contract-party-a-tax-no', c.party_a_tax_no || '');
@@ -344,6 +370,8 @@ async function editContract(id) {
         _setVal('contract-party-a-address', c.party_a_address || '');
         _setVal('contract-party-a-signatory', c.party_a_signatory || '');
 
+        const ownHintEdit = document.getElementById('contract-party-b-hint');
+        if (ownHintEdit) ownHintEdit.classList.add('hidden');
         _setVal('contract-party-b-name', c.party_b_name || '');
         _setVal('contract-party-b-tax-no', c.party_b_tax_no || '');
         _setVal('contract-party-b-bank', c.party_b_bank || '');
@@ -361,6 +389,7 @@ async function editContract(id) {
 
         renderContractItems();
         document.getElementById('contract-modal').classList.remove('hidden');
+        initContractPickers();
     } catch (e) {
         console.error('加载合同详情失败', e);
     }
@@ -410,6 +439,8 @@ function updateContractItem(index, field, value) {
         item.price = parseFloat(value) || 0;
     } else if (field === 'name') {
         item.name = value;
+        // 手动改名后不再关联原来的商品，避免保存错产品
+        if (item.product_id) item.product_id = null;
     } else if (field === 'spec') {
         item.spec = value;
     } else if (field === 'note') {
@@ -469,6 +500,26 @@ function pickProductByName(index, name) {
     refreshContractTotals();
 }
 
+// 放大镜选择商品：直接从服务端搜索全库商品，选中后带出规格与价格
+function pickContractProduct(index) {
+    EntityPicker.open('product', (product) => {
+        const item = _contractItems[index];
+        if (!item) return;
+        const special = _customerPrices[product.name];
+        item.product_id = product.id;
+        item.name = product.name;
+        item.spec = product.spec || item.spec || (special && special.spec) || '';
+        item.price = special && special.price > 0
+            ? special.price
+            : (product.selling_price != null ? product.selling_price : item.price || 0);
+        item.subtotal = Math.round((item.price || 0) * (item.quantity || 0) * 100) / 100;
+        renderContractItems();
+        if (special && special.price > 0) {
+            showToast(`已按「${product.name}」客户专属价 ¥${special.price}`, 'success');
+        }
+    });
+}
+
 function refreshContractTotals() {
     let total = 0;
     _contractItems.forEach(i => { total += i.subtotal || 0; });
@@ -488,10 +539,6 @@ function renderContractItems() {
     document.getElementById('contract-total-amount').textContent = `¥${formatMoney(total)}`;
     const upper = document.getElementById('contract-total-upper');
     if (upper) upper.textContent = `人民币（大写）：${numberToChinese(total)}`;
-
-    const productOptions = _allProducts.map(p =>
-        `<option value="${p.id}">${escapeHtml(p.name)} - ¥${formatMoney(p.selling_price)}</option>`
-    ).join('');
 
     if (_contractItems.length === 0) {
         list.innerHTML = `
@@ -513,11 +560,15 @@ function renderContractItems() {
         </div>
         ${_contractItems.map((item, idx) => `
             <div class="contract-item-row">
-                <input type="text" class="form-input" list="contract-product-options"
-                       value="${escapeHtml(item.name || '')}"
-                       oninput="updateContractItem(${idx}, 'name', this.value)"
-                       onchange="pickProductByName(${idx}, this.value)"
-                       placeholder="产品名称">
+                <div class="ep-field">
+                    <input type="text" class="form-input"
+                           value="${escapeHtml(item.name || '')}"
+                           oninput="updateContractItem(${idx}, 'name', this.value)"
+                           onchange="pickProductByName(${idx}, this.value)"
+                           placeholder="产品名称">
+                    <button type="button" class="ep-btn" title="搜索或新增商品" aria-label="搜索或新增商品"
+                            onclick="pickContractProduct(${idx})"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="M20 20l-4.2-4.2"></path></svg></button>
+                </div>
                 <input type="number" class="form-input" value="${item.quantity || 1}" min="1" step="1"
                        oninput="updateContractItem(${idx}, 'quantity', this.value)">
                 <input type="text" class="form-input" value="${escapeHtml(item.spec || '')}"
@@ -531,12 +582,6 @@ function renderContractItems() {
         `).join('')}
     `;
 
-    // 产品候选：输入名称时可直接选，选中后自动带出规格与单价
-    list.insertAdjacentHTML('beforeend', `
-        <datalist id="contract-product-options">
-            ${_allProducts.map(p => `<option value="${escapeHtml(p.name)}">${escapeHtml(p.sku || '')}</option>`).join('')}
-        </datalist>
-    `);
 }
 
 async function saveContract() {

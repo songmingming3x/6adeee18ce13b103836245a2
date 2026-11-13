@@ -27,14 +27,6 @@ except ImportError:
     HAS_PINYIN = False
 
 
-# 合同模板默认值（源自「订购合同」模板，可在新建合同时逐项修改）
-CONTRACT_PARTY_B_DEFAULTS = {
-    'name': '河南羽中仙商贸有限公司',
-    'bank': '平安银行郑州郑汴路支行',
-    'account': '15789373550097',
-    'tax_no': '91410105MAD85QKE8F',
-}
-
 CONTRACT_TERMS_DEFAULTS = {
     'quality': (
         '1、乙方所供货品必须全新、无次品，选用面料的内在质量、外观质量均符合国家质量标准及服装行业现行规范。\n'
@@ -260,6 +252,13 @@ def create_app():
         # 开票税号（可为空）
         if 'tax_no' not in customer_columns:
             db.session.execute(db.text("ALTER TABLE customer ADD COLUMN tax_no VARCHAR(50) DEFAULT ''"))
+        # 本公司标记 + 开户信息（合同乙方默认抬头）
+        if 'is_own_company' not in customer_columns:
+            db.session.execute(db.text("ALTER TABLE customer ADD COLUMN is_own_company BOOLEAN DEFAULT 0"))
+        if 'bank_name' not in customer_columns:
+            db.session.execute(db.text("ALTER TABLE customer ADD COLUMN bank_name VARCHAR(200) DEFAULT ''"))
+        if 'bank_account' not in customer_columns:
+            db.session.execute(db.text("ALTER TABLE customer ADD COLUMN bank_account VARCHAR(80) DEFAULT ''"))
         contract_columns = [c['name'] for c in inspector.get_columns('contract')]
         if 'owner_id' not in contract_columns:
             db.session.execute(db.text("ALTER TABLE contract ADD COLUMN owner_id INTEGER"))
@@ -379,6 +378,34 @@ def create_app():
             return jsonify({'error': '请求参数错误'}), 400
         return ('<h1>400 Bad Request</h1>', 400)
 
+    # ========== 合同乙方（本公司）默认抬头 ==========
+
+    def _default_party_b():
+        """合同乙方（供方/本公司）抬头，完全取自「客户管理」。
+
+        取勾选了 is_own_company 的记录（可以有多条，默认取最早的一条）。
+        一条都没有时返回空抬头，由前端提示去客户管理维护，不再内置任何写死的公司信息。
+        """
+        own = Customer.query.filter(Customer.is_own_company.is_(True)) \
+            .order_by(Customer.id.asc()).first()
+        if not own:
+            return {
+                'name': '', 'contact': '', 'phone': '', 'address': '',
+                'tax_no': '', 'bank': '', 'account': '',
+                'has_own_company': False,
+            }
+        return {
+            # company 有值说明 name 存的是联系人姓名，否则 name 就是公司名
+            'name': own.company or own.name or '',
+            'contact': own.name if own.company else '',
+            'phone': own.phone or '',
+            'address': own.address or '',
+            'tax_no': own.tax_no or '',
+            'bank': own.bank_name or '',
+            'account': own.bank_account or '',
+            'has_own_company': True,
+        }
+
     # ========== 单号生成（订单号/合同号/物流单号/会员卡号） ==========
 
     def _next_doc_no(model, field, prefix, width=4):
@@ -435,6 +462,28 @@ def create_app():
         if sales_stage:
             query = query.filter(Customer.sales_stage == sales_stage)
 
+        # 本公司 / 客户公司过滤（客户管理页的类型筛选）
+        own_company = (request.args.get('is_own_company') or '').strip().lower()
+        if own_company in ('1', 'true', 'yes'):
+            query = query.filter(Customer.is_own_company.is_(True))
+        elif own_company in ('0', 'false', 'no'):
+            query = query.filter(db.or_(Customer.is_own_company.is_(False), Customer.is_own_company.is_(None)))
+
+        # 本公司优先（客户选择器里把本公司置顶，方便直接选）
+        own_first = (request.args.get('own_first') or '').strip().lower() in ('1', 'true', 'yes')
+
+        # 选择关联客户时排除当前客户本人
+        exclude_id = request.args.get('exclude_id', type=int)
+        if exclude_id:
+            query = query.filter(Customer.id != exclude_id)
+
+        # 是否已开会员卡：选择客户开卡时只列未开卡客户
+        has_member = (request.args.get('has_member') or '').strip().lower()
+        if has_member in ('1', 'true', 'yes'):
+            query = query.filter(Customer.member_card.has())
+        elif has_member in ('0', 'false', 'no'):
+            query = query.filter(~Customer.member_card.has())
+
         # 排序（白名单，避免把关系/查询属性传给 asc/desc 触发 500）
         sortable = {
             'id', 'name', 'company', 'status', 'sales_stage', 'priority',
@@ -444,15 +493,20 @@ def create_app():
             sort_by = 'created_at'
         if hasattr(Customer, sort_by):
             col = getattr(Customer, sort_by)
-            if sort_order == 'asc':
-                query = query.order_by(col.asc())
+            order_col = col.asc() if sort_order == 'asc' else col.desc()
+            if own_first:
+                query = query.order_by(Customer.is_own_company.desc(), order_col)
             else:
-                query = query.order_by(col.desc())
+                query = query.order_by(order_col)
 
         # 姓名排序特殊处理：用拼音排序（SQLite 中文排序不准）
         if sort_by == 'name':
             all_filtered = query.all()
             all_filtered.sort(key=_name_pinyin_key, reverse=(sort_order == 'desc'))
+            if own_first:
+                own_rows = [c for c in all_filtered if c.is_own_company]
+                other_rows = [c for c in all_filtered if not c.is_own_company]
+                all_filtered = own_rows + other_rows
             total = len(all_filtered)
             start = (page - 1) * per_page
             end = start + per_page
@@ -477,6 +531,60 @@ def create_app():
             'per_page': pagination.per_page,
             'pages': pagination.pages,
         })
+
+    @app.route('/api/companies', methods=['GET'])
+    def get_companies():
+        """客户所属公司列表（按公司名去重，支持搜索分页）"""
+        search = (request.args.get('search') or '').strip()
+        page = max(1, request.args.get('page', 1, type=int) or 1)
+        per_page = max(1, min(100, request.args.get('per_page', 20, type=int) or 20))
+
+        query = db.session.query(
+            Customer.company.label('name'),
+            db.func.count(Customer.id).label('customer_count'),
+        ).filter(
+            Customer.company.isnot(None),
+            db.func.trim(Customer.company) != '',
+            # 本公司不是「客户所属公司」，不要出现在甲方公司下拉里
+            db.or_(Customer.is_own_company.is_(False), Customer.is_own_company.is_(None)),
+        )
+        if search:
+            query = query.filter(Customer.company.like(f'%{search}%'))
+
+        query = query.group_by(Customer.company).order_by(Customer.company.asc())
+        total = query.count()
+        rows = query.offset((page - 1) * per_page).limit(per_page).all()
+
+        return jsonify({
+            'items': [{'name': r.name, 'customer_count': r.customer_count} for r in rows],
+            'total': total,
+            'page': page,
+            'per_page': per_page,
+            'pages': (total + per_page - 1) // per_page,
+        })
+
+    @app.route('/api/companies', methods=['POST'])
+    def create_company():
+        """快速新增公司：先建一个占位客户，后续可在客户页补齐联系人信息"""
+        data = request.get_json(silent=True) or {}
+        name = (data.get('name') or '').strip()
+        if not name:
+            return jsonify({'error': '公司名称不能为空'}), 400
+
+        existing = Customer.query.filter(db.func.trim(Customer.company) == name).first()
+        if existing:
+            return jsonify({'name': name, 'id': existing.id, 'created': False})
+
+        customer = Customer(
+            name=name,
+            company=name,
+            status='active',
+            sales_stage='lead',
+            notes='通过快速选择新增的公司（待补充联系人信息）',
+        )
+        db.session.add(customer)
+        db.session.commit()
+        return jsonify({'name': name, 'id': customer.id, 'created': True}), 201
 
     @app.route('/api/customers/<int:customer_id>', methods=['GET'])
     def get_customer(customer_id):
@@ -504,6 +612,9 @@ def create_app():
             name=data['name'],
             company=data.get('company', ''),
             tax_no=data.get('tax_no', ''),
+            is_own_company=bool(data.get('is_own_company')),
+            bank_name=data.get('bank_name', ''),
+            bank_account=data.get('bank_account', ''),
             title=data.get('title', ''),
             phone=data.get('phone', ''),
             email=data.get('email', ''),
@@ -537,6 +648,12 @@ def create_app():
         customer.name = data.get('name', customer.name)
         customer.company = data.get('company', customer.company)
         customer.tax_no = data.get('tax_no', customer.tax_no)
+        if 'is_own_company' in data:
+            customer.is_own_company = bool(data.get('is_own_company'))
+        if 'bank_name' in data:
+            customer.bank_name = data.get('bank_name') or ''
+        if 'bank_account' in data:
+            customer.bank_account = data.get('bank_account') or ''
         customer.title = data.get('title', customer.title)
         customer.phone = data.get('phone', customer.phone)
         customer.email = data.get('email', customer.email)
@@ -2416,7 +2533,7 @@ def create_app():
     def contract_defaults():
         """新建合同时的默认值：乙方（供方）抬头、开户信息、条款文案。"""
         return jsonify({
-            'party_b': CONTRACT_PARTY_B_DEFAULTS,
+            'party_b': _default_party_b(),
             'terms': CONTRACT_TERMS_DEFAULTS,
             'dispute_options': CONTRACT_DISPUTE_OPTIONS,
         })
@@ -2427,6 +2544,7 @@ def create_app():
         data = request.get_json()
         if not data:
             return jsonify({'error': '请求数据不能为空'}), 400
+        _party_b = _default_party_b()
 
         customer_id = data.get('customer_id')
         if not customer_id:
@@ -2478,13 +2596,13 @@ def create_app():
                 party_a_phone=data.get('party_a_phone') or customer.phone or '',
                 party_a_address=data.get('party_a_address') or customer.address or '',
                 party_a_tax_no=data.get('party_a_tax_no', '') or '',
-                party_b_name=data.get('party_b_name') or CONTRACT_PARTY_B_DEFAULTS['name'],
-                party_b_contact=data.get('party_b_contact', ''),
-                party_b_phone=data.get('party_b_phone', ''),
-                party_b_address=data.get('party_b_address', ''),
-                party_b_tax_no=data.get('party_b_tax_no') or CONTRACT_PARTY_B_DEFAULTS['tax_no'],
-                party_b_bank=data.get('party_b_bank') or CONTRACT_PARTY_B_DEFAULTS['bank'],
-                party_b_account=data.get('party_b_account') or CONTRACT_PARTY_B_DEFAULTS['account'],
+                party_b_name=data.get('party_b_name') or _party_b['name'],
+                party_b_contact=data.get('party_b_contact') or _party_b['contact'],
+                party_b_phone=data.get('party_b_phone') or _party_b['phone'],
+                party_b_address=data.get('party_b_address') or _party_b['address'],
+                party_b_tax_no=data.get('party_b_tax_no') or _party_b['tax_no'],
+                party_b_bank=data.get('party_b_bank') or _party_b['bank'],
+                party_b_account=data.get('party_b_account') or _party_b['account'],
                 party_a_signatory=data.get('party_a_signatory', ''),
                 party_b_signatory=data.get('party_b_signatory', ''),
                 notes=data.get('notes', ''),
@@ -2925,6 +3043,96 @@ def create_app():
         db.session.commit()
         return jsonify({'message': '删除成功'})
 
+    def _auto_create_contract_for_order(order):
+        """订单完成时同步生成销售合同。
+
+        幂等：订单已关联合同则直接返回；合同号冲突时用保存点重试，
+        避免把刚抢到的订单状态（advance 的条件更新）一起回滚掉。
+        """
+        if order.contract_id:
+            return Contract.query.get(order.contract_id)
+
+        customer = order.customer
+        if not customer:
+            return None
+        _party_b = _default_party_b()
+
+        items = []
+        for item in order.items:
+            product = item.product
+            items.append({
+                'name': item.product_name or (product.name if product else ''),
+                'spec': item.product_spec or (product.spec if product else '') or '',
+                'unit': (product.unit if product else '') or '',
+                'quantity': item.quantity,
+                'price': round(float(item.unit_price or 0), 2),
+                'subtotal': round(float(item.subtotal or 0), 2),
+                'note': '',
+            })
+
+        start_date = (order.order_date or now_cn()).date()
+        try:
+            end_date = start_date.replace(year=start_date.year + 1)
+        except ValueError:
+            end_date = start_date.replace(year=start_date.year + 1, day=28)
+
+        prefix = f'HT{now_cn().strftime("%Y%m%d")}'
+        contract = None
+        for _attempt in range(5):
+            candidate = Contract(
+                contract_no=_next_doc_no(Contract, 'contract_no', prefix),
+                title=f'{customer.company or customer.name} 销售合同（{order.order_no}）',
+                customer_id=order.customer_id,
+                owner_id=order.owner_id or customer.owner_id,
+                total_amount=round(float(order.total_amount or 0), 2),
+                start_date=start_date,
+                end_date=end_date,
+                status='signed',
+                signed_date=(order.completed_at or now_cn()).date(),
+                party_a_company=customer.company or customer.name,
+                party_a_phone=order.contact_phone or customer.phone or '',
+                party_a_address=order.shipping_address or customer.address or '',
+                party_a_tax_no=customer.tax_no or '',
+                party_b_name=_party_b['name'],
+                party_b_contact=_party_b['contact'],
+                party_b_phone=_party_b['phone'],
+                party_b_address=_party_b['address'],
+                party_b_tax_no=_party_b['tax_no'],
+                party_b_bank=_party_b['bank'],
+                party_b_account=_party_b['account'],
+                notes=f'订单 {order.order_no} 完成时自动生成',
+            )
+            candidate.items = items
+            candidate.terms = _contract_terms_payload(None)
+            try:
+                with db.session.begin_nested():
+                    db.session.add(candidate)
+                    db.session.flush()
+                contract = candidate
+                break
+            except IntegrityError:
+                contract = None
+                continue
+
+        if contract is None:
+            return None
+
+        order.contract_id = contract.id
+        return contract
+
+    @app.route('/api/orders/<int:order_id>/contract', methods=['POST'])
+    def create_order_contract(order_id):
+        """为已完成订单补生成合同（历史订单 / 自动生成失败时手动补）"""
+        order = Order.query.get_or_404(order_id)
+        if order.status != 'completed':
+            return jsonify({'error': '订单完成后才能生成合同'}), 400
+        contract = _auto_create_contract_for_order(order)
+        if not contract:
+            db.session.rollback()
+            return jsonify({'error': '合同生成失败，请重试'}), 500
+        db.session.commit()
+        return jsonify(contract.to_dict(include_items=True, include_customer=True)), 201
+
     @app.route('/api/orders/<int:order_id>/advance', methods=['POST'])
     def advance_order(order_id):
         """推进订单状态：pending → confirmed → shipped → completed"""
@@ -3052,8 +3260,16 @@ def create_app():
                 member_card.recalculate_level()
 
         order.updated_at = now
+        generated_contract = None
+        if next_status == 'completed':
+            # 订单完成即同步生成销售合同，合同页可直接编辑/导出
+            generated_contract = _auto_create_contract_for_order(order)
+
         db.session.commit()
-        return jsonify(order.to_dict(include_items=True, include_shipment=True))
+        payload = order.to_dict(include_items=True, include_shipment=True)
+        if generated_contract:
+            payload['contract'] = generated_contract.to_dict(include_items=False)
+        return jsonify(payload)
 
     @app.route('/api/orders/<int:order_id>/cancel', methods=['POST'])
     def cancel_order(order_id):

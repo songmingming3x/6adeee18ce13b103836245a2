@@ -2,7 +2,6 @@
 
 let _finOverview = null;
 let _finCategories = [];
-let _finProducts = [];
 let _finMonth = '';
 
 function initFinancePage() {
@@ -12,10 +11,12 @@ function initFinancePage() {
     const input = document.getElementById('finance-month');
     if (input && !input.value) input.value = _finMonth;
 
-    Promise.all([loadFinanceMeta(), loadFinProducts()]).then(() => {
+    loadFinanceMeta().then(() => {
         loadFinance();
     });
     loadAccountsTotal();
+    // 关联产品用放大镜按需搜索，不再预加载 500 条商品
+    EntityPicker.attach(document.getElementById('exp-product'), 'product');
 }
 
 async function loadFinanceMeta() {
@@ -27,20 +28,6 @@ async function loadFinanceMeta() {
             sel.innerHTML = _finCategories.map(c => `<option value="${c.key}">${c.icon} ${c.label}</option>`).join('');
         }
     } catch (e) {}
-}
-
-async function loadFinProducts() {
-    try {
-        const res = await api('/api/products?per_page=500');
-        _finProducts = Array.isArray(res) ? res : (res.products || []);
-        const sel = document.getElementById('exp-product');
-        if (sel) {
-            sel.innerHTML = '<option value="">不关联产品</option>' +
-                _finProducts.map(p => `<option value="${p.id}">${escapeHtml(p.name)}（库存 ${p.stock}）</option>`).join('');
-        }
-    } catch (e) {
-        _finProducts = [];
-    }
 }
 
 function currentMonth() {

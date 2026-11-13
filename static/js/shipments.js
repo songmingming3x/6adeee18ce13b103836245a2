@@ -4,7 +4,6 @@
 let allShipments = [];        // 全量运单数据（用于统计）
 let filteredShipments = [];   // 筛选后的运单（用于列表显示）
 let allStatuses = [];
-let allCustomers = [];
 let currentShipment = null;
 let selectedCustomerId = null;
 
@@ -34,13 +33,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
 async function loadAllData() {
     try {
-        const [statuses, customers, shipments] = await Promise.all([
+        const [statuses, shipments] = await Promise.all([
             api('/api/shipment-status'),
-            api('/api/customers?per_page=100'),
             api('/api/shipments'),
         ]);
         allStatuses = statuses;
-        allCustomers = customers.customers || customers;
         allShipments = shipments;
         filteredShipments = shipments;
 
@@ -582,10 +579,6 @@ function renderTimeline(events) {
 // ========== 新建运单 ==========
 
 function openCreateShipmentModal() {
-    const customerOptions = allCustomers.map(c =>
-        `<option value="${c.id}">${escapeHtml(c.name)} - ${escapeHtml(c.company || '')}</option>`
-    ).join('');
-
     const statusOptions = allStatuses.map(s =>
         `<option value="${s.key}">${s.icon} ${s.label}</option>`
     ).join('');
@@ -594,8 +587,7 @@ function openCreateShipmentModal() {
         <div class="form-group">
             <label class="form-label">客户</label>
             <select class="form-select" id="new-shipment-customer">
-                <option value="">选择客户</option>
-                ${customerOptions}
+                <option value="">请选择客户（可点右侧放大镜搜索或新增）</option>
             </select>
         </div>
         <div class="form-row">
@@ -642,6 +634,7 @@ function openCreateShipmentModal() {
 
     document.getElementById('create-shipment-content').innerHTML = content;
     document.getElementById('create-shipment-modal').classList.remove('hidden');
+    EntityPicker.attach(document.getElementById('new-shipment-customer'), 'customer');
 }
 
 async function createShipment() {

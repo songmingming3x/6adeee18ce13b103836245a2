@@ -6,7 +6,6 @@ let customerData = null;
 let customerMember = null;
 let customerMemberMeta = null;
 let allRelationshipTypes = [];
-let allCustomers = [];
 let allTags = [];
 let allSalesStages = [];
 let customerProfile = null;
@@ -56,10 +55,6 @@ async function loadAllData() {
         allSalesStages = stages;
         customerProfile = profileData.profile;
         radarMetrics = profileData.metrics;
-
-        // 加载所有客户（用于添加关系时选择）
-        const customersRes = await api('/api/customers?per_page=1000');
-        allCustomers = customersRes.customers.filter(c => c.id !== currentCustomerId);
 
         // 加载组织架构和职业生涯
         try {
@@ -954,10 +949,6 @@ function renderTimeInfo() {
 // ========== 添加关系 ==========
 
 function openAddRelationshipModal() {
-    const customerOptions = allCustomers.map(c =>
-        `<option value="${c.id}">${escapeHtml(c.name)} ${c.company ? '(' + escapeHtml(c.company) + ')' : ''}</option>`
-    ).join('');
-
     const typeOptions = allRelationshipTypes.map(t =>
         `<option value="${t.key}" data-direction="${t.direction}">${t.icon} ${t.label}</option>`
     ).join('');
@@ -966,7 +957,7 @@ function openAddRelationshipModal() {
         <div class="form-group">
             <label class="form-label">关联客户 *</label>
             <select class="form-select" id="rel-customer">
-                ${customerOptions}
+                <option value="">请选择客户（可点右侧放大镜搜索或新增）</option>
             </select>
         </div>
         <div class="form-group">
@@ -1006,6 +997,10 @@ function openAddRelationshipModal() {
     `;
 
     openModal('添加关系', content, footer);
+    // 关联客户走放大镜，排除当前客户自己
+    EntityPicker.attach(document.getElementById('rel-customer'), 'customer', {
+        params: { exclude_id: currentCustomerId },
+    });
     updateDirectionHint();
 }
 
@@ -1193,6 +1188,27 @@ function openCustomerModal(customerId) {
                 <input type="text" class="form-input" id="f-tax-no" placeholder="18 位统一社会信用代码，开票用，可留空">
             </div>
 
+            <div class="form-group">
+                <label class="own-toggle">
+                    <input type="checkbox" id="f-own-company">
+                    <span>
+                        <strong>本公司（合同供方）</strong>
+                        <small>勾选后可在新建合同时作为「乙方（供方 · 本公司）」选择；可以标记多条，默认带出最早的一条。</small>
+                    </span>
+                </label>
+            </div>
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label">开户银行</label>
+                    <input type="text" class="form-input" id="f-bank-name" placeholder="本公司收款银行，供合同使用">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">银行账号</label>
+                    <input type="text" class="form-input" id="f-bank-account" placeholder="供合同使用">
+                </div>
+            </div>
+
             <div class="form-row">
                 <div class="form-group">
                     <label class="form-label">职位</label>
@@ -1258,6 +1274,10 @@ function openCustomerModal(customerId) {
         document.getElementById('f-name').value = c.name || '';
         document.getElementById('f-company').value = c.company || '';
         document.getElementById('f-tax-no').value = c.tax_no || '';
+        const ownCb = document.getElementById('f-own-company');
+        if (ownCb) ownCb.checked = !!c.is_own_company;
+        document.getElementById('f-bank-name').value = c.bank_name || '';
+        document.getElementById('f-bank-account').value = c.bank_account || '';
         document.getElementById('f-title').value = c.title || '';
         document.getElementById('f-phone').value = c.phone || '';
         document.getElementById('f-email').value = c.email || '';
@@ -1289,6 +1309,9 @@ function saveCustomerEdit(customerId) {
         name,
         company: document.getElementById('f-company').value.trim(),
         tax_no: document.getElementById('f-tax-no').value.trim(),
+        is_own_company: !!(document.getElementById('f-own-company') || {}).checked,
+        bank_name: document.getElementById('f-bank-name').value.trim(),
+        bank_account: document.getElementById('f-bank-account').value.trim(),
         title: document.getElementById('f-title').value.trim(),
         phone: document.getElementById('f-phone').value.trim(),
         email: document.getElementById('f-email').value.trim(),
@@ -2365,7 +2388,6 @@ window.exportStatement = exportStatement;
 
 /* ========== 客户专属价 ========== */
 let _custPrices = [];
-let _allPriceProducts = [];
 
 async function loadCustomerPrices() {
     const box = document.getElementById('customer-price-section');
@@ -2417,15 +2439,9 @@ async function openCustomerPriceModal() {
     document.getElementById('cp-note').value = '';
 
     const sel = document.getElementById('cp-product');
-    if (!_allPriceProducts.length) {
-        try {
-            const res = await api('/api/products?per_page=500');
-            _allPriceProducts = Array.isArray(res) ? res : (res.products || []);
-        } catch (e) { _allPriceProducts = []; }
-    }
-    sel.innerHTML = `<option value="">请选择产品</option>` + _allPriceProducts
-        .map(p => `<option value="${p.id}" data-price="${p.selling_price || 0}" data-spec="${escapeHtml(p.spec || '')}">${escapeHtml(p.name)}</option>`)
-        .join('');
+    // 商品通过放大镜搜索，选中后自动带出售价和规格
+    sel.innerHTML = `<option value="">请选择产品（可点右侧放大镜搜索或新增）</option>`;
+    EntityPicker.attach(sel, 'product');
 }
 
 function closeCustomerPriceModal() {

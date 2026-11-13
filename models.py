@@ -83,6 +83,10 @@ class Customer(db.Model):
     name = db.Column(db.String(100), nullable=False, index=True)
     company = db.Column(db.String(200), index=True)
     tax_no = db.Column(db.String(50), default='')  # 公司税号（开票用，可为空）
+    # 本公司（供方）：勾选后作为合同乙方的默认抬头来源，全局只保留一条
+    is_own_company = db.Column(db.Boolean, default=False, index=True)
+    bank_name = db.Column(db.String(200), default='')   # 开户银行
+    bank_account = db.Column(db.String(80), default='')  # 银行账号
     title = db.Column(db.String(100))  # 职位
     phone = db.Column(db.String(50))
     email = db.Column(db.String(200))
@@ -154,6 +158,9 @@ class Customer(db.Model):
             'name': self.name,
             'company': self.company,
             'tax_no': self.tax_no or '',
+            'is_own_company': bool(self.is_own_company),
+            'bank_name': self.bank_name or '',
+            'bank_account': self.bank_account or '',
             'title': self.title,
             'phone': self.phone,
             'email': self.email,
@@ -1026,6 +1033,7 @@ class Order(db.Model):
             'id': self.id,
             'order_no': self.order_no,
             'customer_id': self.customer_id,
+            'contract_id': self.contract_id,
             'contact_name': self.contact_name,
             'contact_phone': self.contact_phone,
             'shipping_address': self.shipping_address,

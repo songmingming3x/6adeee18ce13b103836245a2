@@ -109,7 +109,9 @@ function showToast(message, type = 'info') {
 }
 
 // 弹窗
-function openModal(title, contentHTML, footerHTML = '') {
+function openModal(title, contentHTML, footerHTML = '', options = {}) {
+    const modalEl = document.querySelector('#modal-overlay .modal');
+    if (modalEl) modalEl.style.maxWidth = options.width ? `${options.width}px` : '';
     document.getElementById('modal-title').textContent = title;
     document.getElementById('modal-body').innerHTML = contentHTML + (footerHTML ? `<div class="modal-footer">${footerHTML}</div>` : '');
     document.getElementById('modal-overlay').classList.remove('hidden');

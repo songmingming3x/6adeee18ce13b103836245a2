@@ -841,8 +841,8 @@ tr:hover td {
 .form-label {
     display: block;
     margin-bottom: 8px;
-    font-family: var(--font-display);
-    font-size: 11px;
+    font-family: var(--font-body);
+    font-size: 12px;
     font-weight: 600;
     color: var(--text-primary);
     letter-spacing: 0;
@@ -5172,3 +5172,223 @@ kbd {
     white-space: normal; max-width: 240px; line-height: 1.5;
 }
 #customer-price-section td:last-child { text-align: right; }
+
+/* ===== 通用实体选择器（放大镜） ===== */
+.ep-field { position: relative; width: 100%; }
+.ep-field > select,
+.ep-field > input { width: 100%; }
+/* 输入框：放大镜靠右；下拉框：让出原生箭头的位置，放大镜放在箭头左侧 */
+.ep-field > input { padding-right: 40px; }
+.ep-field > select { padding-right: 56px; }
+/* 搜索/筛选栏里的放大镜下拉保持内容宽度，不要被 .ep-field 拉满整行 */
+.search-bar .ep-field,
+.filter-bar .ep-field { width: auto; flex: 0 0 auto; }
+.search-bar .ep-field > select,
+.filter-bar .ep-field > select { width: auto; min-width: 150px; max-width: 260px; }
+/* 选择器打开时锁住页面滚动 */
+body.ep-open { overflow: hidden; }
+.ep-btn {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 26px;
+    height: 26px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text-tertiary);
+    font-size: 14px;
+    cursor: pointer;
+    transition: all .15s ease;
+}
+/* 下拉框的原生箭头在最右侧，放大镜往左让一点，避免两个图标叠在一起 */
+.ep-field > select + .ep-btn { right: 26px; }
+.ep-btn svg { display: block; }
+.ep-btn:hover { color: var(--accent); background: var(--accent-soft); }
+
+.ep-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2100;
+    background: rgba(20, 20, 22, 0.35);
+    backdrop-filter: var(--blur);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+}
+.ep-overlay.hidden { display: none; }
+.ep-modal {
+    width: min(640px, 100%);
+    max-height: min(78vh, 720px);
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+    overflow: hidden;
+}
+.ep-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 18px;
+    border-bottom: 1px solid var(--border);
+}
+.ep-head-title { font-size: 15px; font-weight: 700; color: var(--text-primary); }
+.ep-close {
+    width: 30px; height: 30px;
+    border: none; border-radius: 8px;
+    background: transparent; color: var(--text-secondary);
+    font-size: 22px; line-height: 1; cursor: pointer;
+}
+.ep-close:hover { background: var(--surface-muted); color: var(--text-primary); }
+.ep-search {
+    display: flex; align-items: center; gap: 8px;
+    padding: 12px 18px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-secondary);
+}
+.ep-search-icon { color: var(--text-tertiary); font-size: 14px; }
+.ep-search-input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--text-primary);
+    font-size: 14px;
+    font-family: var(--font-body);
+}
+.ep-search-clear {
+    border: none; background: transparent; color: var(--accent);
+    font-size: 12px; cursor: pointer; padding: 2px 4px;
+}
+.ep-search-clear.hidden { display: none; }
+.ep-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px 10px 12px;
+    min-height: 220px;
+}
+.ep-state { padding: 40px 16px; text-align: center; color: var(--text-muted); font-size: 13px; }
+.ep-state.ep-error { color: var(--red); }
+.ep-create-row {
+    display: flex; align-items: center; gap: 10px;
+    width: 100%;
+    padding: 10px 12px;
+    margin: 4px 0 6px;
+    border: 1px dashed var(--accent);
+    border-radius: 10px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    text-align: left;
+    cursor: pointer;
+}
+.ep-create-row:hover { background: rgba(0, 122, 255, 0.16); }
+.ep-create-plus { font-size: 20px; line-height: 1; }
+.ep-create-row strong { display: block; font-size: 13px; }
+.ep-create-row small { display: block; margin-top: 2px; font-size: 11px; color: var(--text-secondary); }
+.ep-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    width: 100%;
+    padding: 11px 12px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+}
+.ep-row + .ep-row { border-top: 1px solid var(--border); border-radius: 0; }
+.ep-row:hover { background: var(--bg-secondary); border-color: var(--border); border-radius: 10px; }
+.ep-row-main { min-width: 0; }
+.ep-row-main strong { display: block; font-size: 13px; color: var(--text-primary); }
+.ep-row-main small { display: block; margin-top: 2px; font-size: 11px; color: var(--text-tertiary); }
+.ep-row-pick { flex: none; font-size: 12px; color: var(--accent); }
+.ep-foot {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 14px;
+    border-top: 1px solid var(--border);
+    background: var(--bg-secondary);
+}
+.ep-quick-create {
+    border: 1px solid var(--accent);
+    background: transparent;
+    color: var(--accent);
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 12px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.ep-quick-create:hover { background: var(--accent-soft); }
+.ep-info { flex: 1; font-size: 11px; color: var(--text-tertiary); }
+.ep-pager { display: flex; gap: 6px; }
+.ep-pager .btn { padding: 5px 10px; font-size: 12px; }
+.ep-pager .btn:disabled { opacity: .4; cursor: not-allowed; }
+.ep-form { padding: 12px 8px; }
+.ep-form-tip {
+    margin-bottom: 12px; padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--accent-soft);
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+.ep-form-group { margin-bottom: 12px; }
+.ep-form-group label { display: block; margin-bottom: 6px; font-size: 12px; color: var(--text-secondary); }
+.ep-required { color: var(--red); }
+.ep-form-group input { width: 100%; }
+.ep-form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+
+/* ===== 本公司标记（客户 → 合同乙方默认抬头） ===== */
+.own-company-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 18px;
+    vertical-align: middle;
+    color: #0063CC;
+    background: rgba(0, 122, 255, 0.12);
+    border: 1px solid rgba(0, 122, 255, 0.25);
+}
+.own-toggle {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1px dashed var(--border-color);
+    border-radius: 10px;
+    background: var(--surface-muted);
+    cursor: pointer;
+}
+.own-toggle input { margin-top: 3px; }
+.own-toggle strong { display: block; font-size: 13px; color: var(--text-primary); }
+.own-toggle small { display: block; margin-top: 3px; font-size: 12px; line-height: 1.5; color: var(--text-tertiary); }
+
+/* 选择器里的「本公司」置顶徽标 */
+.ep-own-tag {
+    display: inline-block;
+    margin-left: 2px;
+    padding: 0 6px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 16px;
+    vertical-align: middle;
+    color: #0063CC;
+    background: rgba(0, 122, 255, 0.12);
+    border: 1px solid rgba(0, 122, 255, 0.25);
+}
+
+/* 合同乙方：还没有本公司时的提示 */
+.ep-own-hint { margin: -4px 0 10px; color: var(--orange, #b45309); }
+.ep-own-hint a { color: var(--accent); text-decoration: underline; }
+.ep-own-hint.hidden { display: none; }

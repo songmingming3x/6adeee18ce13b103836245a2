@@ -4,9 +4,9 @@
 let currentOrderId = window.currentOrderId || 0;
 let orderData = null;
 let allStatuses = [];
-let allProducts = [];
 let paymentData = null;
 let allPaymentMethods = [];
+let orderContract = null;   // 订单关联合同（完成时自动生成）
 
 // 状态样式映射
 const statusStyleMap = {
@@ -39,18 +39,25 @@ document.addEventListener('DOMContentLoaded', () => {
 
 async function loadAllData() {
     try {
-        const [order, statuses, products, payments, payMeta] = await Promise.all([
+        const [order, statuses, payments, payMeta] = await Promise.all([
             api(`/api/orders/${currentOrderId}`),
             api('/api/order-status'),
-            api('/api/products?per_page=100'),
             api(`/api/orders/${currentOrderId}/payments`),
             api('/api/payment-methods'),
         ]);
         orderData = order;
         allStatuses = statuses;
-        allProducts = Array.isArray(products) ? products : (products.products || products || []);
         paymentData = payments;
         allPaymentMethods = (payMeta && payMeta.methods) || [];
+
+        orderContract = null;
+        if (order.contract_id) {
+            try {
+                orderContract = await api(`/api/contracts/${order.contract_id}`);
+            } catch (e) {
+                orderContract = null;
+            }
+        }
 
         renderAll();
     } catch (e) {
@@ -113,6 +120,11 @@ function renderHeader() {
         ` : ''}
 
         <div class="detail-actions" style="position: relative; z-index: 1;">
+            ${orderContract ? `
+            <button class="btn" onclick="openOrderContract()" title="${escapeHtml(orderContract.title || '')}">📄 合同 ${escapeHtml(orderContract.contract_no)}</button>
+            ` : (orderData.status === 'completed' ? `
+            <button class="btn" onclick="generateOrderContract()">📄 生成合同</button>
+            ` : '')}
             <button class="btn btn-primary" id="advance-btn-header" onclick="advanceOrder()">⏭️ 推进状态</button>
             <button class="btn" id="cancel-btn-header" onclick="cancelOrder()" style="border-color: #D70015; color: #D70015;">❌ 取消订单</button>
             <button class="btn" id="delete-btn-header" onclick="deleteOrder()" style="border-color: #D70015; color: #D70015;">🗑️ 删除</button>
@@ -289,7 +301,7 @@ function renderItems() {
             <thead>
                 <tr style="border-bottom: 1px solid rgba(0, 113, 168, 0.11);">
                     <th style="padding: 10px 8px; text-align: left; font-family: var(--font-display); font-size: 11px; color: var(--text-primary); letter-spacing: 1px; text-transform: uppercase; width: 40px;">#</th>
-                    <th style="padding: 10px 8px; text-align: left; font-family: var(--font-display); font-size: 11px; color: var(--text-primary); letter-spacing: 1px; text-transform: uppercase;">产品信息</th>
+                    <th style="padding: 10px 8px; text-align: left; font-family: var(--font-display); font-size: 12px; color: var(--text-secondary); letter-spacing: 1px;">产品信息</th>
                     <th style="padding: 10px 8px; text-align: right; font-family: var(--font-display); font-size: 11px; color: var(--text-primary); letter-spacing: 1px; text-transform: uppercase; width: 100px;">单价</th>
                     <th style="padding: 10px 8px; text-align: center; font-family: var(--font-display); font-size: 11px; color: var(--text-primary); letter-spacing: 1px; text-transform: uppercase; width: 80px;">数量</th>
                     <th style="padding: 10px 8px; text-align: right; font-family: var(--font-display); font-size: 11px; color: var(--text-primary); letter-spacing: 1px; text-transform: uppercase; width: 110px;">小计</th>
@@ -543,6 +555,14 @@ function renderOrderInfo() {
                 <span class="info-label" style="width: 70px; font-size: 11px;">归属销售</span>
                 <span class="info-value" style="font-size: 11px;">${orderData.owner_name ? escapeHtml(orderData.owner_name) : '<span style="color: var(--text-muted);">未分配</span>'}</span>
             </li>
+            <li>
+                <span class="info-label" style="width: 70px; font-size: 11px;">关联合同</span>
+                <span class="info-value" style="font-size: 11px;">${orderContract
+                    ? `<a href="javascript:void(0)" onclick="openOrderContract()" style="color: var(--accent); text-decoration: none; font-family: var(--font-mono);">${escapeHtml(orderContract.contract_no)}</a>`
+                    : (orderData.status === 'completed'
+                        ? `<a href="javascript:void(0)" onclick="generateOrderContract()" style="color: var(--accent); text-decoration: none;">未生成，点此生成</a>`
+                        : '<span style="color: var(--text-muted);">订单完成后自动生成</span>')}</span>
+            </li>
             <li style="border-bottom: none;">
                 <span class="info-label" style="width: 70px; font-size: 11px;">订单状态</span>
                 <span class="info-value" style="font-family: var(--font-mono); font-size: 11px; text-transform: uppercase;">${orderData.status}</span>
@@ -735,12 +755,37 @@ async function confirmCompleteAdvance() {
     try {
         const updated = await api(`/api/orders/${orderData.id}/advance`, { method: 'POST' });
         orderData = updated;
+        orderContract = updated.contract || null;
+        if (!orderContract && updated.contract_id) {
+            orderContract = await api(`/api/contracts/${updated.contract_id}`).catch(() => null);
+        }
         closeModal();
         renderAll();
-        showToast('订单已完成', 'success');
+        showToast(orderContract ? `订单已完成，已生成合同 ${orderContract.contract_no}` : '订单已完成', 'success');
     } catch (err) {
         btn.disabled = false;
         btn.textContent = '✅ 确认签收';
+    }
+}
+
+// ========== 关联合同 ==========
+
+async function generateOrderContract() {
+    if (!orderData) return;
+    try {
+        const contract = await api(`/api/orders/${orderData.id}/contract`, { method: 'POST' });
+        orderContract = contract;
+        orderData.contract_id = contract.id;
+        renderAll();
+        showToast(`已生成合同 ${contract.contract_no}`, 'success');
+    } catch (e) {
+        // api() 已提示错误
+    }
+}
+
+function openOrderContract() {
+    if (orderContract && window.spaNavigate) {
+        spaNavigate(`/contracts/${orderContract.id}`);
     }
 }
 
@@ -898,32 +943,25 @@ async function saveShippingEdit() {
 // ========== 编辑商品明细 ==========
 
 function openItemsEditModal() {
-    if (!orderData || !allProducts.length) return;
+    if (!orderData) return;
 
     const items = orderData.items || [];
-
-    const productOptions = allProducts.map(p =>
-        `<option value="${p.id}" data-price="${p.selling_price}">${escapeHtml(p.name)} (${escapeHtml(p.sku || '')}) - ¥${p.selling_price}</option>`
-    ).join('');
 
     const itemsRows = items.map((item, idx) => `
         <tr data-idx="${idx}" data-unit-price="${item.unit_price}">
             <td style="padding: 6px; width: 45%;">
-                <select class="form-select edit-item-product" style="font-size: 12px; padding: 6px 10px;" onchange="updateItemSubtotal(this)">
-                    <option value="">选择产品</option>
-                    ${allProducts.map(p =>
-                        `<option value="${p.id}" data-price="${p.selling_price}" ${p.id === item.product_id ? 'selected' : ''}>${escapeHtml(p.name)}</option>`
-                    ).join('')}
+                <select class="form-select edit-item-product" style="font-size: 14px;" onchange="updateItemSubtotal(this)">
+                    <option value="${item.product_id}" data-price="${item.unit_price}" selected>${escapeHtml(item.product_name || '选择产品')}</option>
                 </select>
             </td>
             <td style="padding: 6px; width: 20%;">
-                <input type="number" class="form-input edit-item-qty" value="${item.quantity}" min="1" style="font-size: 12px; padding: 6px 10px; text-align: center;" onchange="updateItemSubtotal(this)">
+                <input type="number" class="form-input edit-item-qty" value="${item.quantity}" min="1" style="font-size: 14px; padding: 10px 8px; text-align: center;" onchange="updateItemSubtotal(this)">
             </td>
-            <td style="padding: 6px; width: 20%; text-align: right; font-family: var(--font-mono); color: var(--text-primary); font-size: 12px;">
+            <td style="padding: 6px; width: 20%; text-align: right; font-family: var(--font-mono); color: var(--text-primary); font-size: 14px;">
                 <span class="edit-item-price">¥${parseFloat(item.unit_price).toFixed(2)}</span>
             </td>
             <td style="padding: 6px; width: 15%;">
-                <button class="btn btn-sm" onclick="removeEditItem(this)" style="border-color: #D70015; color: #D70015; padding: 4px 10px; font-size: 12px;">删除</button>
+                <button class="btn btn-sm" onclick="removeEditItem(this)" style="border-color: #D70015; color: #D70015; padding: 7px 12px; font-size: 13px;">删除</button>
             </td>
         </tr>
     `).join('');
@@ -933,9 +971,9 @@ function openItemsEditModal() {
             <table style="width: 100%;" id="edit-items-table">
                 <thead>
                     <tr style="border-bottom: 1px solid rgba(0, 113, 168, 0.11);">
-                        <th style="padding: 8px; text-align: left; font-size: 11px; color: var(--text-primary); letter-spacing: 1px; text-transform: uppercase;">产品</th>
-                        <th style="padding: 8px; text-align: center; font-size: 11px; color: var(--text-primary); letter-spacing: 1px; text-transform: uppercase;">数量</th>
-                        <th style="padding: 8px; text-align: right; font-size: 11px; color: var(--text-primary); letter-spacing: 1px; text-transform: uppercase;">单价</th>
+                        <th style="padding: 8px; text-align: left; font-size: 12px; color: var(--text-secondary); letter-spacing: 1px;">产品</th>
+                        <th style="padding: 8px; text-align: center; font-size: 12px; color: var(--text-secondary); letter-spacing: 1px;">数量</th>
+                        <th style="padding: 8px; text-align: right; font-size: 12px; color: var(--text-secondary); letter-spacing: 1px;">单价</th>
                         <th style="padding: 8px; width: 60px;"></th>
                     </tr>
                 </thead>
@@ -969,37 +1007,38 @@ function openItemsEditModal() {
         <button class="btn btn-primary" onclick="saveItemsEdit()">保存</button>
     `;
 
-    openModal('编辑商品明细', content, footer);
+    openModal('编辑商品明细', content, footer, { width: 720 });
+
+    // 商品选择改为服务端搜索 + 分页，避免只加载前 100 个商品
+    document.querySelectorAll('#edit-items-body .edit-item-product').forEach(sel => {
+        EntityPicker.attach(sel, 'product');
+    });
 }
 
 function addEditItem() {
     const tbody = document.getElementById('edit-items-body');
     if (!tbody) return;
 
-    const productOptions = allProducts.map(p =>
-        `<option value="${p.id}" data-price="${p.selling_price}">${escapeHtml(p.name)}</option>`
-    ).join('');
-
     const tr = document.createElement('tr');
     tr.dataset.unitPrice = '0';
     tr.innerHTML = `
         <td style="padding: 6px; width: 45%;">
-            <select class="form-select edit-item-product" style="font-size: 12px; padding: 6px 10px;" onchange="updateItemSubtotal(this)">
-                <option value="">选择产品</option>
-                ${productOptions}
+            <select class="form-select edit-item-product" style="font-size: 14px;" onchange="updateItemSubtotal(this)">
+                <option value="">搜索并选择商品</option>
             </select>
         </td>
         <td style="padding: 6px; width: 20%;">
-            <input type="number" class="form-input edit-item-qty" value="1" min="1" style="font-size: 12px; padding: 6px 10px; text-align: center;" onchange="updateItemSubtotal(this)">
+            <input type="number" class="form-input edit-item-qty" value="1" min="1" style="font-size: 14px; padding: 10px 8px; text-align: center;" onchange="updateItemSubtotal(this)">
         </td>
-        <td style="padding: 6px; width: 20%; text-align: right; font-family: var(--font-mono); color: var(--text-primary); font-size: 12px;">
+        <td style="padding: 6px; width: 20%; text-align: right; font-family: var(--font-mono); color: var(--text-primary); font-size: 14px;">
             <span class="edit-item-price">¥0.00</span>
         </td>
         <td style="padding: 6px; width: 15%;">
-            <button class="btn btn-sm" onclick="removeEditItem(this)" style="border-color: #D70015; color: #D70015; padding: 4px 10px; font-size: 12px;">删除</button>
+            <button class="btn btn-sm" onclick="removeEditItem(this)" style="border-color: #D70015; color: #D70015; padding: 7px 12px; font-size: 13px;">删除</button>
         </td>
     `;
     tbody.appendChild(tr);
+    EntityPicker.attach(tr.querySelector('.edit-item-product'), 'product');
     recalcEditTotal();
 }
 
@@ -1622,6 +1661,8 @@ window.viewCustomerDetail = viewCustomerDetail;
 window.openShippingEditModal = openShippingEditModal;
 window.saveShippingEdit = saveShippingEdit;
 window.openItemsEditModal = openItemsEditModal;
+window.generateOrderContract = generateOrderContract;
+window.openOrderContract = openOrderContract;
 window.addEditItem = addEditItem;
 window.removeEditItem = removeEditItem;
 window.updateItemSubtotal = updateItemSubtotal;

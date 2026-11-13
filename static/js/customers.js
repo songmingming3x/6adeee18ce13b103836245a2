@@ -92,17 +92,26 @@ function getStageBadge(stageKey) {
     </span>`;
 }
 
+// 本公司徽标（合同乙方来源）
+function ownCompanyBadge(c) {
+    return c && c.is_own_company
+        ? '<span class="own-company-badge" title="本公司：合同乙方（供方）默认抬头取自这里">本公司</span>'
+        : '';
+}
+
 // 加载客户列表
 async function loadCustomers() {
     const search = document.getElementById('search-input').value;
     const tagId = document.getElementById('filter-tag').value;
     const status = document.getElementById('filter-status').value;
     const stage = document.getElementById('filter-stage').value;
+    const companyTypeEl = document.getElementById('filter-company-type');
+    const companyType = companyTypeEl ? companyTypeEl.value : '';
     const sortVal = document.getElementById('filter-sort').value;
     const [sortBy, sortOrder] = sortVal.split('_');
 
     try {
-        const data = await api(`/api/customers?page=${currentPage}&per_page=12&search=${encodeURIComponent(search)}&tag_id=${tagId}&status=${status}&sales_stage=${stage}&sort_by=${sortBy}&sort_order=${sortOrder}`);
+        const data = await api(`/api/customers?page=${currentPage}&per_page=12&search=${encodeURIComponent(search)}&tag_id=${tagId}&status=${status}&sales_stage=${stage}&is_own_company=${companyType}&sort_by=${sortBy}&sort_order=${sortOrder}`);
 
         totalPages = data.pages;
         lastCustomers = data.customers || [];
@@ -150,7 +159,7 @@ function renderCustomerGrid(customers) {
                         ${getInitials(c.name)}
                     </div>
                     <div class="customer-info">
-                        <h4>${escapeHtml(c.name)}</h4>
+                        <h4>${escapeHtml(c.name)} ${ownCompanyBadge(c)}</h4>
                         <div class="company">${escapeHtml(c.company || c.title || '—')}</div>
                     </div>
                 </div>
@@ -203,6 +212,7 @@ function renderCustomerTable(customers) {
                             ${getInitials(c.name)}
                         </div>
                         <span style="font-weight: 500;">${escapeHtml(c.name)}</span>
+                        ${ownCompanyBadge(c)}
                     </div>
                 </td>
                 <td>${escapeHtml(c.company || '—')}</td>
@@ -222,6 +232,7 @@ function renderCustomerTable(customers) {
                 </td>
                 <td>
                     <button class="btn btn-sm" onclick="event.stopPropagation(); goToDetail(${c.id})">查看</button>
+                    <button class="btn btn-sm" onclick="event.stopPropagation(); openCustomerModal(${c.id})">编辑</button>
                     <button class="btn btn-sm btn-danger" data-name="${escapeHtml(c.name)}" onclick="event.stopPropagation(); deleteCustomer(${c.id}, this.dataset.name)">删除</button>
                 </td>
             </tr>
@@ -319,6 +330,27 @@ function openCustomerModal(customerId = null) {
                 <input type="text" class="form-input" id="f-tax-no" placeholder="18 位统一社会信用代码，开票用，可留空">
             </div>
 
+            <div class="form-group">
+                <label class="own-toggle">
+                    <input type="checkbox" id="f-own-company">
+                    <span>
+                        <strong>本公司（合同供方）</strong>
+                        <small>勾选后可在新建合同时作为「乙方（供方 · 本公司）」选择；可以标记多条，默认带出最早的一条。</small>
+                    </span>
+                </label>
+            </div>
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label class="form-label">开户银行</label>
+                    <input type="text" class="form-input" id="f-bank-name" placeholder="本公司收款银行，供合同使用">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">银行账号</label>
+                    <input type="text" class="form-input" id="f-bank-account" placeholder="供合同使用">
+                </div>
+            </div>
+
             <div class="form-row">
                 <div class="form-group">
                     <label class="form-label">职位</label>
@@ -386,12 +418,19 @@ function openCustomerModal(customerId = null) {
 
     openModal(title, content, footer);
 
+    // 公司可从已有客户公司中选择；这里只填文本，不重复创建占位客户
+    EntityPicker.attach(document.getElementById('f-company'), 'company', { customAsText: true });
+
     // 如果是编辑，加载数据
     if (isEdit) {
         api(`/api/customers/${customerId}`).then(c => {
             document.getElementById('f-name').value = c.name || '';
             document.getElementById('f-company').value = c.company || '';
         document.getElementById('f-tax-no').value = c.tax_no || '';
+        const ownCb = document.getElementById('f-own-company');
+        if (ownCb) ownCb.checked = !!c.is_own_company;
+        document.getElementById('f-bank-name').value = c.bank_name || '';
+        document.getElementById('f-bank-account').value = c.bank_account || '';
             document.getElementById('f-title').value = c.title || '';
             document.getElementById('f-phone').value = c.phone || '';
             document.getElementById('f-email').value = c.email || '';
@@ -428,6 +467,9 @@ function saveCustomer(customerId) {
         name,
         company: document.getElementById('f-company').value.trim(),
         tax_no: document.getElementById('f-tax-no').value.trim(),
+        is_own_company: !!(document.getElementById('f-own-company') || {}).checked,
+        bank_name: document.getElementById('f-bank-name').value.trim(),
+        bank_account: document.getElementById('f-bank-account').value.trim(),
         title: document.getElementById('f-title').value.trim(),
         phone: document.getElementById('f-phone').value.trim(),
         email: document.getElementById('f-email').value.trim(),

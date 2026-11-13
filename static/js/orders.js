@@ -3,7 +3,6 @@
 
 let allOrders = [];           // 当前页订单数据
 let allStatuses = [];         // 订单状态定义
-let allCustomers = [];        // 客户列表
 let currentPage = 1;
 let totalPages = 1;
 let totalOrders = 0;
@@ -24,15 +23,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
 async function loadAllData(pageUrl) {
     try {
-        const [statuses, customers] = await Promise.all([
-            api('/api/order-status'),
-            api('/api/customers?per_page=100'),
-        ]);
+        const statuses = await api('/api/order-status');
         allStatuses = statuses;
-        allCustomers = customers.customers || customers;
 
         populateStatusFilter();
-        populateCustomerFilter();
+        initCustomerFilter();
 
         // 从 URL 参数读取初始筛选条件
         // 优先使用传入的 URL（SPA 导航时），否则用当前页面 URL
@@ -45,8 +40,7 @@ async function loadAllData(pageUrl) {
 
         const urlCustomerId = searchParams.get('customer_id');
         if (urlCustomerId) {
-            const customerFilter = document.getElementById('customer-filter');
-            if (customerFilter) customerFilter.value = urlCustomerId;
+            await ensureCustomerOption(urlCustomerId);
         }
         const urlStatus = searchParams.get('status');
         if (urlStatus) {
@@ -81,16 +75,30 @@ function populateStatusFilter() {
     };
 }
 
-function populateCustomerFilter() {
+// 订单列表的客户筛选：只保留「全部客户」，具体客户走放大镜
+function initCustomerFilter() {
     const select = document.getElementById('customer-filter');
     if (!select) return;
+    // 不再预加载客户列表：下拉只留“全部客户”，具体客户通过放大镜搜索选择
     select.innerHTML = '<option value="">全部客户</option>';
-    allCustomers.forEach(c => {
-        const opt = document.createElement('option');
-        opt.value = c.id;
-        opt.textContent = c.name + (c.company ? ` - ${c.company}` : '');
-        select.appendChild(opt);
-    });
+    if (window.EntityPicker) EntityPicker.attach(select, 'customer');
+}
+
+// 带 customer_id 打开订单页时，按需把该客户补进筛选下拉
+async function ensureCustomerOption(customerId) {
+    const select = document.getElementById('customer-filter');
+    if (!select || !customerId) return;
+    let opt = Array.from(select.options).find(o => String(o.value) === String(customerId));
+    if (!opt) {
+        try {
+            const customer = await api(`/api/customers/${customerId}`);
+            opt = new Option(customer.name + (customer.company ? ` - ${customer.company}` : ''), String(customer.id));
+            select.add(opt);
+        } catch (e) {
+            return;
+        }
+    }
+    select.value = String(customerId);
 }
 
 // ========== 统计卡片 ==========
@@ -458,29 +466,14 @@ function openOrderDetail(id) {
 
 // ========== 新建订单弹窗 ==========
 
-let allProducts = [];
 let createOrderItems = [];
 
 function openCreateOrderModal() {
-    // 加载产品列表（如果还没加载）
-    if (allProducts.length === 0) {
-        api('/api/products?per_page=200').then(data => {
-            allProducts = Array.isArray(data) ? data : (data.products || data.items || []);
-            showCreateOrderModal();
-        }).catch(() => {
-            showCreateOrderModal();
-        });
-    } else {
-        showCreateOrderModal();
-    }
+    showCreateOrderModal();
 }
 
 function showCreateOrderModal() {
     createOrderItems = [];
-
-    const customerOptions = allCustomers.map(c =>
-        `<option value="${c.id}">${c.name}${c.company ? ` - ${c.company}` : ''}</option>`
-    ).join('');
 
     const content = `
         <div style="max-height: 65vh; overflow-y: auto; padding-right: 8px;">
@@ -488,9 +481,9 @@ function showCreateOrderModal() {
             <div class="form-group">
                 <label class="form-label">选择客户 <span style="color: #D70015;">*</span></label>
                 <select class="form-input" id="co-customer" onchange="onCreateOrderCustomerChange()">
-                    <option value="">请选择客户</option>
-                    ${customerOptions}
+                    <option value="">请选择客户（可点右侧放大镜搜索或新增）</option>
                 </select>
+                <div class="form-hint">支持按姓名 / 公司 / 电话搜索全部客户，找不到可直接自定义新增。</div>
             </div>
 
             <!-- 收货信息 -->
@@ -516,7 +509,14 @@ function showCreateOrderModal() {
                     <button class="btn btn-sm btn-primary" onclick="addCreateOrderItem()">+ 添加商品</button>
                 </div>
                 <div id="co-items-list" style="border: 1px solid rgba(0, 113, 168, 0.088); border-radius: 8px; padding: 12px; background: rgba(0, 113, 168, 0.034);">
-                    <div style="text-align: center; color: var(--text-muted); font-size: 12px; padding: 20px 0;" id="co-items-empty">
+                    <div class="co-items-head" style="display: grid; grid-template-columns: minmax(0, 1fr) 88px 108px 96px 34px; gap: 10px; padding: 0 2px 8px; font-size: 12px; letter-spacing: .3px; color: var(--text-secondary);">
+                        <span>商品</span>
+                        <span style="text-align: center;">数量</span>
+                        <span style="text-align: right;">单价</span>
+                        <span style="text-align: right;">小计</span>
+                        <span></span>
+                    </div>
+                    <div style="text-align: center; color: var(--text-muted); font-size: 13px; padding: 20px 0;" id="co-items-empty">
                         点击上方"添加商品"按钮添加订单商品
                     </div>
                 </div>
@@ -561,17 +561,26 @@ function showCreateOrderModal() {
         <button class="btn btn-primary" id="co-submit-btn" onclick="submitCreateOrder()">创建订单</button>
     `;
 
-    openModal('📝 新建订单', content, footer);
+    openModal('📝 新建订单', content, footer, { width: 760 });
+
+    // 客户选择：放大镜搜索（服务端分页），不再把全量客户塞进下拉框
+    EntityPicker.attach(document.getElementById('co-customer'), 'customer');
 
     // 默认添加第一个商品行
     setTimeout(() => addCreateOrderItem(), 50);
 }
 
-function onCreateOrderCustomerChange() {
+async function onCreateOrderCustomerChange() {
     const customerId = parseInt(document.getElementById('co-customer').value);
     if (!customerId) return;
 
-    const customer = allCustomers.find(c => c.id === customerId);
+    // 客户信息按需从服务端取，选择器本身不再缓存列表
+    let customer;
+    try {
+        customer = await api(`/api/customers/${customerId}`);
+    } catch (e) {
+        return;
+    }
     if (customer) {
         const nameEl = document.getElementById('co-contact-name');
         const phoneEl = document.getElementById('co-contact-phone');
@@ -589,29 +598,24 @@ function addCreateOrderItem() {
     const itemId = Date.now() + Math.random();
     createOrderItems.push({ id: itemId, product_id: null, quantity: 1, unit_price: 0 });
 
-    const productOptions = allProducts.map(p =>
-        `<option value="${p.id}" data-price="${p.selling_price}" data-stock="${p.stock}">${p.name} (${p.sku}) - ¥${p.selling_price}</option>`
-    ).join('');
-
     const itemHTML = `
-        <div class="co-item-row" data-item-id="${itemId}" style="display: grid; grid-template-columns: 2fr 80px 100px 100px 30px; gap: 8px; align-items: end; margin-bottom: 10px;">
+        <div class="co-item-row" data-item-id="${itemId}" style="display: grid; grid-template-columns: minmax(0, 1fr) 88px 108px 96px 34px; gap: 10px; align-items: center; margin-bottom: 10px;">
             <div>
-                <select class="form-input co-item-product" style="font-size: 12px; padding: 6px 8px;" onchange="onCreateOrderProductChange(${itemId})">
-                    <option value="">选择商品</option>
-                    ${productOptions}
+                <select class="form-input co-item-product" style="font-size: 14px;" onchange="onCreateOrderProductChange(${itemId})">
+                    <option value="">搜索并选择商品</option>
                 </select>
             </div>
             <div>
-                <input type="number" class="form-input co-item-qty" value="1" min="1" style="font-size: 12px; padding: 6px 8px; text-align: center;" oninput="onCreateOrderQtyChange(${itemId})">
+                <input type="number" class="form-input co-item-qty" value="1" min="1" style="font-size: 14px; padding: 10px 8px; text-align: center;" oninput="onCreateOrderQtyChange(${itemId})">
             </div>
             <div>
-                <input type="number" class="form-input co-item-price" value="0" min="0" style="font-size: 12px; padding: 6px 8px; text-align: right;" oninput="onCreateOrderPriceChange(${itemId})">
+                <input type="number" class="form-input co-item-price" value="0" min="0" style="font-size: 14px; padding: 10px 8px; text-align: right;" oninput="onCreateOrderPriceChange(${itemId})">
             </div>
-            <div style="text-align: right; font-size: 13px; color: var(--text-primary); font-weight: 600; padding-bottom: 6px;" class="co-item-subtotal">
+            <div style="text-align: right; font-size: 14px; font-family: var(--font-mono); color: var(--text-primary); font-weight: 600;" class="co-item-subtotal">
                 ¥0.00
             </div>
-            <div style="text-align: center; padding-bottom: 6px;">
-                <button class="btn btn-sm" style="padding: 4px 8px; color: #D70015; border-color: rgba(239,68,68,0.3);" onclick="removeCreateOrderItem(${itemId})">✕</button>
+            <div style="text-align: center;">
+                <button class="btn btn-sm" style="width: 30px; height: 30px; padding: 0; color: #D70015; border-color: rgba(239,68,68,0.3);" title="移除" onclick="removeCreateOrderItem(${itemId})">✕</button>
             </div>
         </div>
     `;
@@ -619,6 +623,9 @@ function addCreateOrderItem() {
     const listEl = document.getElementById('co-items-list');
     if (listEl) {
         listEl.insertAdjacentHTML('beforeend', itemHTML);
+        // 每行商品单独挂放大镜，搜索走服务端分页（全库 2 万+ 商品）
+        const select = listEl.querySelector(`.co-item-row[data-item-id="${itemId}"] .co-item-product`);
+        EntityPicker.attach(select, 'product');
     }
 }
 
@@ -779,8 +786,12 @@ async function advanceOrder(id, btn) {
     btn.innerHTML = '⏳ 处理中...';
 
     try {
-        await api(`/api/orders/${id}/advance`, { method: 'POST' });
-        showToast('订单状态已推进', 'success');
+        const updated = await api(`/api/orders/${id}/advance`, { method: 'POST' });
+        if (updated && updated.contract) {
+            showToast(`订单已完成，已生成合同 ${updated.contract.contract_no}`, 'success');
+        } else {
+            showToast('订单状态已推进', 'success');
+        }
         // 刷新列表和统计
         loadOrderStats();
         loadOrders();

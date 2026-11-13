@@ -27,7 +27,8 @@ def _default_data_dir():
     if sys.platform == 'darwin':
         base = os.path.expanduser('~/Library/Application Support')
     elif os.name == 'nt':
-        base = os.environ.get('APPDATA') or os.path.expanduser('~')
+        base = (os.environ.get('APPDATA')
+                or os.path.join(os.path.expanduser('~'), 'AppData', 'Roaming'))
     else:
         base = os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share')
     return os.path.join(base, APP_NAME)

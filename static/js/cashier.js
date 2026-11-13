@@ -2,7 +2,6 @@
 
 window._posAllProducts = [];
 window._posAllCategories = [];
-window._posAllCustomers = [];
 window._posCart = [];
 window._posCurrentCategory = '';
 window._posPayMethod = 'cash';
@@ -11,10 +10,11 @@ window._posTotals = { subtotal: 0, discountAmt: 0, memberDiscount: 0, total: 0, 
 
 function initCashierPage() {
     loadPosProducts();
-    loadPosCustomers();
+    renderPosCustomerSelect();      // 客户由放大镜选择，这里只放「散客」占位
     renderPosCart();      // 先渲染空购物车提示，模板里不再写死
     renderCashQuick();
     bindPosKeys();
+    EntityPicker.attach(document.getElementById('pos-customer-select'), 'customer');
     const search = document.getElementById('pos-search');
     if (search) setTimeout(() => search.focus(), 150);
 }
@@ -105,32 +105,50 @@ function clearPosCart() {
     search && search.focus();
 }
 
-// 加载产品
-async function loadPosProducts() {
+// 加载产品：服务端分页 + 关键词搜索，不再只取前 500 个
+let _posSearchTimer = null;
+
+async function loadPosProducts(reset = true) {
+    const search = document.getElementById('pos-search')?.value.trim() || '';
+    const category = window._posCurrentCategory || '';
+    const page = reset ? 1 : (window._posProductsPage || 1) + 1;
+
     try {
-        const res = await api('/api/products?per_page=500');
-        window._posAllProducts = Array.isArray(res) ? res : (res.products || []);
-    } catch(e) {
-        window._posAllProducts = [];
+        const params = new URLSearchParams({
+            page: String(page),
+            page_size: '100',
+            status: 'active',
+            sort: 'name',
+            order: 'asc',
+        });
+        if (search) params.set('search', search);
+        if (category) params.set('category', category);
+
+        const res = await api('/api/products?' + params.toString());
+        const items = Array.isArray(res) ? res : (res.items || []);
+        window._posProductsPage = Array.isArray(res) ? 1 : (res.page || page);
+        window._posProductsPages = Array.isArray(res) ? 1 : (res.pages || 1);
+        window._posProductsTotal = Array.isArray(res) ? items.length : (res.total || 0);
+        window._posAllProducts = reset ? items : (window._posAllProducts || []).concat(items);
+
+        if (reset) {
+            if (!window._posAllCategories || !window._posAllCategories.length) {
+                const cats = await api('/api/products/categories').catch(() => []);
+                window._posAllCategories = Array.isArray(cats) ? cats : [];
+            }
+            renderPosCategories();
+        }
+    } catch (e) {
+        window._posAllProducts = reset ? [] : (window._posAllProducts || []);
         showToast('商品加载失败', 'error');
         return;
     }
-    // 提取分类
-    const cats = [...new Set(window._posAllProducts.map(p => p.category).filter(Boolean))];
-    window._posAllCategories = cats;
-    renderPosCategories();
     renderPosProducts();
 }
 
-// 加载客户列表
-async function loadPosCustomers() {
-    try {
-        const res = await api('/api/customers?per_page=200');
-        window._posAllCustomers = Array.isArray(res) ? res : (res.customers || []);
-        renderPosCustomerSelect();
-    } catch(e) {
-        console.error('加载客户失败', e);
-    }
+async function loadMorePosProducts() {
+    if ((window._posProductsPage || 1) >= (window._posProductsPages || 1)) return;
+    await loadPosProducts(false);
 }
 
 async function onPosCustomerChange() {
@@ -196,8 +214,8 @@ function renderPosMemberPanel() {
 function renderPosCustomerSelect() {
     const sel = document.getElementById('pos-customer-select');
     if (!sel) return;
-    sel.innerHTML = '<option value="">散客</option>' +
-        window._posAllCustomers.map(c => `<option value="${c.id}">${escapeHtml(c.name)} ${c.phone ? '- ' + c.phone : ''}</option>`).join('');
+    // 只保留“散客”，具体客户由放大镜选择后动态写入
+    sel.innerHTML = '<option value="">散客</option>';
 }
 
 // 渲染分类标签
@@ -216,12 +234,13 @@ function renderPosCategories() {
 function filterPosCategory(cat) {
     window._posCurrentCategory = cat;
     renderPosCategories();
-    renderPosProducts();
+    loadPosProducts(true);
 }
 
-// 搜索过滤
+// 搜索过滤：走服务端，输入停止 300ms 后查询
 function filterPosProducts() {
-    renderPosProducts();
+    clearTimeout(_posSearchTimer);
+    _posSearchTimer = setTimeout(() => loadPosProducts(true), 300);
 }
 
 // 渲染商品网格
@@ -229,17 +248,8 @@ function renderPosProducts() {
     const grid = document.getElementById('pos-product-grid');
     if (!grid) return;
 
-    const search = document.getElementById('pos-search')?.value.trim().toLowerCase() || '';
-
-    let list = window._posAllProducts.filter(p => {
-        if (p.status !== 'active') return false;
-        if (window._posCurrentCategory && p.category !== window._posCurrentCategory) return false;
-        if (search) {
-            const haystack = `${p.name} ${p.sku} ${p.barcode} ${p.brand}`.toLowerCase();
-            if (!haystack.includes(search)) return false;
-        }
-        return true;
-    });
+    // 搜索与分类已由服务端完成，这里只做状态兜底，避免二次过滤误杀模糊匹配结果
+    let list = (window._posAllProducts || []).filter(p => p.status === 'active');
 
     if (list.length === 0) {
         // 清空可见列表，避免回车把上一次搜索的第一个商品加进购物车
@@ -254,6 +264,11 @@ function renderPosProducts() {
     }
 
     window._posVisible = list;
+    const hasMore = (window._posProductsPage || 1) < (window._posProductsPages || 1);
+    const moreBtn = hasMore
+        ? `<button type="button" class="btn" style="grid-column: 1 / -1; margin: 4px 0 12px;"
+                   onclick="loadMorePosProducts()">加载更多（已显示 ${list.length} / 共 ${window._posProductsTotal || list.length} 个）</button>`
+        : '';
     grid.innerHTML = list.map(p => `
         <div class="pos-product-card" onclick="addPosToCart(${p.id})">
             <div class="pos-product-name">${escapeHtml(p.name)}</div>
@@ -261,7 +276,7 @@ function renderPosProducts() {
             <div class="pos-product-price">¥${formatPosNumber(p.selling_price || 0)}</div>
             <div class="pos-product-stock ${(p.stock || 0) < 10 ? 'low' : ''}">库存: ${p.stock || 0}</div>
         </div>
-    `).join('');
+    `).join('') + moreBtn;
 }
 
 // 添加到购物车
