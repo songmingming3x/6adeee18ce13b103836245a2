@@ -100,3 +100,8 @@ def contracts_page():
 @pages_bp.route('/contracts/<int:contract_id>')
 def contract_detail_page(contract_id):
     return render_template('contract_detail.html', active_page='contracts', contract_id=contract_id)
+
+
+@pages_bp.route('/leads')
+def leads_page():
+    return render_template('leads.html', active_page='leads')

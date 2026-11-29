@@ -1,0 +1,274 @@
+{% extends "base.html" %}
+{% block title %}获客步骤 · 企业定制冲锋衣 - CRM{% endblock %}
+
+{% block content %}
+<style>
+.lead-doc { max-width: 960px; margin: 0 auto; padding: 24px 28px 60px; }
+
+.lead-doc h1 { font-size: 28px; font-weight: 700; margin: 0 0 6px; color: #1a1a1a; }
+.lead-doc .subtitle { color: #666; font-size: 14px; margin-bottom: 28px; }
+.lead-doc h2 { font-size: 20px; font-weight: 700; margin: 36px 0 16px; color: #1a1a1a; border-left: 4px solid #0063CC; padding-left: 12px; }
+.lead-doc h3 { font-size: 15px; font-weight: 700; margin: 20px 0 10px; color: #333; }
+.lead-doc p { color: #444; line-height: 1.7; font-size: 14px; margin: 6px 0; }
+
+/* ===== 5 步漏斗 ===== */
+.funnel {
+  display: flex; flex-direction: column; gap: 0; margin: 16px 0 28px;
+  background: linear-gradient(180deg, #e3edf8 0%, #c2dcf2 100%);
+  border-radius: 16px; padding: 20px 0;
+}
+.funnel-step {
+  display: flex; align-items: flex-start; gap: 16px; padding: 14px 28px;
+  position: relative;
+}
+.funnel-step .num {
+  flex-shrink: 0; width: 32px; height: 32px; border-radius: 50%;
+  background: white; font-weight: 800; font-size: 15px;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 2px 6px rgba(0,0,0,.08); color: #0063CC;
+}
+.funnel-step .step-icon { font-size: 24px; flex-shrink: 0; margin-top: 3px; }
+.funnel-step .step-body { flex: 1; }
+.funnel-step .step-title { font-size: 15px; font-weight: 700; color: #1a1a1a; margin-bottom: 4px; }
+.funnel-step .step-desc { font-size: 13px; color: #555; line-height: 1.6; }
+.funnel-step::after {
+  content: ''; position: absolute; left: 44px; bottom: -14px;
+  width: 2px; height: 16px; background: #99bfe2;
+}
+.funnel-step:last-child::after { display: none; }
+
+/* 颜色区分 */
+.funnel-step:nth-child(1) .num { color: #8A6D00; }
+.funnel-step:nth-child(2) .num { color: #B45309; }
+.funnel-step:nth-child(3) .num { color: #0071A8; }
+.funnel-step:nth-child(4) .num { color: #7B3FA0; }
+.funnel-step:nth-child(5) .num { color: #1B7F3B; }
+
+/* ===== 渠道三栏 ===== */
+.channel-group { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; margin-bottom: 8px; }
+.channel-col { background: #f5f7fa; border-radius: 12px; padding: 16px 18px; }
+.channel-col h4 { font-size: 14px; font-weight: 700; margin: 0 0 12px; color: #1a1a1a; display: flex; align-items: center; gap: 8px; }
+.channel-col ul { list-style: none; padding: 0; margin: 0; }
+.channel-col li { font-size: 13px; color: #444; padding: 6px 0 6px 18px; position: relative; line-height: 1.55; }
+.channel-col li::before {
+  content: ''; position: absolute; left: 0; top: 13px; width: 6px; height: 6px;
+  border-radius: 50%; background: #99bfe2;
+}
+.channel-col li strong { color: #0063CC; font-weight: 600; }
+.channel-col.online h4 { color: #0063CC; }
+.channel-col.online h4::before { content: '🌐'; }
+.channel-col.offline h4 { color: #B45309; }
+.channel-col.offline h4::before { content: '🚪'; }
+.channel-col.content h4 { color: #1B7F3B; }
+.channel-col.content h4::before { content: '📣'; }
+
+/* ===== 分级卡片 ===== */
+.grade-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 12px 0 24px; }
+.grade-card { border-radius: 12px; padding: 18px; border-left: 5px solid; }
+.grade-card.grade-A { border-color: #C8102E; background: #fff5f5; }
+.grade-card.grade-B { border-color: #B45309; background: #fef7ee; }
+.grade-card.grade-C { border-color: #5B6470; background: #f3f4f5; }
+.grade-card .grade-head { font-size: 15px; font-weight: 700; margin-bottom: 6px; }
+.grade-card.grade-A .grade-head { color: #C8102E; }
+.grade-card.grade-B .grade-head { color: #B45309; }
+.grade-card.grade-C .grade-head { color: #5B6470; }
+.grade-card .grade-desc { font-size: 13px; color: #444; line-height: 1.6; margin-bottom: 8px; }
+.grade-card .grade-followup { font-size: 12px; color: #666; background: rgba(255,255,255,.6); padding: 6px 10px; border-radius: 6px; }
+.grade-card .grade-followup::before { content: '💡 '; }
+
+/* ===== 痛点表格 ===== */
+.pain-table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 12px 0 24px; }
+.pain-table th { background: #0063CC; color: white; padding: 10px 14px; text-align: left; font-weight: 600; }
+.pain-table td { padding: 10px 14px; border-bottom: 1px solid #eaeaea; vertical-align: top; }
+.pain-table tr:nth-child(even) td { background: #fafbfd; }
+.pain-table .pain-idx { font-weight: 700; color: #0063CC; width: 40px; text-align: center; }
+.pain-table td:last-child { color: #1a1a1a; }
+.pain-table td:last-child strong { color: #0063CC; }
+
+/* ===== 冷启动 ===== */
+.launch-box {
+  background: linear-gradient(135deg, #fff7ed 0%, #fef3c7 100%);
+  border-radius: 14px; padding: 20px 24px; margin: 16px 0;
+}
+.launch-box h3 { color: #B45309; margin-top: 0; }
+.launch-steps { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 12px; }
+.launch-item { background: white; border-radius: 10px; padding: 14px 16px; }
+.launch-item .ln { font-size: 11px; font-weight: 800; color: #B45309; letter-spacing: 1px; }
+.launch-item .ltitle { font-size: 14px; font-weight: 700; margin: 4px 0 6px; color: #1a1a1a; }
+.launch-item .ldesc { font-size: 12px; color: #555; line-height: 1.55; }
+
+.tip {
+  background: #f0f7ff; border-left: 4px solid #0063CC;
+  padding: 12px 16px; border-radius: 6px; font-size: 13px; color: #333; line-height: 1.6;
+  margin-top: 8px;
+}
+.tip strong { color: #0063CC; }
+
+@media (max-width: 720px) {
+  .channel-group, .grade-row, .launch-steps { grid-template-columns: 1fr; }
+}
+</style>
+
+<div class="lead-doc">
+
+  <h1>🎯 获客步骤 · 企业定制冲锋衣</h1>
+  <p class="subtitle">从被看到到成交转介绍的完整获客打法 — 让新商家快速跑通从线索到复购的全流程</p>
+
+  <!-- ============== 一、5 步漏斗 ============== -->
+  <h2>🔻 一、线索转化漏斗 — 5 步流程</h2>
+  <p>从被看到到成交转介绍，每一层都有对应动作，不靠一次聊成就下单。核心思路：<strong>用标准材料降低信任门槛，用分级跟进提高转化效率，用案例和转介绍滚出长期线索池。</strong></p>
+
+  <div class="funnel">
+    <div class="funnel-step">
+      <div class="num">1</div>
+      <div class="step-icon">📡</div>
+      <div class="step-body">
+        <div class="step-title">曝光触达</div>
+        <div class="step-desc">渠道内容、案例视频、异业推荐、上门拜访，让潜在客户知道你能做定制</div>
+      </div>
+    </div>
+    <div class="funnel-step">
+      <div class="num">2</div>
+      <div class="step-icon">📝</div>
+      <div class="step-body">
+        <div class="step-title">线索留资</div>
+        <div class="step-desc">客户咨询、加微信、留联系方式，录入 CRM，记录<strong>行业、人数、场景与时间</strong></div>
+      </div>
+    </div>
+    <div class="funnel-step">
+      <div class="num">3</div>
+      <div class="step-icon">💬</div>
+      <div class="step-body">
+        <div class="step-title">需求沟通报价</div>
+        <div class="step-desc">摸清<strong>人数、预算、交期、logo 工艺</strong>，发方案与报价，判断是哪一级线索</div>
+      </div>
+    </div>
+    <div class="funnel-step">
+      <div class="num">4</div>
+      <div class="step-icon">🎨</div>
+      <div class="step-body">
+        <div class="step-title">打样试样</div>
+        <div class="step-desc">意向明确后安排打样，客户确认版型工艺，进入签约谈判阶段</div>
+      </div>
+    </div>
+    <div class="funnel-step">
+      <div class="num">5</div>
+      <div class="step-icon">🎉</div>
+      <div class="step-body">
+        <div class="step-title">成交 · 复购转介绍</div>
+        <div class="step-desc">签约收款交付，售后做好，沉淀案例；触发老客返单与推荐新客户</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============== 二、线索分级 ============== -->
+  <h2>🗂️ 二、线索分级 — 不同等级不同跟进节奏</h2>
+  <p>每条线索根据成熟度标记为 A / B / C 类，<strong>不同等级对应不同的资源投入和跟进频率</strong>。</p>
+
+  <div class="grade-row">
+    <div class="grade-card grade-A">
+      <div class="grade-head">🔥 A 类 · 热线索</div>
+      <div class="grade-desc">人数、交期、预算明确，近期就要采购，有决策人对接</div>
+      <div class="grade-followup">48 小时内跟进，优先安排打样，重点投入时间谈单</div>
+    </div>
+    <div class="grade-card grade-B">
+      <div class="grade-head">♨️ B 类 · 温线索</div>
+      <div class="grade-desc">有需求方向，但预算、时间或款式还没定，处于了解阶段</div>
+      <div class="grade-followup">定期发案例和方案，旺季前主动回访，养到需求成熟</div>
+    </div>
+    <div class="grade-card grade-C">
+      <div class="grade-head">❄️ C 类 · 冷线索</div>
+      <div class="grade-desc">随便问问、单纯比价，暂无明确采购计划</div>
+      <div class="grade-followup">留存资料进私域，节日/旺季批量触达，不反复硬聊</div>
+    </div>
+  </div>
+
+  <!-- ============== 三、获客渠道 ============== -->
+  <h2>📡 三、获客渠道 — 线上 · 线下 · 内容背书</h2>
+  <p>把渠道分为三类，<strong>优先深耕高转化渠道</strong>，同时用内容背书降低信任门槛。</p>
+
+  <div class="channel-group">
+    <div class="channel-col online">
+      <h4>线上渠道（覆盖面广，可沉淀案例）</h4>
+      <ul>
+        <li><strong>B2B 批发平台（优先）</strong> — 1688、企业购，承接主动搜索"冲锋衣定制、团体工服"的精准询盘</li>
+        <li><strong>短视频 / 直播</strong> — 抖音、视频号发工厂实拍、面料对比、定制案例、成品上身视频</li>
+        <li><strong>搜索与私域</strong> — 微信搜一搜、百度关键词布局；朋友圈、社群持续发案例</li>
+        <li><strong>招投标 / 采购平台</strong> — 关注政府采购网、企业采购招标信息，参与工装、团体服公开投标</li>
+      </ul>
+    </div>
+    <div class="channel-col offline">
+      <h4>线下渠道（面对面建立信任）</h4>
+      <ul>
+        <li><strong>上门拜访（优先）</strong> — 对接企业行政、工会、HR、采购，以及户外俱乐部、团建公司；带样衣画册直接谈需求</li>
+        <li><strong>展会 / 市场铺货</strong> — 户外用品展、工装展、团建博览会；服装批发市场设样、放画册</li>
+        <li><strong>异业合作</strong> — 和团建公司、广告礼品公司、活动策划、户外俱乐部、旅行社绑定，他们出客户、你供货分佣</li>
+        <li><strong>人脉圈层</strong> — 老乡、前同事、行业群、商会，熟人介绍的定制单信任成本最低</li>
+      </ul>
+    </div>
+    <div class="channel-col content">
+      <h4>内容与背书获客（让客户敢选你、愿意转介绍）</h4>
+      <ul>
+        <li><strong>案例包装</strong> — 每单沉淀实拍图、视频、客户证言，按行业整理成案例册</li>
+        <li><strong>样品与报价引流</strong> — 标准画册、分档报价单、面料样卡前置准备</li>
+        <li><strong>转介绍机制</strong> — 老客户推荐新单，给返点、赠品或下次补单优惠</li>
+        <li><strong>垂直行业打透</strong> — 先聚焦一类客户（如户外俱乐部或企业工装），做出口碑案例再向外复制</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- ============== 四、8 大痛点与解决方案 ============== -->
+  <h2>⚠️ 四、获客 8 大难点 & 精准打法</h2>
+
+  <table class="pain-table">
+    <thead>
+      <tr><th style="width:40px">#</th><th>难点</th><th>对应解决方案 &amp; 关键动作</th></tr>
+    </thead>
+    <tbody>
+      <tr><td class="pain-idx">1</td><td><strong>决策链长</strong><br>企业采购要行政、工会、财务、领导多级审批，周期长、变数大</td><td><strong>一次对接决策人，材料标准化</strong><br>准备好标准报价单、分档方案、样衣案例册，减少来回沟通</td></tr>
+      <tr><td class="pain-idx">2</td><td><strong>信任门槛高</strong><br>定制要先打样、先投入，客户担心质量、交期和售后</td><td><strong>用前置背书 + 小单试合作</strong><br>发工厂实拍、面料检测、老客户证言；先接小单/打样试单，可约看厂</td></tr>
+      <tr><td class="pain-idx">3</td><td><strong>同质化价格战</strong><br>同行多、款式面料接近，客户反复比价，容易被压到只拼低价</td><td><strong>做差异化价值，不裸拼价格</strong><br>主打功能面料、工艺细节、响应速度、售后返修；提供高中低三档方案</td></tr>
+      <tr><td class="pain-idx">4</td><td><strong>精准线索难找</strong><br>真正的决策人（行政/采购）触达难，冷呼冷访转化率低</td><td><strong>主攻 1–2 个高转化渠道 + 异业带单</strong><br>集中精力做透 1688 / 抖音其中一个，同时绑定团建、礼品、活动公司</td></tr>
+      <tr><td class="pain-idx">5</td><td><strong>季节性强</strong><br>春秋旺季单集中，淡季线索断档；需求随团建、赛事、招工节奏波动</td><td><strong>淡季养线索，旺季前铺垫</strong><br>淡季接补单、配件、文创礼品；旺季前 1–2 个月主动触达老客户和渠道</td></tr>
+      <tr><td class="pain-idx">6</td><td><strong>案例背书不足</strong><br>新入行缺大客户案例，客户看不到同类型成功单，初次合作不敢下单</td><td><strong>从小单滚案例，逐单沉淀素材</strong><br>每一单都留照片、视频、客户授权证言，按行业归类</td></tr>
+      <tr><td class="pain-idx">7</td><td><strong>账期顾虑</strong><br>部分客户想赊账、压尾款，垫资与坏账风险高</td><td><strong>定金制度前置，合同写清节点</strong><br>坚持定金起步、发货收尾款；新客户不赊账，大单按进度分节点收款</td></tr>
+      <tr><td class="pain-idx">8</td><td><strong>需求分散</strong><br>工装、俱乐部、赛事、学校需求各异，单量小、频次不一</td><td><strong>先聚焦一个细分客户群打出口碑</strong><br>先做户外俱乐部或企业工装的样板客户，再向周边行业复制</td></tr>
+    </tbody>
+  </table>
+
+  <!-- ============== 五、新商家冷启动 ============== -->
+  <h2>🚀 五、新商家冷启动，先做这四件事</h2>
+
+  <div class="launch-box">
+    <h3>📦 冷启动 Checklist</h3>
+    <div class="launch-steps">
+      <div class="launch-item">
+        <div class="ln">STEP 01</div>
+        <div class="ltitle">攒一套谈单素材</div>
+        <div class="ldesc">面料样卡、成品画册、3–5 个案例视频、标准报价单。所有素材前置准备好，客户一咨询就能立刻发。</div>
+      </div>
+      <div class="launch-item">
+        <div class="ln">STEP 02</div>
+        <div class="ltitle">选一个主渠道打透</div>
+        <div class="ldesc">线上选 1688 或抖音，线下先跑熟人和异业合作。不要同时铺开，集中精力在一个渠道跑通。</div>
+      </div>
+      <div class="launch-item">
+        <div class="ln">STEP 03</div>
+        <div class="ltitle">接下第一批小单</div>
+        <div class="ldesc">先做出口碑和实拍案例，用样板客户撬动后续大单。小单不赚利润赚素材和背书。</div>
+      </div>
+      <div class="launch-item">
+        <div class="ln">STEP 04</div>
+        <div class="ltitle">建好线索台账</div>
+        <div class="ldesc">每个客户记清行业、需求、跟进阶段和下次回访时间。<strong>用 CRM 系统记录，别只靠脑子。</strong></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="tip">
+    <strong>💡 核心思路</strong>：获客不是拼命跑渠道，而是用标准材料降低信任门槛，用分级跟进提高转化效率，用案例和转介绍滚出长期线索池。<br>
+    先在一个细分客户群里做出口碑，再向外复制。<strong>小单滚案例 → 案例带大单 → 大单做转介绍</strong>，形成正向循环。
+  </div>
+
+</div>
+{% endblock %}
