@@ -21,7 +21,7 @@
 
 set -u
 
-SCRIPT_DIR="$( cd "$( dirname "$0" )" && pwd )"
+SCRIPT_DIR="$( cd "$( dirname "$0" )/.." && pwd )"
 APP_NAME="CRM.app"
 APP_PATH="$SCRIPT_DIR/$APP_NAME"
 INSTALL_DIR="${CRM_INSTALL_DIR:-/Applications}"
@@ -37,7 +37,7 @@ echo ""
 # ---------- 1. 源文件检查 ----------
 if [ ! -d "$APP_PATH" ]; then
     echo "❌ 找不到 $APP_NAME"
-    echo "请确保此脚本与 CRM.app 在同一目录下"
+    echo "请确保 CRM.app 在项目根目录"
     exit 1
 fi
 
@@ -138,6 +138,7 @@ fi
 echo "   同步项目文件到 Resources ..."
 rsync -a \
     --exclude '/CRM.app' \
+    --exclude '/启动项目' \
     --exclude '/.git' \
     --exclude '/.gitignore' \
     --exclude '/.trae' \

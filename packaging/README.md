@@ -13,17 +13,19 @@
 | `launcher.py` | 打包入口：选端口 → 起本地服务 → 自动开浏览器；检测到已在运行就直接开浏览器 |
 | `crm.spec` | macOS 打包配置（输出 `CRM.app`） |
 | `crm-windows.spec` | Windows 打包配置（输出 `CRM\CRM.exe`） |
-| `build_macos.sh` | macOS 一键构建，产出 `dist/CRM-macOS.zip` |
-| `build_windows.bat` | Windows 一键构建，产出 `dist/CRM-Windows.zip` |
 | `使用说明*.txt` | 随包发给朋友的使用文档 |
 | `首次打开.command` | macOS 首次打开用：清掉 quarantine 标记后再启动 |
 | `AppIcon.ico` | Windows 图标（由 `CRM.app/Contents/Resources/AppIcon.icns` 转换） |
 
+构建入口统一在项目根目录的 `启动项目/` 文件夹：
+`macOS-打包.command`、`Windows-打包.bat`。
+
 ## macOS 构建
 
 ```bash
-bash packaging/build_macos.sh
+bash 启动项目/macOS-打包.command
 ```
+（或直接在 Finder 里双击 `启动项目/macOS-打包.command`）
 
 产物：
 
@@ -65,7 +67,7 @@ wheel（版本与 macOS 包一致）→ 组装成 `payload/`（`python/` + `app/
 ### 方式 B：在 Windows 上打（PyInstaller）
 
 ```bat
-packaging\build_windows.bat
+启动项目\Windows-打包.bat
 ```
 
 产物 `dist\CRM-Windows.zip`（单目录 + CRM.exe）。注意 PyInstaller 不能交叉编译，

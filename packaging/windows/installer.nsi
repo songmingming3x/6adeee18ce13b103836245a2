@@ -39,8 +39,8 @@ VIAddVersionKey /LANG=2052 "FileVersion"     "${PRODUCT_VERSION}"
 !include "LogicLib.nsh"
 
 !define MUI_ABORTWARNING
-!define MUI_ICON   "AppIcon.ico"
-!define MUI_UNICON "AppIcon.ico"
+!define MUI_ICON   "..\AppIcon.ico"
+!define MUI_UNICON "..\AppIcon.ico"
 !define MUI_WELCOMEPAGE_TITLE "${PRODUCT_NAME}"
 !define MUI_WELCOMEPAGE_TEXT "本程序会把 CRM 安装到你自己的用户目录，不需要管理员权限。$\r$\n$\r$\n安装完成后会自动打开浏览器进入系统；数据保存在 $\"%APPDATA%\CRM$\"，卸载程序不会删除数据。"
 !define MUI_FINISHPAGE_RUN $INSTDIR\python\pythonw.exe
@@ -75,7 +75,7 @@ Section "CRM 程序" SecMain
 
   ; 图标（快捷方式用）
   SetOutPath "$INSTDIR"
-  File "AppIcon.ico"
+  File "..\AppIcon.ico"
 
   CreateDirectory "${DATA_DIR}"
 

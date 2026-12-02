@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# 一键构建 macOS 免安装包：产出 dist/CRM-macOS.zip（内含 CRM.app + 使用说明）
+# ==========================================
+# 一键打包 macOS 免安装版
+# 产物：dist/CRM-macOS.zip（内含 CRM.app + 使用说明，双击即可运行，无需装 Python）
+# ==========================================
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -35,3 +38,8 @@ ditto -c -k --sequesterRsrc --keepParent "$REL" "dist/CRM-macOS.zip"
 
 echo "==> 完成"
 du -sh dist/CRM.app "dist/CRM-macOS.zip"
+
+if [ -t 0 ]; then
+  echo
+  read -n 1 -r -p "按任意键关闭窗口..."
+fi

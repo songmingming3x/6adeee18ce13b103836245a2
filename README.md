@@ -17,6 +17,8 @@ git push origin main
    
 ## 快速开始
 
+不想敲命令的话，双击 `启动项目/` 里对应系统的脚本即可（Windows 启动/打包、macOS 启动/打包）。
+
 ```bash
 # 安装依赖（需要 Python 3.10+）
 pip install -r requirements.txt
@@ -105,7 +107,19 @@ POST   /api/import/products                 导入产品（CSV / xlsx，multipar
 ## 目录结构
 
 ```
-app.py                 全部路由与业务逻辑（create_app 内注册）
+app.py                 应用工厂 create_app（配置 / 建表迁移 / 错误处理 / 注册蓝图）
+blueprints/
+  common.py            跨域共用：合同常量、单号生成、库存/会员/财务辅助函数
+  pages.py             页面路由（纯渲染）
+  customers.py         客户、公司、关系网、标签、跟进、会员关联
+  products.py          产品、库存、出入库、销量排行
+  orders.py            订单、收银台、收款/退款
+  contracts.py         合同、条款、Word 导出、附件
+  members.py           会员卡、充值/消费/积分、等级
+  finance.py           财务、资金账户、预算、支出、进货计划
+  team.py              员工、工资单、审批
+  operations.py        物流运单与轨迹
+  dashboard.py         工作台、提醒、数据管理（备份/导入/导出）
 models.py              SQLAlchemy 模型（客户/订单/合同/会员…）
 config.py              配置（密钥、数据库 URI、DEBUG）
 templates/             页面模板（Jinja2 + SPA 外壳）

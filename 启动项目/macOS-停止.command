@@ -1,6 +1,6 @@
 #!/bin/bash
 # ==========================================
-# 停止 CRM 系统服务
+# 停止 CRM 系统服务（macOS）
 # ==========================================
 
 PID_FILE="$HOME/Library/Application Support/CRM/crm.pid"

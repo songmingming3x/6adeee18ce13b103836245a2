@@ -2,7 +2,7 @@
 """Windows 打包配置（PyInstaller 只能在 Windows 上打 Windows 包）。
 
 在 Windows 上执行：
-    packaging\\build_windows.bat
+    启动项目\\Windows-打包.bat
 
 产物：dist\\CRM-Windows.zip
 """
@@ -20,7 +20,17 @@ datas = [
 binaries = []
 hiddenimports = [
     'blueprints',
+    'blueprints.common',
     'blueprints.pages',
+    'blueprints.customers',
+    'blueprints.products',
+    'blueprints.orders',
+    'blueprints.contracts',
+    'blueprints.members',
+    'blueprints.finance',
+    'blueprints.team',
+    'blueprints.operations',
+    'blueprints.dashboard',
     'sqlalchemy.dialects.sqlite',
     'werkzeug.serving',
 ]

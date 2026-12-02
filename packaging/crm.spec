@@ -20,7 +20,17 @@ datas = [
 binaries = []
 hiddenimports = [
     'blueprints',
+    'blueprints.common',
     'blueprints.pages',
+    'blueprints.customers',
+    'blueprints.products',
+    'blueprints.orders',
+    'blueprints.contracts',
+    'blueprints.members',
+    'blueprints.finance',
+    'blueprints.team',
+    'blueprints.operations',
+    'blueprints.dashboard',
     'sqlalchemy.dialects.sqlite',
     'werkzeug.serving',
     'werkzeug.middleware.proxy_fix',
