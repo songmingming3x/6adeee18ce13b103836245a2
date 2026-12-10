@@ -1,7 +1,9 @@
 """operations 域接口蓝图（由 app.py 拆分而来）。"""
 from datetime import datetime, timedelta
 from flask import Blueprint, jsonify, request
-from models import SHIPMENT_STATUS, Shipment, TrackingEvent, db, now_cn
+from sqlalchemy import or_
+from models import SHIPMENT_STATUS, OperationLog, Shipment, TrackingEvent, db, now_cn
+from blueprints.common import OPERATION_ACTION_LABELS, OPERATION_MODULE_LABELS
 
 bp = Blueprint('operations', __name__)
 
@@ -174,5 +176,67 @@ def advance_shipment(shipment_id):
 def get_shipment_statuses():
     """获取所有物流状态定义"""
     return jsonify(SHIPMENT_STATUS)
+
+
+# ========== API: 操作记录 ==========
+
+@bp.route('/api/operation-logs', methods=['GET'])
+def get_operation_logs():
+    """操作记录列表（服务端分页 + 模块/动作/操作人/关键字/日期筛选）"""
+    page = max(request.args.get('page', 1, type=int) or 1, 1)
+    per_page = request.args.get('per_page', 50, type=int) or 50
+    per_page = min(max(per_page, 1), 200)
+
+    module = (request.args.get('module') or '').strip()
+    action = (request.args.get('action') or '').strip()
+    operator = (request.args.get('operator') or '').strip()
+    keyword = (request.args.get('keyword') or '').strip()
+    start_dt = _parse_day(request.args.get('start'))
+    end_dt = _parse_day(request.args.get('end'))
+
+    query = OperationLog.query
+    if module:
+        query = query.filter(OperationLog.module == module)
+    if action:
+        query = query.filter(OperationLog.action == action)
+    if operator:
+        query = query.filter(OperationLog.operator.contains(operator))
+    if keyword:
+        like = f'%{keyword}%'
+        query = query.filter(or_(
+            OperationLog.summary.like(like),
+            OperationLog.path.like(like),
+            OperationLog.detail.like(like),
+            OperationLog.operator.like(like),
+        ))
+    if start_dt:
+        query = query.filter(OperationLog.created_at >= start_dt)
+    if end_dt:
+        query = query.filter(OperationLog.created_at < end_dt + timedelta(days=1))
+
+    pagination = query.order_by(
+        OperationLog.created_at.desc(), OperationLog.id.desc()
+    ).paginate(page=page, per_page=per_page, error_out=False)
+
+    return jsonify({
+        'items': [log.to_dict() for log in pagination.items],
+        'total': pagination.total,
+        'page': page,
+        'per_page': per_page,
+        'pages': pagination.pages,
+        'module_options': [{'key': k, 'label': v} for k, v in OPERATION_MODULE_LABELS.items()],
+        'action_options': [{'key': k, 'label': v} for k, v in OPERATION_ACTION_LABELS.items()],
+    })
+
+
+def _parse_day(text):
+    """把 YYYY-MM-DD 解析为当天 00:00，格式不合法时忽略该条件。"""
+    text = (text or '').strip()
+    if not text:
+        return None
+    try:
+        return datetime.strptime(text[:10], '%Y-%m-%d')
+    except ValueError:
+        return None
 
 # ========== API: 产品管理 ==========

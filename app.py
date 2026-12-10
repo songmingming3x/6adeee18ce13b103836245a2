@@ -1,18 +1,24 @@
 import os
+from datetime import timedelta
 
-from flask import Flask, jsonify, render_template
+from flask import Flask, g, jsonify, render_template
 from sqlalchemy import event
 from config import Config
 from migrate import run_startup_migrations
-from models import db, Tag
+from models import db, Tag, User
 
 # 错误处理器（404/405/400/500）复用的判定小工具
-from blueprints.common import _is_api_request, _template_exists
+from blueprints.common import _is_api_request, _template_exists, record_operation
 
 
 def create_app():
     app = Flask(__name__)
     app.config.from_object(Config)
+
+    # 登录会话：仅服务端存储用户 ID，Cookie 不可被 JS 读取
+    app.config.setdefault('SESSION_COOKIE_HTTPONLY', True)
+    app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+    app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(days=7)
 
     # 数据目录（数据库 / 密钥 / 合同附件）刻意放在 App 包之外，
     # 这样「安装到应用程序」整包替换时不会连用户数据一起删掉。
@@ -171,6 +177,14 @@ def create_app():
         # ===== 一次性数据迁移 v2：金额字段规范化到 2 位小数（幂等）=====
         run_startup_migrations(db)
 
+        # 首次启动创建默认管理员账号（放在时间迁移之后，避免创建时间被 +8 小时）
+        if User.query.count() == 0:
+            admin = User(username='admin', display_name='管理员', role='admin')
+            admin.set_password('admin123')
+            db.session.add(admin)
+            db.session.commit()
+            print('[初始化] 已创建默认管理员账号：admin / admin123（请登录后尽快修改密码）')
+
         # 如果没有标签，创建一些默认标签
         if Tag.query.count() == 0:
             default_tags = [
@@ -223,6 +237,7 @@ def create_app():
 
     # ========== 注册各业务蓝图（路由实现在 blueprints/ 下） ==========
 
+    from blueprints.auth import bp as auth_bp, can_access, get_current_user, register_guards, ROLE_LABELS
     from blueprints.contracts import bp as contracts_bp
     from blueprints.customers import bp as customers_bp
     from blueprints.dashboard import bp as dashboard_bp
@@ -233,6 +248,7 @@ def create_app():
     from blueprints.products import bp as products_bp
     from blueprints.team import bp as team_bp
 
+    app.register_blueprint(auth_bp)
     app.register_blueprint(contracts_bp)
     app.register_blueprint(customers_bp)
     app.register_blueprint(dashboard_bp)
@@ -242,6 +258,22 @@ def create_app():
     app.register_blueprint(orders_bp)
     app.register_blueprint(products_bp)
     app.register_blueprint(team_bp)
+
+    # 登录校验 + 模块权限守卫（页面重定向登录，接口返回 401/403）
+    register_guards(app)
+
+    @app.context_processor
+    def inject_auth():
+        """向模板注入当前登录用户，侧边栏按模块权限渲染。"""
+        user = getattr(g, 'user', None) or get_current_user()
+        return {
+            'current_user': user.to_dict() if user else None,
+            'current_role_label': ROLE_LABELS.get(user.role, '') if user else '',
+            'can_access': can_access,
+        }
+
+    # 全站写操作自动留痕（POST/PUT/PATCH/DELETE），供「操作记录」页面查询
+    app.after_request(record_operation)
 
     return app
 

@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+
+{% block title %}用户管理 - CRM{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">用户管理</h1>
+        <div class="page-subtitle">ACCOUNTS // 登录账号、密码与角色权限</div>
+    </div>
+    <button class="btn btn-primary" onclick="openUserModal()">＋ 新建用户</button>
+</div>
+
+<div class="card">
+    <div class="table-container">
+        <table>
+            <thead>
+                <tr>
+                    <th>用户名</th>
+                    <th>姓名</th>
+                    <th>角色</th>
+                    <th>状态</th>
+                    <th>最后登录</th>
+                    <th>创建时间</th>
+                    <th style="text-align: right;">操作</th>
+                </tr>
+            </thead>
+            <tbody id="users-tbody">
+                <tr>
+                    <td colspan="7" style="text-align: center; padding: 40px; color: var(--text-muted);">加载中...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card" style="margin-top: 16px;">
+    <div class="card-body" style="font-size: 13px; color: var(--text-secondary); line-height: 2;">
+        <strong style="color: var(--text-primary);">角色权限说明</strong>
+        <div id="role-desc" style="margin-top: 6px;">加载中...</div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ asset('js/users.js') }}"></script>
+{% endblock %}

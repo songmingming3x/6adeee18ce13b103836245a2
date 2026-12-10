@@ -237,7 +237,7 @@ async function submitImport(kind) {
     form.append('file', state.file);
 
     try {
-        const res = await fetch(`/api/import/${kind}`, { method: 'POST', body: form });
+        const res = await fetch(`/api/import/${kind}`, { method: 'POST', body: form, headers: operatorHeaders() });
         let data = null;
         try {
             data = await res.json();

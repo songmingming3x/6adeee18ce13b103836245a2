@@ -23,6 +23,8 @@ const SpaRouter = (() => {
         '/team': 'initTeamPage',
         '/finance': 'initFinancePage',
         '/accounts': 'initAccountsPage',
+        '/operation-logs': 'initOperationLogsPage',
+        '/users': 'initUsersPage',
     };
 
     // 页面销毁函数映射（离开页面时调用）
@@ -102,6 +104,11 @@ const SpaRouter = (() => {
             if (!pageData) {
                 // 缓存未命中，fetch 新页面
                 const res = await fetch(url);
+                // 登录失效时后端会重定向到 /login，这里跟随整页跳转
+                if (res.redirected) {
+                    window.location.href = res.url;
+                    return;
+                }
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const html = await res.text();
 

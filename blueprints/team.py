@@ -1,6 +1,6 @@
 """team 域接口蓝图（由 app.py 拆分而来）。"""
 from datetime import datetime, timedelta
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, session
 from models import APPROVAL_STATUS, Approval, Contract, Customer, EMPLOYEE_POSITIONS, EMPLOYEE_STATUS, Employee, Order, db, now_cn
 from blueprints.common import _csv_response, _employee_metrics, _month_range, _parse_amount
 
@@ -26,11 +26,18 @@ def list_employees():
     _, _, month = _month_range(request.args.get('month'))
     start, end, _ = _month_range(request.args.get('month'))
 
+    # 员工列表也用于客户页的负责人下拉；非管理角色不返回薪资/提成等敏感字段
+    can_view_salary = session.get('user_role') in ('admin', 'manager')
+
     rows = []
     for e in employees:
         data = e.to_dict()
-        data['metrics'] = _employee_metrics(e, start, end)
-        data['customer_total'] = Customer.query.filter_by(owner_id=e.id).count()
+        if can_view_salary:
+            data['metrics'] = _employee_metrics(e, start, end)
+            data['customer_total'] = Customer.query.filter_by(owner_id=e.id).count()
+        else:
+            for field in ('base_salary', 'commission_rate', 'bonus'):
+                data.pop(field, None)
         rows.append(data)
 
     return jsonify({'employees': rows, 'month': month})

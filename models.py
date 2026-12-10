@@ -3,6 +3,7 @@ from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy.types import TypeDecorator
+from werkzeug.security import generate_password_hash, check_password_hash
 
 try:
     from zoneinfo import ZoneInfo
@@ -2126,5 +2127,112 @@ class CustomerPrice(db.Model):
             'price': round(float(self.price or 0), 2),
             'min_qty': self.min_qty or 1,
             'note': self.note or '',
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+class OperationLog(db.Model):
+    """操作记录：所有写操作（新增 / 修改 / 删除）统一留痕。
+
+    由 app.py 的 after_request 钩子自动写入，业务代码无需逐处调用；
+    记录操作人、模块、动作、请求路径、实体 ID、请求内容、IP 与结果状态。
+    """
+    __tablename__ = 'operation_log'
+
+    id = db.Column(db.Integer, primary_key=True)
+    operator = db.Column(db.String(100), default='系统', index=True)
+    module = db.Column(db.String(50), default='', index=True)
+    module_label = db.Column(db.String(50), default='')
+    action = db.Column(db.String(30), default='', index=True)
+    action_label = db.Column(db.String(30), default='')
+    method = db.Column(db.String(10), default='')
+    path = db.Column(db.String(300), default='')
+    entity_id = db.Column(db.Integer)
+    summary = db.Column(db.String(300), default='')
+    detail = db.Column(db.Text, default='')
+    ip = db.Column(db.String(60), default='')
+    status_code = db.Column(db.Integer, default=200)
+    created_at = db.Column(db.DateTime, default=now_cn, index=True)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'operator': self.operator or '系统',
+            'module': self.module or '',
+            'module_label': self.module_label or self.module or '',
+            'action': self.action or '',
+            'action_label': self.action_label or '',
+            'method': self.method or '',
+            'path': self.path or '',
+            'entity_id': self.entity_id,
+            'summary': self.summary or '',
+            'detail': self.detail or '',
+            'ip': self.ip or '',
+            'status_code': self.status_code,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+# ============================================================
+# 登录账号与权限
+# ============================================================
+
+USER_ROLES = [
+    {'key': 'admin',   'label': '管理员', 'desc': '全部功能 + 用户管理'},
+    {'key': 'manager', 'label': '经理',   'desc': '除团队/数据/用户管理外的全部业务'},
+    {'key': 'staff',   'label': '员工',   'desc': '客户、订单、合同、收银等日常业务'},
+    {'key': 'viewer',  'label': '只读',   'desc': '仅查看，不能新增/修改/删除'},
+]
+
+USER_STATUS = [
+    {'key': 'active',   'label': '启用', 'color': '#1B7F3B'},
+    {'key': 'disabled', 'label': '停用', 'color': '#5B6470'},
+]
+
+
+class User(db.Model):
+    """登录账号：用户名 + 密码哈希 + 固定角色权限。"""
+    __tablename__ = 'app_user'
+
+    id = db.Column(db.Integer, primary_key=True)
+    username = db.Column(db.String(80), unique=True, nullable=False, index=True)
+    password_hash = db.Column(db.String(255), nullable=False)
+    display_name = db.Column(db.String(100), default='')
+    role = db.Column(db.String(20), default='staff', index=True)
+    status = db.Column(db.String(20), default='active', index=True)
+    last_login_at = db.Column(db.DateTime)
+
+    created_at = db.Column(db.DateTime, default=now_cn)
+    updated_at = db.Column(db.DateTime, default=now_cn, onupdate=now_cn)
+
+    def set_password(self, raw_password):
+        # 指定 pbkdf2：部分 Python 构建未编译 hashlib.scrypt，用 scrypt 会直接报错
+        self.password_hash = generate_password_hash(raw_password, method='pbkdf2:sha256')
+
+    def check_password(self, raw_password):
+        return check_password_hash(self.password_hash, raw_password)
+
+    def get_role_info(self):
+        for r in USER_ROLES:
+            if r['key'] == self.role:
+                return r
+        return USER_ROLES[-1]
+
+    def get_status_info(self):
+        for s in USER_STATUS:
+            if s['key'] == self.status:
+                return s
+        return USER_STATUS[0]
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'username': self.username,
+            'display_name': self.display_name or self.username,
+            'role': self.role,
+            'role_info': self.get_role_info(),
+            'status': self.status,
+            'status_info': self.get_status_info(),
+            'last_login_at': self.last_login_at.isoformat() if self.last_login_at else None,
             'created_at': self.created_at.isoformat() if self.created_at else None,
         }

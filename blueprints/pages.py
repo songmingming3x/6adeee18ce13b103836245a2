@@ -42,6 +42,11 @@ def data_page():
     return render_template('data.html', active_page='data')
 
 
+@pages_bp.route('/operation-logs')
+def operation_logs_page():
+    return render_template('operation_logs.html', active_page='operation-logs')
+
+
 @pages_bp.route('/team')
 def team_page():
     return render_template('team.html', active_page='team')
@@ -105,3 +110,8 @@ def contract_detail_page(contract_id):
 @pages_bp.route('/leads')
 def leads_page():
     return render_template('leads.html', active_page='leads')
+
+
+@pages_bp.route('/users')
+def users_page():
+    return render_template('users.html', active_page='users')

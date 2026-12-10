@@ -357,7 +357,7 @@ function uploadAttachment(input) {
     form.append('file', file);
     const cid = _contractData ? _contractData.id : window._contractDetailId;
     showToast('上传中...', 'info');
-    fetch(`/api/contracts/${cid}/attachments`, { method: 'POST', body: form })
+    fetch(`/api/contracts/${cid}/attachments`, { method: 'POST', body: form, headers: operatorHeaders() })
         .then(async res => {
             const data = await res.json().catch(() => ({}));
             if (!res.ok) throw new Error(data.error || '上传失败');

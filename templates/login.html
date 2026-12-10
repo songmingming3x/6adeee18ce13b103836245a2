@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>登录 - CRM 关系管理</title>
+    <meta name="theme-color" content="#0063CC">
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0; min-height: 100vh;
+            display: flex; align-items: center; justify-content: center;
+            background: linear-gradient(135deg, #eef3fb 0%, #f7f9fc 45%, #e8eef8 100%);
+            font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+            color: #1f2937;
+        }
+        .login-card {
+            width: 380px; max-width: calc(100vw - 32px);
+            background: #fff; border-radius: 16px;
+            box-shadow: 0 18px 50px rgba(15, 35, 70, .12);
+            padding: 36px 34px 30px;
+        }
+        .login-logo { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+        .login-logo .icon {
+            width: 42px; height: 42px; border-radius: 12px;
+            background: #0063CC; color: #fff; font-size: 21px;
+            display: flex; align-items: center; justify-content: center;
+        }
+        .login-logo h1 { font-size: 19px; margin: 0; letter-spacing: .5px; }
+        .login-sub { font-size: 12px; color: #98a2b3; margin: 4px 0 26px 52px; letter-spacing: 1.5px; }
+        label { display: block; font-size: 13px; color: #475467; margin: 0 0 7px; }
+        .field { margin-bottom: 16px; }
+        .field input {
+            width: 100%; height: 44px; padding: 0 13px;
+            border: 1px solid #d6dde8; border-radius: 9px;
+            font-size: 14px; color: #1f2937; outline: none;
+            transition: border-color .15s, box-shadow .15s; background: #fbfcfe;
+        }
+        .field input:focus { border-color: #0063CC; box-shadow: 0 0 0 3px rgba(0, 99, 204, .12); background: #fff; }
+        .login-btn {
+            width: 100%; height: 44px; margin-top: 6px;
+            border: none; border-radius: 9px; cursor: pointer;
+            background: #0063CC; color: #fff; font-size: 15px; letter-spacing: 2px;
+            transition: background .15s;
+        }
+        .login-btn:hover { background: #0052a8; }
+        .login-btn:disabled { background: #8fb6e0; cursor: not-allowed; }
+        .error-tip {
+            display: none; margin-bottom: 14px; padding: 10px 12px;
+            background: #fdecec; color: #c0392b; border-radius: 8px; font-size: 13px;
+        }
+        .login-foot { margin-top: 22px; text-align: center; font-size: 12px; color: #98a2b3; }
+    </style>
+</head>
+<body>
+    <div class="login-card">
+        <div class="login-logo">
+            <div class="icon">👥</div>
+            <h1>CRM 关系管理</h1>
+        </div>
+        <div class="login-sub">ACCOUNT LOGIN</div>
+
+        <div class="error-tip" id="error-tip"></div>
+
+        <form id="login-form" autocomplete="on">
+            <div class="field">
+                <label for="username">用户名</label>
+                <input type="text" id="username" name="username" placeholder="请输入用户名"
+                       autocomplete="username" autofocus>
+            </div>
+            <div class="field">
+                <label for="password">密码</label>
+                <input type="password" id="password" name="password" placeholder="请输入密码"
+                       autocomplete="current-password">
+            </div>
+            <button type="submit" class="login-btn" id="login-btn">登 录</button>
+        </form>
+
+        <div class="login-foot">请使用管理员分配的账号登录</div>
+    </div>
+
+    <script>
+        const NEXT_URL = {{ (next or '')|tojson }};
+        const form = document.getElementById('login-form');
+        const btn = document.getElementById('login-btn');
+        const tip = document.getElementById('error-tip');
+
+        function showError(msg) {
+            tip.textContent = msg;
+            tip.style.display = 'block';
+        }
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            tip.style.display = 'none';
+            const username = document.getElementById('username').value.trim();
+            const password = document.getElementById('password').value;
+            if (!username || !password) {
+                showError('请输入用户名和密码');
+                return;
+            }
+            btn.disabled = true;
+            btn.textContent = '登录中...';
+            try {
+                const res = await fetch('/api/auth/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, password, next: NEXT_URL }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.error || '登录失败');
+                window.location.href = data.next || '/dashboard';
+            } catch (err) {
+                showError(err.message || '登录失败，请稍后重试');
+                btn.disabled = false;
+                btn.textContent = '登 录';
+            }
+        });
+    </script>
+</body>
+</html>

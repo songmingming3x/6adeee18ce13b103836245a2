@@ -3,10 +3,11 @@ import os
 import math
 import csv
 import io
+import json
 from datetime import datetime, timedelta
-from flask import current_app, request, Response
+from flask import current_app, request, Response, session
 from sqlalchemy.exc import IntegrityError
-from models import Budget, Contract, Customer, EXPENSE_CATEGORIES, Employee, Expense, FollowUp, FundFlow, MEMBER_POINTS_PER_YUAN, Member, MemberTransaction, Order, Payment, Product, StockMovement, db, now_cn
+from models import Budget, Contract, Customer, EXPENSE_CATEGORIES, Employee, Expense, FollowUp, FundFlow, MEMBER_POINTS_PER_YUAN, Member, MemberTransaction, OperationLog, Order, Payment, Product, StockMovement, db, now_cn
 try:
     from pypinyin import pinyin, Style
     HAS_PINYIN = True
@@ -517,6 +518,222 @@ def _account_sums(account_id):
             db.func.coalesce(db.func.sum(FundFlow.amount), 0)
         ).filter(column == account_id).scalar() or 0)
     return _sum(FundFlow.to_account_id), _sum(FundFlow.from_account_id)
+
+
+# ============================================================
+# 操作记录：全站写操作自动留痕（由 app.py 的 after_request 调用）
+# ============================================================
+
+OPERATION_MODULE_LABELS = {
+    'customers': '客户', 'companies': '公司', 'relationships': '客户关系',
+    'tags': '标签', 'careers': '职业生涯', 'interactions': '互动记录',
+    'customer-prices': '客户价格', 'shipments': '物流', 'products': '产品',
+    'orders': '订单', 'cashier': '收银台', 'payments': '收款', 'contracts': '合同',
+    'members': '会员', 'employees': '员工', 'approvals': '审批',
+    'accounts': '资金账户', 'fund-flows': '资金流水', 'budgets': '预算',
+    'expenses': '费用', 'plans': '经营计划', 'followups': '跟进',
+    'import': '数据导入', 'data': '数据管理',
+}
+
+OPERATION_ACTION_LABELS = {
+    'create': '新建', 'update': '更新', 'delete': '删除', 'advance': '推进',
+    'cancel': '取消', 'ship': '发货', 'pay': '收付款', 'refund': '退款',
+    'recharge': '充值', 'consume': '消费', 'adjust': '调整', 'recalc': '重算',
+    'decide': '审批', 'checkout': '结算', 'movement': '库存变动',
+    'batch_in': '批量入库', 'generate': '生成', 'upload': '上传附件',
+    'event': '添加轨迹', 'import': '导入', 'save': '保存', 'set': '设置',
+    'stage': '变更阶段', 'assign': '变更负责人', 'profile': '更新资料',
+    'due_date': '修改账期', 'other': '操作',
+}
+
+_WRITE_METHOD_ACTIONS = {
+    'POST': 'create', 'PUT': 'update', 'PATCH': 'update', 'DELETE': 'delete',
+}
+
+# 子资源路径（/api/orders/12/cancel）优先于请求方法判断动作
+_SPECIAL_PATH_ACTIONS = {
+    'advance': 'advance', 'cancel': 'cancel', 'ship': 'ship',
+    'payments': 'pay', 'refunds': 'refund', 'recharge': 'recharge',
+    'consume': 'consume', 'adjust': 'adjust', 'recalc': 'recalc',
+    'decide': 'decide', 'checkout': 'checkout', 'movements': 'movement',
+    'batch-in': 'batch_in', 'generate-order': 'generate',
+    'attachments': 'upload', 'events': 'event', 'contract': 'generate',
+    'stage': 'stage', 'manager': 'assign', 'profile': 'profile',
+    'due-date': 'due_date',
+}
+
+# 路由函数名里的动词（按顺序匹配，如 create_order_refund 记为「退款」）
+_ACTION_TOKEN_PRIORITY = [
+    ('refund', 'refund'), ('cancel', 'cancel'), ('advance', 'advance'),
+    ('ship', 'ship'), ('recharge', 'recharge'), ('consume', 'consume'),
+    ('recalc', 'recalc'), ('decide', 'decide'), ('checkout', 'checkout'),
+    ('import', 'import'), ('upload', 'upload'), ('generate', 'generate'),
+    ('pay', 'pay'), ('adjust', 'adjust'), ('delete', 'delete'),
+    ('remove', 'delete'), ('update', 'update'), ('edit', 'update'),
+    ('save', 'save'), ('set', 'set'), ('create', 'create'), ('add', 'create'),
+]
+
+
+def _operation_meta(path, method, endpoint):
+    """把请求路径 / 路由函数名解析成（模块、动作、实体 ID）。"""
+    segments = [s for s in path.strip('/').split('/') if s]
+    module = segments[1] if len(segments) > 1 else ''
+    module_label = OPERATION_MODULE_LABELS.get(module, module or '系统')
+
+    entity_id = None
+    for seg in segments[2:]:
+        if seg.isdigit():
+            entity_id = int(seg)
+            break
+
+    action = ''
+    tail = segments[-1] if len(segments) > 2 else ''
+    if tail in _SPECIAL_PATH_ACTIONS:
+        action = _SPECIAL_PATH_ACTIONS[tail]
+
+    if not action:
+        fn = (endpoint or '').rsplit('.', 1)[-1]
+        tokens = set(fn.split('_'))
+        for token, key in _ACTION_TOKEN_PRIORITY:
+            if token in tokens:
+                action = key
+                break
+
+    if not action:
+        action = _WRITE_METHOD_ACTIONS.get(method, 'other')
+
+    # 数据导入归类到对应业务模块，避免出现「数据导入 · 导入」这种重复表述
+    if module == 'import':
+        sub = segments[2] if len(segments) > 2 else ''
+        module_label = {'customers': '客户', 'products': '产品'}.get(sub, '数据')
+        action = 'import'
+
+    return module, module_label, action, OPERATION_ACTION_LABELS.get(action, '操作'), entity_id
+
+
+def _request_operator():
+    """操作人：优先取登录账号姓名，其次请求体 operator / 请求头 X-Operator，默认「系统」。
+
+    HTTP 头在 WSGI 层按 latin-1 解码，浏览器实际发送的是 UTF-8 字节，
+    因此中文姓名会变成乱码，这里尝试按 latin-1 → UTF-8 还原。
+    """
+    name = (session.get('user_name') or '').strip()
+    if name:
+        return name[:100]
+    data = request.get_json(silent=True)
+    if isinstance(data, dict):
+        op = str(data.get('operator') or '').strip()
+        if op:
+            return op[:100]
+    op = (request.headers.get('X-Operator') or '').strip()
+    if op:
+        try:
+            op = op.encode('latin-1').decode('utf-8')
+        except (UnicodeEncodeError, UnicodeDecodeError):
+            pass
+        return op[:100]
+    return '系统'
+
+
+def _request_ip():
+    forwarded = (request.headers.get('X-Forwarded-For') or '').split(',')[0].strip()
+    return (forwarded or request.remote_addr or '')[:60]
+
+
+def _mask_sensitive(value):
+    """日志脱敏：密码类字段一律不落库。"""
+    if isinstance(value, dict):
+        masked = {}
+        for key, item in value.items():
+            masked[key] = '******' if 'password' in str(key).lower() else _mask_sensitive(item)
+        return masked
+    if isinstance(value, list):
+        return [_mask_sensitive(item) for item in value]
+    return value
+
+
+def _operation_payload():
+    """请求内容摘要：JSON / 表单 / 上传文件名（不含文件内容），密码字段脱敏。"""
+    try:
+        if request.files:
+            return {'files': [f.filename for f in request.files.values() if f and f.filename]}
+        data = request.get_json(silent=True)
+        if data is not None:
+            return _mask_sensitive(data)
+        if request.form:
+            return _mask_sensitive({key: request.form.getlist(key) for key in request.form})
+    except Exception:
+        pass
+    return None
+
+
+def record_operation(response):
+    """after_request 钩子：记录所有写接口调用，失败不影响正常响应。"""
+    try:
+        if not request.path.startswith('/api/'):
+            return response
+        if request.method not in _WRITE_METHOD_ACTIONS:
+            return response
+        # 登录 / 退出 / 修改密码属于账号操作，不写入业务操作记录
+        if request.path.startswith('/api/auth/'):
+            return response
+
+        module, module_label, action, action_label, entity_id = _operation_meta(
+            request.path, request.method, request.endpoint
+        )
+        # 新建类接口路径里没有 ID，从响应体补上新建记录的 ID
+        if entity_id is None and response.is_json:
+            try:
+                resp_data = response.get_json(silent=True)
+                if isinstance(resp_data, dict) and isinstance(resp_data.get('id'), int):
+                    entity_id = resp_data['id']
+            except Exception:
+                pass
+
+        summary = f'{module_label} · {action_label}'
+        if entity_id:
+            summary += f' #{entity_id}'
+
+        status_code = response.status_code
+        if status_code >= 400:
+            summary = '失败：' + summary
+        # 500 时业务事务可能已失败，先回滚让日志写入不被阻塞
+        if status_code >= 500:
+            try:
+                db.session.rollback()
+            except Exception:
+                pass
+
+        payload = _operation_payload()
+        detail = ''
+        if payload is not None:
+            try:
+                detail = json.dumps(payload, ensure_ascii=False, default=str)
+            except Exception:
+                detail = str(payload)
+
+        db.session.add(OperationLog(
+            operator=_request_operator(),
+            module=module,
+            module_label=module_label,
+            action=action,
+            action_label=action_label,
+            method=request.method,
+            path=request.path[:300],
+            entity_id=entity_id,
+            summary=summary[:300],
+            detail=detail[:4000],
+            ip=_request_ip(),
+            status_code=status_code,
+        ))
+        db.session.commit()
+    except Exception as exc:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        print(f'[操作记录] 写入失败: {exc}')
+    return response
 
 
 def _account_balance(account):

@@ -59,12 +59,19 @@ async function api(url, options = {}) {
         },
     };
     const opts = { ...defaultOptions, ...options };
+    opts.headers = { ...(opts.headers || {}) };
     if (opts.body && typeof opts.body !== 'string') {
         opts.body = JSON.stringify(opts.body);
     }
 
     try {
         const res = await fetch(url, opts);
+        // 登录失效：跳转登录页并带回跳地址
+        if (res.status === 401) {
+            const next = encodeURIComponent(location.pathname + location.search);
+            window.location.href = '/login?next=' + next;
+            throw new Error('登录已失效，请重新登录');
+        }
         // 先检查 Content-Type，避免 HTML 页面被当 JSON 解析
         const contentType = res.headers.get('content-type') || '';
         if (!contentType.includes('application/json')) {
@@ -106,6 +113,74 @@ function showToast(message, type = 'info') {
         toast.style.transition = 'all 0.3s ease';
         setTimeout(() => toast.remove(), 300);
     }, 2500);
+}
+
+// ========== 登录账号：退出 / 修改密码 ==========
+
+function logoutUser() {
+    openModal('退出登录', '<div style="font-size:14px;line-height:1.8;">确定退出当前账号吗？</div>',
+        `<button class="btn" onclick="closeModal()">取消</button>
+         <button class="btn btn-primary" onclick="doLogout()">退出登录</button>`,
+        { width: 400 });
+}
+
+async function doLogout() {
+    try {
+        await fetch('/api/auth/logout', { method: 'POST' });
+    } catch (e) {
+        // 退出失败也回到登录页
+    }
+    window.location.href = '/login';
+}
+
+function openPasswordModal() {
+    const body = `
+        <div class="form-group">
+            <label>原密码</label>
+            <input class="form-input" id="pwd-old" type="password" autocomplete="current-password">
+        </div>
+        <div class="form-group">
+            <label>新密码</label>
+            <input class="form-input" id="pwd-new" type="password" placeholder="至少 6 位" autocomplete="new-password">
+        </div>
+        <div class="form-group">
+            <label>确认新密码</label>
+            <input class="form-input" id="pwd-confirm" type="password" autocomplete="new-password">
+        </div>
+    `;
+    const footer = `
+        <button class="btn" onclick="closeModal()">取消</button>
+        <button class="btn btn-primary" onclick="submitPasswordChange()">保存</button>
+    `;
+    openModal('修改密码', body, footer, { width: 420 });
+}
+
+async function submitPasswordChange() {
+    const oldPassword = document.getElementById('pwd-old').value || '';
+    const newPassword = document.getElementById('pwd-new').value || '';
+    const confirmPassword = document.getElementById('pwd-confirm').value || '';
+    if (!oldPassword) {
+        showToast('请输入原密码', 'error');
+        return;
+    }
+    if (newPassword.length < 6) {
+        showToast('新密码至少 6 位', 'error');
+        return;
+    }
+    if (newPassword !== confirmPassword) {
+        showToast('两次输入的新密码不一致', 'error');
+        return;
+    }
+    try {
+        await api('/api/auth/password', {
+            method: 'POST',
+            body: { old_password: oldPassword, new_password: newPassword },
+        });
+        closeModal();
+        showToast('密码已修改', 'success');
+    } catch (e) {
+        // api() 已统一提示错误
+    }
 }
 
 // 弹窗

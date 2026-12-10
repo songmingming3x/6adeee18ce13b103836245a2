@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+
+{% block title %}操作记录 - CRM{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">操作记录</h1>
+        <div class="page-subtitle">OPERATION LOG // 全站新增 / 修改 / 删除操作自动留痕</div>
+    </div>
+    <button class="btn" onclick="loadOperationLogs(1)">🔄 刷新</button>
+</div>
+
+<!-- 当前操作人 -->
+<div class="card" style="margin-bottom: 18px;">
+    <div class="card-body" style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+        <span style="font-size: 13px; color: var(--text-secondary);">当前操作人</span>
+        <strong style="font-size: 14px; color: var(--text-primary);">{{ current_user.display_name if current_user else '系统' }}</strong>
+        <span style="font-size: 12px; color: var(--text-muted);">操作人取自登录账号，所有写操作自动记录在该账号名下</span>
+    </div>
+</div>
+
+<!-- 搜索和筛选 -->
+<div class="search-bar">
+    <div class="search-input-wrap">
+        <span class="search-icon">🔍</span>
+        <input type="text" class="search-input" id="log-keyword"
+               placeholder="搜索操作内容 / 请求路径 / 请求内容..."
+               oninput="onLogKeywordInput()"
+               onkeydown="if(event.key==='Enter') loadOperationLogs(1)">
+    </div>
+    <select class="filter-select" id="log-module" onchange="loadOperationLogs(1)">
+        <option value="">全部模块</option>
+    </select>
+    <select class="filter-select" id="log-action" onchange="loadOperationLogs(1)">
+        <option value="">全部动作</option>
+    </select>
+    <input type="text" class="filter-select" id="log-operator" placeholder="操作人"
+           style="width: 110px; cursor: text;" onkeydown="if(event.key==='Enter') loadOperationLogs(1)">
+    <input type="date" class="filter-select" id="log-start" onchange="loadOperationLogs(1)" title="开始日期">
+    <input type="date" class="filter-select" id="log-end" onchange="loadOperationLogs(1)" title="结束日期">
+    <button class="btn" onclick="resetLogFilters()">重置</button>
+</div>
+
+<div class="card">
+    <div class="table-container">
+        <table>
+            <thead>
+                <tr>
+                    <th style="white-space: nowrap;">时间</th>
+                    <th>操作人</th>
+                    <th>操作内容</th>
+                    <th>模块</th>
+                    <th>请求</th>
+                    <th>IP</th>
+                    <th>结果</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody id="log-tbody">
+                <tr>
+                    <td colspan="8" style="text-align: center; padding: 40px; color: var(--text-muted);">加载中...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="pagination" id="log-pager"></div>
+
+<!-- 详情弹窗 -->
+<div id="log-detail-modal" class="modal-overlay hidden" onclick="if(event.target===this) closeLogDetail()">
+    <div class="modal" style="max-width: 720px;">
+        <div class="modal-header">
+            <h3>📝 操作详情</h3>
+            <button class="btn-close" onclick="closeLogDetail()">✕</button>
+        </div>
+        <div class="modal-body" id="log-detail-content">
+            <!-- 动态生成 -->
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-primary" onclick="closeLogDetail()">关闭</button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ asset('js/operation_logs.js') }}"></script>
+{% endblock %}

@@ -27,68 +27,119 @@
                 </button>
             </div>
             <nav class="sidebar-nav">
+                {% if can_access('dashboard') %}
                 <a href="/dashboard" data-spa-link class="nav-item {% if active_page == 'dashboard' %}active{% endif %}">
                     <span class="nav-icon">🏠</span>
                     <span>工作台</span>
                 </a>
+                {% endif %}
+                {% if can_access('customers') %}
                 <a href="/customers" data-spa-link class="nav-item {% if active_page == 'customers' %}active{% endif %}">
                     <span class="nav-icon">📋</span>
                     <span>客户列表</span>
                 </a>
+                {% endif %}
+                {% if can_access('members') %}
                 <a href="/members" data-spa-link class="nav-item {% if active_page == 'members' %}active{% endif %}">
                     <span class="nav-icon">💳</span>
                     <span>会员管理</span>
                 </a>
+                {% endif %}
+                {% if can_access('funnel') %}
                 <a href="/funnel" data-spa-link class="nav-item {% if active_page == 'funnel' %}active{% endif %}">
                     <span class="nav-icon">📊</span>
                     <span>商机漏斗</span>
                 </a>
+                {% endif %}
+                {% if can_access('leads') %}
                 <a href="/leads" data-spa-link class="nav-item {% if active_page == 'leads' %}active{% endif %}">
                     <span class="nav-icon">🎯</span>
                     <span>获客步骤</span>
                 </a>
+                {% endif %}
+                {% if can_access('orders') %}
                 <a href="/orders" data-spa-link class="nav-item {% if active_page == 'orders' %}active{% endif %}">
                     <span class="nav-icon">🧾</span>
                     <span>订单管理</span>
                 </a>
+                {% endif %}
+                {% if can_access('contracts') %}
                 <a href="/contracts" data-spa-link class="nav-item {% if active_page == 'contracts' %}active{% endif %}">
                     <span class="nav-icon">📄</span>
                     <span>合同管理</span>
                 </a>
+                {% endif %}
+                {% if can_access('cashier') %}
                 <a href="/cashier" data-spa-link class="nav-item {% if active_page == 'cashier' %}active{% endif %}">
                     <span class="nav-icon">💰</span>
                     <span>收银台</span>
                 </a>
+                {% endif %}
+                {% if can_access('shipments') %}
                 <a href="/shipments" data-spa-link class="nav-item {% if active_page == 'shipments' %}active{% endif %}">
                     <span class="nav-icon">📦</span>
                     <span>物流跟踪</span>
                 </a>
+                {% endif %}
+                {% if can_access('products') %}
                 <a href="/products" data-spa-link class="nav-item {% if active_page == 'products' %}active{% endif %}">
                     <span class="nav-icon">🛒</span>
                     <span>产品管理</span>
                 </a>
+                {% endif %}
+                {% if can_access('tags') %}
                 <a href="/tags" data-spa-link class="nav-item {% if active_page == 'tags' %}active{% endif %}">
                     <span class="nav-icon">🏷️</span>
                     <span>标签管理</span>
                 </a>
+                {% endif %}
+                {% if can_access('finance') %}
                 <a href="/finance" data-spa-link class="nav-item {% if active_page == 'finance' %}active{% endif %}">
                     <span class="nav-icon">💰</span>
                     <span>财务成本</span>
                 </a>
+                {% endif %}
+                {% if can_access('accounts') %}
                 <a href="/accounts" data-spa-link class="nav-item {% if active_page == 'accounts' %}active{% endif %}">
                     <span class="nav-icon">🏦</span>
                     <span>资金账户</span>
                 </a>
+                {% endif %}
+                {% if can_access('team') %}
                 <a href="/team" data-spa-link class="nav-item {% if active_page == 'team' %}active{% endif %}">
                     <span class="nav-icon">👥</span>
                     <span>团队管理</span>
                 </a>
+                {% endif %}
+                {% if can_access('data') %}
                 <a href="/data" data-spa-link class="nav-item {% if active_page == 'data' %}active{% endif %}">
                     <span class="nav-icon">📥</span>
                     <span>数据管理</span>
                 </a>
+                {% endif %}
+                {% if can_access('operation-logs') %}
+                <a href="/operation-logs" data-spa-link class="nav-item {% if active_page == 'operation-logs' %}active{% endif %}">
+                    <span class="nav-icon">📝</span>
+                    <span>操作记录</span>
+                </a>
+                {% endif %}
+                {% if can_access('users') %}
+                <a href="/users" data-spa-link class="nav-item {% if active_page == 'users' %}active{% endif %}">
+                    <span class="nav-icon">👤</span>
+                    <span>用户管理</span>
+                </a>
+                {% endif %}
             </nav>
             <div class="sidebar-footer">
+                <div class="sidebar-user">
+                    <div class="sidebar-user-avatar">{{ (current_user.display_name or current_user.username)[:1] if current_user else '?' }}</div>
+                    <div class="sidebar-user-info">
+                        <div class="sidebar-user-name">{{ current_user.display_name if current_user else '' }}</div>
+                        <div class="sidebar-user-role">{{ current_role_label }}</div>
+                    </div>
+                    <button class="sidebar-user-btn" title="修改密码" onclick="openPasswordModal()">🔑</button>
+                    <button class="sidebar-user-btn" title="退出登录" onclick="logoutUser()">⏻</button>
+                </div>
                 <div class="stats-mini" id="stats-mini">
                     <div class="stat-mini">
                         <span class="stat-mini-num" id="stat-customers">0</span>
