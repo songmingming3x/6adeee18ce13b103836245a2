@@ -169,39 +169,69 @@ async function onPosCustomerChange() {
     calculatePosTotal();
 }
 
-// 会员信息面板
+// 会员信息面板：一张卡看全余额、积分、折扣、状态
 function renderPosMemberPanel() {
     const panel = document.getElementById('pos-member-panel');
     const wrap = document.getElementById('pos-use-balance-wrap');
     if (!panel) return;
     const m = window._posMember;
+    const select = document.getElementById('pos-customer-select');
+    const customerId = select?.value || '';
 
     if (!m) {
-        panel.classList.add('hidden');
-        panel.innerHTML = '';
+        if (!customerId) {
+            panel.classList.add('hidden');
+            panel.innerHTML = '';
+            if (wrap) wrap.classList.add('hidden');
+            return;
+        }
+        // 客户存在但未开卡：明确展示「无余额」，避免误以为漏显示
+        const customerName = select.selectedIndex >= 0 ? select.options[select.selectedIndex].textContent.trim() : '当前客户';
+        panel.classList.remove('hidden');
+        panel.innerHTML = `
+            <div class="pos-member-card pos-member-card-empty">
+                <div class="pos-member-empty-title">${escapeHtml(customerName)}</div>
+                <div class="pos-member-empty-sub">未开通会员卡 · 无卡内余额与会员折扣</div>
+            </div>
+        `;
         if (wrap) wrap.classList.add('hidden');
         return;
     }
 
     const lv = m.level_info || { name: '会员', icon: '💳', color: '#0071A8', discount: 1 };
+    const status = m.status_info || { label: '正常', color: '#1B7F3B' };
+    const customer = m.customer || {};
     const frozen = m.status === 'frozen';
     const rate = Number(m.discount_rate || 1);
     const offText = rate < 1 ? `${(rate * 10).toFixed(1)} 折` : '无折扣';
 
     panel.classList.remove('hidden');
     panel.innerHTML = `
-        <div class="pos-member-head">
-            <span class="member-level-badge" style="color: ${lv.color}; border-color: ${lv.color}66; background: ${lv.color}14;">
-                ${lv.icon} ${lv.name}
-            </span>
-            <span class="pos-member-no">${escapeHtml(m.member_no)}</span>
+        <div class="pos-member-card" style="--member-color: ${lv.color};">
+            <div class="pos-member-card-head">
+                <span class="member-level-badge" style="color: ${lv.color}; border-color: ${lv.color}66; background: ${lv.color}14;">
+                    ${lv.icon} ${lv.name}
+                </span>
+                <span class="pos-member-status" style="color: ${status.color || '#1B7F3B'};">
+                    ● ${status.label || '正常'}
+                </span>
+            </div>
+            ${customer.name ? `<div class="pos-member-customer">${escapeHtml(customer.name)}${customer.phone ? ' · ' + escapeHtml(customer.phone) : ''}</div>` : ''}
+            <div class="pos-member-balance-row">
+                <div>
+                    <div class="pos-member-balance-label">卡内余额</div>
+                    <div class="pos-member-balance" id="pos-member-balance">${posMoneyHTML(m.balance, { size: 'md' })}</div>
+                </div>
+                <div class="pos-member-side">
+                    <div><span>积分</span><strong>${m.points || 0}</strong></div>
+                    <div><span>折扣</span><strong>${offText}</strong></div>
+                </div>
+            </div>
+            <div class="pos-member-card-foot">
+                <span class="pos-member-no">${escapeHtml(m.member_no)}</span>
+                <span>${frozen ? '❄️ 已冻结，不可抵扣' : '余额可直接抵扣本单'}</span>
+            </div>
         </div>
-        <div class="pos-member-body">
-            <div>余额 <strong style="color: var(--text-primary);">¥${formatPosNumber(m.balance)}</strong></div>
-            <div>积分 <strong>${m.points || 0}</strong></div>
-            <div>折扣 <strong style="color: ${lv.color};">${offText}</strong></div>
-        </div>
-        ${frozen ? '<div class="pos-member-frozen">❄️ 该会员卡已冻结，无法享受折扣与余额支付</div>' : ''}
     `;
 
     if (wrap) {
@@ -273,7 +303,7 @@ function renderPosProducts() {
         <div class="pos-product-card" onclick="addPosToCart(${p.id})">
             <div class="pos-product-name">${escapeHtml(p.name)}</div>
             <div class="pos-product-sku">${escapeHtml(p.sku || '')}</div>
-            <div class="pos-product-price">¥${formatPosNumber(p.selling_price || 0)}</div>
+            <div class="pos-product-price">${posMoneyHTML(p.selling_price || 0, { size: 'md' })}</div>
             <div class="pos-product-stock ${(p.stock || 0) < 10 ? 'low' : ''}">库存: ${p.stock || 0}</div>
         </div>
     `).join('') + moreBtn;
@@ -354,7 +384,11 @@ function renderPosCart() {
             <div class="pos-cart-item">
                 <div class="pos-cart-item-info">
                     <div class="pos-cart-item-name">${escapeHtml(item.name)}</div>
-                    <div class="pos-cart-item-price">¥${formatPosNumber(item.price)} × ${item.quantity} = ¥${formatPosNumber(item.price * item.quantity)}</div>
+                    <div class="pos-cart-item-price">
+                        <span class="pos-cart-unit">${posMoneyHTML(item.price, { size: 'sm' })} × ${item.quantity}</span>
+                        <span class="pos-cart-eq">=</span>
+                        ${posMoneyHTML(item.price * item.quantity, { size: 'md' })}
+                    </div>
                 </div>
                 <div class="pos-cart-qty">
                     <button class="pos-qty-btn" onclick="changePosQty(${item.product_id}, -1)">−</button>
@@ -389,9 +423,9 @@ function calculatePosTotal() {
     const memberPay = useBalance ? Math.round(Math.min(balance, total) * 100) / 100 : 0;
     const cashDue = Math.round((total - memberPay) * 100) / 100;
 
-    // 展示
-    document.getElementById('pos-subtotal').textContent = `¥${formatPosNumber(subtotal)}`;
-    document.getElementById('pos-total').textContent = `¥${formatPosNumber(total)}`;
+    // 展示：金额按「符号 / 整数 / 小数」分段，主金额为 L1
+    setPosAmount(document.getElementById('pos-subtotal'), subtotal, { size: 'md' });
+    setPosAmount(document.getElementById('pos-total'), total, { size: 'lg' });
 
     const discRow = document.getElementById('pos-member-discount-row');
     const payRow = document.getElementById('pos-member-pay-row');
@@ -399,11 +433,11 @@ function calculatePosTotal() {
         discRow.style.display = memberActive ? 'flex' : 'none';
         const tag = document.getElementById('pos-member-level-tag');
         if (tag && member) tag.textContent = `${member.level_info?.icon || ''}${member.level_info?.name || ''}`;
-        document.getElementById('pos-member-discount').textContent = `-¥${formatPosNumber(memberDiscount)}`;
+        setPosAmount(document.getElementById('pos-member-discount'), -memberDiscount, { size: 'md' });
     }
     if (payRow) {
         payRow.style.display = memberPay > 0 ? 'flex' : 'none';
-        document.getElementById('pos-member-pay').textContent = `¥${formatPosNumber(memberPay)}`;
+        setPosAmount(document.getElementById('pos-member-pay'), memberPay, { size: 'md' });
     }
     const cashLabel = document.getElementById('pos-cash-label');
     if (cashLabel) cashLabel.textContent = memberPay > 0 ? '还需收现金' : '实收金额';
@@ -411,7 +445,7 @@ function calculatePosTotal() {
     window._posTotals = { subtotal, discountAmt, memberDiscount, total, memberPay, cashDue };
 
     const payLabel = document.getElementById('pos-checkout-label');
-    if (payLabel) payLabel.textContent = `收款 ¥${formatPosNumber(cashDue)}`;
+    if (payLabel) payLabel.innerHTML = '收款 ' + posMoneyHTML(cashDue, { size: 'md' });
 
     renderCashQuick();
     calculatePosChange();
@@ -443,13 +477,11 @@ function calculatePosChange() {
     if (changeEl) {
         // 收少了直接告诉他"还差多少"，别显示 0 让人以为够了
         if (change < 0) {
-            changeEl.textContent = `还差 ¥${formatPosNumber(Math.abs(change))}`;
+            changeEl.innerHTML = '还差 ' + posMoneyHTML(Math.abs(change), { size: 'md' });
             changeEl.style.color = 'var(--red-ink)';
-            changeEl.style.fontSize = '15px';
         } else {
-            changeEl.textContent = `¥${formatPosNumber(change)}`;
-            changeEl.style.color = 'var(--text-primary)';
-            changeEl.style.fontSize = '';
+            setPosAmount(changeEl, change, { size: 'md' });
+            changeEl.style.color = 'var(--pos-text-primary)';
         }
     }
 }
@@ -502,21 +534,21 @@ async function posCheckout() {
 
         // 显示成功弹窗
         document.getElementById('pos-success-order-no').textContent = result.order_no;
-        document.getElementById('pos-success-amount').textContent = `¥${formatPosNumber(result.total_amount)}`;
+        setPosAmount(document.getElementById('pos-success-amount'), result.total_amount, { size: 'lg' });
 
         // 注意：这里不要再声明 cashReceived，外层已有同名变量，
         // 重复声明会形成暂时性死区（TDZ），导致请求体里引用它时抛 ReferenceError。
         const changeRow = document.getElementById('pos-success-change-row');
         if (changeRow) {
             const change = Math.max(0, Math.round((cashReceived - cashDue) * 100) / 100);
-            document.getElementById('pos-success-change').textContent = `¥${formatPosNumber(change)}`;
+            setPosAmount(document.getElementById('pos-success-change'), change, { size: 'sm' });
             changeRow.style.display = (window._posPayMethod === 'cash' && change > 0) ? 'block' : 'none';
         }
         const memberRow = document.getElementById('pos-success-member-row');
         if (memberRow) {
             if (result.member_paid > 0) {
-                document.getElementById('pos-success-member').textContent = `¥${formatPosNumber(result.member_paid)}`;
-                document.getElementById('pos-success-balance').textContent = `¥${formatPosNumber(result.member_balance_after)}`;
+                setPosAmount(document.getElementById('pos-success-member'), result.member_paid, { size: 'sm' });
+                setPosAmount(document.getElementById('pos-success-balance'), result.member_balance_after, { size: 'sm' });
                 memberRow.classList.remove('hidden');
             } else {
                 memberRow.classList.add('hidden');
@@ -530,7 +562,7 @@ async function posCheckout() {
         btn.disabled = false;
         const label = document.getElementById('pos-checkout-label');
         const due = (window._posTotals && window._posTotals.cashDue) || 0;
-        if (label) label.textContent = `收款 ¥${formatPosNumber(due)}`;
+        if (label) label.innerHTML = '收款 ' + posMoneyHTML(due, { size: 'md' });
     }
 }
 
@@ -567,6 +599,46 @@ function escapeHtml(str) {
 function formatPosNumber(num) {
     if (num === null || num === undefined) return '0.00';
     return parseFloat(num).toFixed(2);
+}
+
+// ========== 金额排版：符号 0.5x / 整数主角 / 小数 0.6x ==========
+function posSplitMoney(value) {
+    const num = Number(value || 0);
+    const negative = num < 0;
+    const fixed = Math.abs(num).toFixed(2);
+    const [intPart, decPart] = fixed.split('.');
+    return {
+        negative,
+        int: intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ','),
+        dec: decPart,
+    };
+}
+
+function posMoneyHTML(value, options = {}) {
+    const { negative, int, dec } = posSplitMoney(value);
+    const size = options.size === 'lg' ? 'pos-money-lg'
+        : options.size === 'sm' ? 'pos-money-sm' : 'pos-money-md';
+    const sign = negative ? '-' : (options.plus && Number(value) > 0 ? '+' : '');
+    return `<span class="pos-money ${size}${options.className ? ' ' + options.className : ''}">`
+        + `<span class="pos-money-symbol">${sign}¥</span>`
+        + `<span class="pos-money-int">${int}</span>`
+        + `<span class="pos-money-dec">.${dec}</span>`
+        + `</span>`;
+}
+
+function setPosAmount(el, value, options = {}) {
+    if (!el) return;
+    const size = options.size || 'md';
+    const key = `${Number(value || 0).toFixed(2)}|${size}`;
+    // 内容没有变化就不重放动画，避免每次重算都闪一下
+    if (el.dataset.moneyKey === key) return;
+    el.dataset.moneyKey = key;
+    el.innerHTML = posMoneyHTML(value, options);
+    if (options.animate !== false) {
+        el.classList.remove('is-updating');
+        void el.offsetWidth; // 强制重排，重启动画
+        el.classList.add('is-updating');
+    }
 }
 
 // 旧函数名兼容（HTML模板里用的旧名字）

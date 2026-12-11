@@ -213,6 +213,198 @@ def _next_doc_no(model, field, prefix, width=4):
             continue  # 兼容历史脏单号
     return f'{prefix}{max_seq + 1:0{width}d}'
 
+def _sync_shipment_case(shipment):
+    """物流单直接挂业务结算单，并同步一条物流货物流记录。
+
+    物流、结算单、货物流不再各说各话：订单发货后自动找到该订单的结算单，
+    把 shipment.case_id 写上，并维护 GoodsFlow(flow_type='logistics')。
+    """
+    from models import BusinessCase, GoodsFlow
+
+    if not shipment.order_id:
+        return None
+    case = BusinessCase.query.filter_by(order_id=shipment.order_id) \
+        .order_by(BusinessCase.id.desc()).first()
+    if not case:
+        return None
+
+    shipment.case_id = case.id
+    status_map = {
+        'pending': 'pending', 'shipped': 'shipped', 'in_transit': 'in_transit',
+        'out_for_delivery': 'in_transit', 'delivered': 'received', 'exception': 'exception',
+    }
+    goods = GoodsFlow.query.filter_by(
+        case_id=case.id, flow_type='logistics',
+        tracking_no=shipment.tracking_number or '',
+    ).first()
+    if not goods:
+        goods = GoodsFlow(
+            goods_no=_next_doc_no(GoodsFlow, 'goods_no', f'GD{now_cn().strftime("%Y%m%d")}'),
+            case_id=case.id,
+        )
+    goods.order_id = case.order_id
+    goods.contract_id = case.contract_id
+    goods.flow_type = 'logistics'
+    goods.doc_no = shipment.tracking_number or ''
+    goods.logistics_company = shipment.carrier or ''
+    goods.tracking_no = shipment.tracking_number or ''
+    if not goods.quantity and shipment.order:
+        goods.quantity = sum(int(i.quantity or 0) for i in shipment.order.items)
+    goods.shipped_at = shipment.shipped_at or goods.shipped_at
+    goods.received_at = shipment.delivered_at or goods.received_at
+    goods.status = status_map.get(shipment.status, 'pending')
+    goods.remark = (goods.remark or '') or '物流运单自动同步'
+    goods.updated_at = now_cn()
+    db.session.add(goods)
+
+    try:
+        from blueprints.funds import _refresh_case
+        _refresh_case(case)
+    except Exception:
+        pass
+    return goods
+
+
+def _ensure_case_for_order(order, commit=False):
+    """以订单为锚点，幂等地维护一张「业务结算单」（四流合一主档）。
+
+    这是把 客户/合同/订单/物流/资金/财务 串起来的关键：
+    - 订单一旦产生结算单，发货时 _sync_shipment_case 会自动挂物流 + 货物流；
+    - 登记收款时 _sync_order_fund_flow 会自动挂资金流；
+    - 订单完成时自动生成的合同会回填 contract_id，合同流随之齐全。
+
+    幂等：同一订单只保留一张结算单（取最早的一张，避免历史重复数据被放大）。
+    已结算/归档/作废的单子不再改动金额与状态，避免覆盖人工结算结果。
+    调用方负责 commit（或传 commit=True）。
+
+    返回 (case, created)。
+    """
+    from sqlalchemy.exc import IntegrityError
+    from models import Account, BusinessCase, Shipment
+
+    case = BusinessCase.query.filter_by(order_id=order.id) \
+        .order_by(BusinessCase.id.asc()).first()
+    created = False
+    if not case:
+        # 单号冲突时用保存点重试，绝不把上层刚抢到的订单状态一起回滚掉
+        for _attempt in range(5):
+            candidate = BusinessCase(
+                case_no=_next_doc_no(BusinessCase, 'case_no', f'BC{now_cn().strftime("%Y%m%d")}'),
+                partner_org_id=order.customer_id,
+                order_id=order.id,
+                status='draft',
+            )
+            try:
+                with db.session.begin_nested():
+                    db.session.add(candidate)
+                    db.session.flush()
+                case = candidate
+                created = True
+                break
+            except IntegrityError:
+                continue
+        if case is None:
+            raise RuntimeError(f'订单 {order.order_no} 结算单号生成冲突')
+
+    # 已人工结算的单子只补关联字段，不动金额与状态
+    if case.status not in ('settled', 'archived', 'void'):
+        case.total_amount = round(float(order.total_amount or 0), 2)
+        if order.contract_id:
+            case.contract_id = order.contract_id
+        case.manager_id = order.owner_id or case.manager_id
+
+    # 我方收付主体：默认取第一个启用的本公司账户（可手工改）
+    if not case.our_entity_id:
+        own = Account.query.filter(Account.kind == 'own', Account.status == 'active') \
+            .order_by(Account.is_default.desc(), Account.id.asc()).first()
+        if own:
+            case.our_entity_id = own.id
+
+    # 订单已经发货的，补挂已有物流单（兼容「先发货、后升级到本版本」的历史订单）
+    shipment = Shipment.query.filter_by(order_id=order.id).first()
+    if shipment:
+        _sync_shipment_case(shipment)
+
+    if commit:
+        db.session.commit()
+    return case, created
+
+
+def _sync_order_fund_flow(payment, commit=False):
+    """登记订单收款时，自动同步一条对公资金流水并挂到结算单。
+
+    这样「订单收了多少钱」与「资金结算里的资金流」是同一笔，不再两张皮。
+    幂等：用 reference_no 里的 payment 单号做去重（删除资金流水后重登记不会重复）。
+    只同步 direction=in 的收款；退款不产生对公货款流水。
+    调用方负责 commit（或传 commit=True）。返回 FundFlow 或 None。
+    """
+    from sqlalchemy.exc import IntegrityError
+    from models import FundFlow, BusinessCase
+
+    if payment.direction != 'in' or not payment.order_id:
+        return None
+    marker = f'PAYMENT#{payment.id}'
+    existing = FundFlow.query.filter(
+        FundFlow.order_id == payment.order_id,
+        FundFlow.reference_no.like(f'%{marker}%'),
+    ).first()
+    if existing:
+        return existing
+
+    case = BusinessCase.query.filter_by(order_id=payment.order_id) \
+        .order_by(BusinessCase.id.asc()).first()
+    if not case:
+        return None
+
+    flow_date = payment.paid_at.date() if payment.paid_at else None
+    # 流水号唯一冲突时保存点重试，避免弄脏收款事务
+    flow = None
+    for _attempt in range(5):
+        candidate = FundFlow(
+            flow_no=_next_doc_no(FundFlow, 'flow_no', f'FF{now_cn().strftime("%Y%m%d")}'),
+            flow_date=flow_date,
+            direction='in',
+            amount=round(float(payment.amount or 0), 2),
+            to_account_id=case.our_entity_id,
+            category='payment',
+            method=payment.method or 'transfer',
+            customer_id=payment.customer_id,
+            order_id=payment.order_id,
+            contract_id=case.contract_id or payment.contract_id,
+            case_id=case.id,
+            reference_no=marker,
+            note=(payment.note or '') + '（订单收款自动同步）',
+            fund_type='corporate_payment',
+            payer_type='partner',
+            payee_type='company',
+            payer_name=(case.customer.company or case.customer.name) if case.customer else '',
+            manager_id=payment.order.owner_id if payment.order else None,
+            reconciliation_status='unmatched',
+            status='confirmed',
+            created_by=payment.operator or '系统',
+        )
+        try:
+            with db.session.begin_nested():
+                db.session.add(candidate)
+                db.session.flush()
+            flow = candidate
+            break
+        except IntegrityError:
+            continue
+    if flow is None:
+        return None
+
+    try:
+        from blueprints.funds import _refresh_case
+        _refresh_case(case)
+    except Exception:
+        pass
+
+    if commit:
+        db.session.commit()
+    return flow
+
+
 # ========== API: 客户 ==========
 
 
@@ -531,6 +723,9 @@ OPERATION_MODULE_LABELS = {
     'orders': '订单', 'cashier': '收银台', 'payments': '收款', 'contracts': '合同',
     'members': '会员', 'employees': '员工', 'approvals': '审批',
     'accounts': '资金账户', 'fund-flows': '资金流水', 'budgets': '预算',
+    'partner-orgs': '合作组织', 'business-cases': '业务结算单',
+    'invoices': '发票', 'advances': '垫付', 'goods-flows': '货物流',
+    'funds': '资金账户',
     'expenses': '费用', 'plans': '经营计划', 'followups': '跟进',
     'import': '数据导入', 'data': '数据管理',
 }

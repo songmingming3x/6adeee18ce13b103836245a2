@@ -10,11 +10,13 @@ let allTags = [];
 let allSalesStages = [];
 let customerProfile = null;
 let radarMetrics = [];
+let contactsData = [];
+let contactRoles = [];
 
 // 销售阶段样式映射
 const stageStyleMap = {
     lead:      { bg: 'rgba(148, 163, 184, 0.15)', color: '#5B6470', border: 'rgba(148, 163, 184, 0.3)' },
-    interest:  { bg: 'rgba(59, 130, 246, 0.15)',  color: '#0063CC', border: 'rgba(59, 130, 246, 0.3)' },
+    interest:  { bg: 'rgba(59, 130, 246, 0.15)',  color: '#0A84FF', border: 'rgba(59, 130, 246, 0.3)' },
     proposal:  { bg: 'rgba(139, 92, 246, 0.15)',  color: '#6D28D9', border: 'rgba(139, 92, 246, 0.3)' },
     quotation: { bg: 'rgba(245, 158, 11, 0.15)',  color: '#B45309', border: 'rgba(245, 158, 11, 0.3)' },
     won:       { bg: 'rgba(16, 185, 129, 0.15)',  color: '#1B7F3B', border: 'rgba(16, 185, 129, 0.3)' },
@@ -42,12 +44,14 @@ let careersData = [];
 
 async function loadAllData() {
     try {
-        const [customer, relTypes, tags, stages, profileData] = await Promise.all([
+        const [customer, relTypes, tags, stages, profileData, contacts, roles] = await Promise.all([
             api(`/api/customers/${currentCustomerId}`),
             api('/api/relationship-types'),
             api('/api/tags'),
             api('/api/sales-stages'),
             api(`/api/customers/${currentCustomerId}/profile`),
+            api(`/api/customers/${currentCustomerId}/contacts`).catch(() => []),
+            api('/api/contact-roles').catch(() => []),
         ]);
         customerData = customer;
         allRelationshipTypes = relTypes;
@@ -55,6 +59,8 @@ async function loadAllData() {
         allSalesStages = stages;
         customerProfile = profileData.profile;
         radarMetrics = profileData.metrics;
+        contactsData = contacts || [];
+        contactRoles = roles || [];
 
         // 加载组织架构和职业生涯
         try {
@@ -73,6 +79,7 @@ async function loadAllData() {
 function renderAll() {
     renderHeader();
     renderBasicInfo();
+    renderContacts();
     renderSalesStage();
     renderRelationships();
     renderContracts();
@@ -135,39 +142,66 @@ function renderMemberCard() {
     const m = customerMember;
     const lv = m.level_info || getMemberLevelInfo(m.level);
     const progress = m.level_progress || { percent: 0, need: 0 };
+    const status = m.status_info || { label: '正常', color: '#1B7F3B' };
+    const discountText = (m.benefits || {}).discount_text || '无折扣';
+    const segment = m.segment || {};
+    const growth = m.growth || {};
 
     section.innerHTML = `
         <div style="padding: 2px 0 10px;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px;">
                 <span class="member-level-badge" style="color: ${lv.color}; border-color: ${lv.color}66; background: ${lv.color}14;">
                     ${lv.icon} ${lv.name}
                 </span>
-                <span style="font-size: 11px; color: var(--text-muted); font-family: var(--font-mono);">${escapeHtml(m.member_no)}</span>
+                <span style="display: flex; align-items: center; gap: 8px;">
+                    <span style="font-size: 11px; color: ${status.color || '#1B7F3B'};">● ${status.label || '正常'}</span>
+                    <span style="font-size: 11px; color: var(--text-muted); font-family: var(--font-mono);">${escapeHtml(m.member_no)}</span>
+                </span>
             </div>
-            <div style="display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px;">
-                <span style="font-family: var(--font-display); font-size: 24px; font-weight: 700; color: var(--text-primary);">¥${cdMoney((m.growth || {}).amount)}</span>
-                <span style="font-size: 11px; color: var(--text-muted);">近 12 月采购</span>
+
+            <!-- 卡内余额：会员卡第一视觉重点 -->
+            <div class="member-balance-box">
+                <div class="member-balance-label">卡内余额</div>
+                <div class="member-balance-value">${cdMoneyHTML(m.balance)}</div>
+                <div class="member-balance-sub">
+                    可直接抵扣消费 · ${m.points || 0} 积分可抵 ¥${cdMoney(m.points_value)}
+                </div>
             </div>
-            <div style="display: flex; justify-content: space-between; font-size: 11px; color: var(--text-secondary); font-family: var(--font-mono); margin-bottom: 6px;">
-                <span>近 12 月采购</span>
-                <span style="color: var(--text-secondary);">¥${cdMoney((m.growth || {}).amount)} / ${(m.growth || {}).orders || 0} 单</span>
+
+            <div class="member-info-grid">
+                <div><span>会员折扣</span><strong>${escapeHtml(discountText)}</strong></div>
+                <div><span>近 12 月采购</span><strong>¥${cdMoney(growth.amount)} · ${growth.orders || 0} 单</strong></div>
+                <div><span>会员分层</span><strong>${segment.icon || ''} ${escapeHtml(segment.label || '-')}</strong></div>
             </div>
-            <div style="display: flex; justify-content: space-between; font-size: 11px; color: var(--text-secondary); font-family: var(--font-mono); margin-bottom: 10px;">
-                <span>✨ ${m.points || 0} 积分 · 抵 ¥${cdMoney(m.points_value)}</span>
-                <span>${(m.segment || {}).icon || ''} ${(m.segment || {}).label || ''}</span>
-            </div>
+
             <div class="member-progress">
                 <div class="member-progress-bar" style="width: ${progress.percent || 0}%; background: ${lv.color};"></div>
             </div>
             <div class="member-progress-text">
                 ${progress.next_level ? `再采购 ¥${cdMoney(progress.need)} 升至 ${progress.next_level.name}` : '已是最高等级 👑'}
             </div>
-            <div class="member-actions">
-                <button class="member-action-btn primary" onclick="openCustomerRecharge()">💰 预付款充值</button>
-                <button class="member-action-btn" onclick="spaNavigate('/members')">💳 会员中心</button>
+            ${m.status === 'frozen' ? '<div class="pos-member-frozen" style="margin-bottom: 10px;">❄️ 该会员卡已冻结，无法充值/消费</div>' : ''}
+            <div class="member-actions" style="flex-wrap: wrap;">
+                <button class="member-action-btn primary" onclick="openCustomerRecharge()">💰 充值</button>
+                <button class="member-action-btn" onclick="openCustomerMemberTx()">📜 流水</button>
+                <button class="member-action-btn" onclick="openCustomerMemberAdjust()">🔧 调整余额</button>
+                <button class="member-action-btn" onclick="recalcCustomerMember()">🔄 重算等级</button>
+                <button class="member-action-btn" onclick="toggleCustomerMemberStatus()">${m.status === 'frozen' ? '✅ 解冻' : '❄️ 冻结'}</button>
+                <button class="member-action-btn" onclick="openCustomerMemberBenefits()">🎁 权益</button>
             </div>
         </div>
     `;
+}
+
+// 金额排版：¥ 0.5x、整数主角、小数弱化
+function cdMoneyHTML(value) {
+    const num = Number(value || 0);
+    const fixed = Math.abs(num).toFixed(2);
+    const [intPart, decPart] = fixed.split('.');
+    const intText = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return `<span class="m-sym">${num < 0 ? '-' : ''}¥</span>`
+        + `<span class="m-int">${intText}</span>`
+        + `<span class="m-dec">.${decPart}</span>`;
 }
 
 function cdMoney(n) {
@@ -244,6 +278,149 @@ async function submitCustomerRecharge() {
         btn.disabled = false;
         btn.textContent = '💰 确认充值';
     }
+}
+
+// 会员流水（原会员中心详情页能力，现直接挂在客户详情）
+async function openCustomerMemberTx() {
+    if (!customerMember) return;
+    try {
+        const res = await api(`/api/members/${customerMember.id}/transactions?per_page=30`);
+        const txs = res.transactions || [];
+        const rows = txs.map(t => {
+            const info = t.type_info || { icon: '📝', label: t.type, color: '#5B6470' };
+            const amount = Math.abs(t.amount || 0) >= 0.01
+                ? `<span style="color:${t.amount > 0 ? '#1B7F3B' : '#D70015'};font-weight:600;">${t.amount > 0 ? '+' : '-'}¥${cdMoney(Math.abs(t.amount))}</span>`
+                : '';
+            const points = t.points_delta
+                ? `<span style="color:#8A6D00;font-size:11px;">${t.points_delta > 0 ? '+' : ''}${t.points_delta} 积分</span>`
+                : '';
+            return `<div style="display:flex;gap:10px;padding:10px 0;border-bottom:1px solid var(--border-color,#eef1f5);">
+                <div style="font-size:16px;color:${info.color};">${info.icon}</div>
+                <div style="flex:1;min-width:0;">
+                    <div style="font-size:13px;font-weight:500;">${escapeHtml(info.label || '')}${t.order_no ? ' · ' + escapeHtml(t.order_no) : ''}</div>
+                    <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">${escapeHtml(t.note || '')}</div>
+                    <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">${String(t.created_at || '').replace('T', ' ').slice(0, 16)}</div>
+                </div>
+                <div style="text-align:right;white-space:nowrap;">
+                    <div>${amount}</div>
+                    <div>${points}</div>
+                    <div style="font-size:11px;color:var(--text-muted);">余额 ¥${cdMoney(t.balance_after)}</div>
+                </div>
+            </div>`;
+        }).join('') || '<div style="padding:30px;text-align:center;color:var(--text-muted);">暂无流水记录</div>';
+
+        openModal('📜 预付款与积分流水',
+            `<div style="max-height: 60vh; overflow-y: auto;">${rows}</div>`,
+            '<button class="btn btn-primary" onclick="closeModal()">关闭</button>',
+            { width: 720 });
+    } catch (e) {
+        // api() 已统一提示错误
+    }
+}
+
+// 调整预付款余额（正数增加、负数扣减）
+function openCustomerMemberAdjust() {
+    if (!customerMember) return;
+    const body = `
+        <div style="font-size:12px;color:var(--text-secondary);margin-bottom:12px;">
+            正数增加余额，负数扣减余额（如 -500 表示扣 500 元），不影响等级与积分。
+        </div>
+        <div class="form-group">
+            <label>调整金额 <span class="required">*</span></label>
+            <input class="form-input" id="cm-adjust-amount" type="number" step="0.01" placeholder="如：1000 或 -500">
+        </div>
+        <div class="form-group">
+            <label>调整原因 <span class="required">*</span></label>
+            <input class="form-input" id="cm-adjust-note" placeholder="如：对公转账到账 / 操作纠错">
+        </div>
+    `;
+    openModal('🔧 调整预付款余额', body,
+        `<button class="btn" onclick="closeModal()">取消</button>
+         <button class="btn btn-primary" onclick="submitCustomerMemberAdjust()">确认调整</button>`,
+        { width: 440 });
+}
+
+async function submitCustomerMemberAdjust() {
+    if (!customerMember) return;
+    const amount = parseFloat(document.getElementById('cm-adjust-amount').value || 0) || 0;
+    const note = (document.getElementById('cm-adjust-note').value || '').trim();
+    if (!amount) {
+        showToast('请输入不为 0 的调整金额', 'error');
+        return;
+    }
+    if (!note) {
+        showToast('请填写调整原因', 'error');
+        return;
+    }
+    try {
+        const res = await api(`/api/members/${customerMember.id}/adjust`, {
+            method: 'POST',
+            body: { amount, note },
+        });
+        showToast(res.message || '调整成功', 'success');
+        closeModal();
+        await loadMemberCard();
+    } catch (e) {
+        // api() 已统一提示错误
+    }
+}
+
+// 按近 12 个月采购额重算等级
+async function recalcCustomerMember() {
+    if (!customerMember) return;
+    if (!confirm('将按近 12 个月采购额重新评定等级（可能升级，也可能降级）。确定继续吗？')) return;
+    try {
+        const res = await api(`/api/members/${customerMember.id}/recalc`, { method: 'POST' });
+        showToast(res.message || '已重算', res.changed ? 'success' : 'info');
+        await loadMemberCard();
+    } catch (e) {
+        // api() 已统一提示错误
+    }
+}
+
+// 冻结 / 解冻会员卡
+async function toggleCustomerMemberStatus() {
+    if (!customerMember) return;
+    const frozen = customerMember.status === 'frozen';
+    if (!confirm(frozen ? '确定解冻该会员卡吗？' : '确定冻结该会员卡吗？冻结后无法充值/消费。')) return;
+    try {
+        await api(`/api/members/${customerMember.id}`, {
+            method: 'PUT',
+            body: { status: frozen ? 'active' : 'frozen' },
+        });
+        showToast(frozen ? '会员已解冻' : '会员已冻结', 'success');
+        await loadMemberCard();
+    } catch (e) {
+        // api() 已统一提示错误
+    }
+}
+
+// 等级权益
+function openCustomerMemberBenefits() {
+    if (!customerMember) return;
+    const lv = customerMember.level_info || {};
+    const b = customerMember.benefits || {};
+    const perks = (b.perks || []).map(p =>
+        `<span style="display:inline-block;padding:3px 10px;margin:0 6px 6px 0;border-radius:999px;background:rgba(0,99,204,.08);color:var(--text-secondary);font-size:12px;">${escapeHtml(p)}</span>`
+    ).join('');
+    const body = `
+        <div style="text-align:center;margin-bottom:16px;">
+            <span class="member-level-badge" style="color:${lv.color};border-color:${lv.color}66;background:${lv.color}14;font-size:14px;">
+                ${lv.icon || '💳'} ${escapeHtml(lv.name || '会员')}
+            </span>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;">
+            <div class="benefit-item"><span>采购折扣</span><strong style="color:${lv.color};">${b.discount_text || '-'}</strong></div>
+            <div class="benefit-item"><span>积分倍率</span><strong>×${b.points_rate || 1}</strong></div>
+            <div class="benefit-item"><span>协议返点</span><strong>${Math.round((b.rebate_rate || 0) * 1000) / 10}%</strong></div>
+            <div class="benefit-item"><span>账期</span><strong>${b.payment_days || 0} 天</strong></div>
+            <div class="benefit-item"><span>信用额度</span><strong>¥${cdMoney(b.credit_limit)}</strong></div>
+            <div class="benefit-item"><span>预付款余额</span><strong>¥${cdMoney(customerMember.balance)}</strong></div>
+        </div>
+        ${perks ? `<div style="margin-top:14px;">${perks}</div>` : ''}
+    `;
+    openModal('🎁 会员等级权益', body,
+        '<button class="btn btn-primary" onclick="closeModal()">关闭</button>', { width: 560 });
 }
 
 // ========== 物流快览（同公司所有运单） ==========
@@ -373,7 +550,7 @@ function renderBasicInfo() {
                 <li>
                     <span class="info-label">${i.icon} ${i.label}</span>
                     <span class="info-value">
-                        ${i.isLink ? `<a href="${escapeHtml(i.value)}" target="_blank" style="color: #0063CC;">${escapeHtml(i.value)}</a>` : escapeHtml(i.value)}
+                        ${i.isLink ? `<a href="${escapeHtml(i.value)}" target="_blank" style="color: #0A84FF;">${escapeHtml(i.value)}</a>` : escapeHtml(i.value)}
                     </span>
                 </li>
             `).join('')}
@@ -391,6 +568,197 @@ function renderBasicInfo() {
 }
 
 // 渲染销售阶段进度条
+// ========== 联系人（合作组织下属，一对多）==========
+function renderContacts() {
+    const section = document.getElementById('contacts-section');
+    const countEl = document.getElementById('contacts-count');
+    if (!section) return;
+    const list = contactsData || [];
+    if (countEl) countEl.textContent = `(${list.length})`;
+
+    if (!list.length) {
+        section.innerHTML = `<div class="empty-state" style="padding:18px 0;">
+            <div class="empty-state-icon">👥</div>
+            <div style="font-size:13px;">该组织还没有联系人，点右上角「添加联系人」录入具体经办人</div>
+        </div>`;
+        return;
+    }
+
+    const roleIcon = { business: '🤝', finance: '💰', boss: '⭐', tech: '🔧', other: '👤' };
+    section.innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;">${
+        list.map(c => `
+            <div style="border:1px solid var(--border-tertiary);border-radius:10px;padding:12px;background:var(--bg-secondary);">
+                <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+                    <div class="avatar avatar-sm" style="background:${getAvatarColor(c.name)}">${getInitials(c.name)}</div>
+                    <div style="flex:1;min-width:0;">
+                        <div style="font-weight:500;display:flex;align-items:center;gap:6px;">
+                            ${escapeHtml(c.name)}
+                            ${c.is_primary ? '<span style="font-size:11px;color:#1B7F3B;border:1px solid #1B7F3B66;border-radius:8px;padding:1px 6px;">首要</span>' : ''}
+                        </div>
+                        <div style="font-size:12px;color:var(--text-secondary);">${roleIcon[c.role] || '👤'} ${escapeHtml(c.role_label || '')}${c.title ? ' · ' + escapeHtml(c.title) : ''}</div>
+                    </div>
+                    <button class="btn btn-icon btn-sm" onclick="setPrimaryContact(${c.id})" title="设为首要" ${c.is_primary ? 'disabled' : ''}>⭐</button>
+                    <button class="btn btn-icon btn-sm" onclick="openContactModal(${c.id})" title="编辑">✎</button>
+                    <button class="btn btn-icon btn-sm" onclick="deleteContact(${c.id},'${escapeHtml(c.name)}')" title="删除" style="color:#D70015;">×</button>
+                </div>
+                <div style="font-size:12px;color:var(--text-secondary);line-height:1.7;">
+                    ${c.phone ? '<div>📞 ' + escapeHtml(c.phone) + '</div>' : ''}
+                    ${c.mobile ? '<div>📱 ' + escapeHtml(c.mobile) + '</div>' : ''}
+                    ${c.email ? '<div>✉️ ' + escapeHtml(c.email) + '</div>' : ''}
+                    ${c.wechat ? '<div>💬 ' + escapeHtml(c.wechat) + '</div>' : ''}
+                    ${c.department ? '<div>🏢 ' + escapeHtml(c.department) + '</div>' : ''}
+                    ${!c.phone && !c.mobile && !c.email && !c.wechat && !c.department ? '<div style="color:var(--text-muted);">暂无联系方式</div>' : ''}
+                </div>
+            </div>
+        `).join('')}</div>`;
+}
+
+function openContactModal(contactId = null) {
+    const isEdit = !!contactId;
+    const c = isEdit ? (contactsData || []).find(x => x.id === contactId) : null;
+    const opts = (roleOptions => roleOptions.map(r =>
+        `<option value="${r.key}" ${c && c.role === r.key ? 'selected' : ''}>${r.icon} ${escapeHtml(r.label)}</option>`
+    ).join(''))(contactRoles.length ? contactRoles : [
+        {key:'business',label:'业务对接',icon:'🤝'},{key:'finance',label:'财务对接',icon:'💰'},
+        {key:'boss',label:'负责人',icon:'👔'},{key:'tech',label:'技术对接',icon:'🔧'},{key:'other',label:'其他',icon:'👤'}
+    ]);
+    const body = `
+        <div class="form-group"><label class="form-label">姓名 *</label><input class="form-input" id="ct-name" value="${c ? escapeHtml(c.name) : ''}" placeholder="联系人姓名"></div>
+        <div class="form-row">
+            <div class="form-group"><label class="form-label">角色</label><select class="form-select" id="ct-role">${opts}</select></div>
+            <div class="form-group"><label class="form-label">职位</label><input class="form-input" id="ct-title" value="${c ? escapeHtml(c.title) : ''}" placeholder="如：销售经理"></div>
+        </div>
+        <div class="form-row">
+            <div class="form-group"><label class="form-label">手机</label><input class="form-input" id="ct-mobile" value="${c ? escapeHtml(c.mobile) : ''}"></div>
+            <div class="form-group"><label class="form-label">座机</label><input class="form-input" id="ct-phone" value="${c ? escapeHtml(c.phone) : ''}"></div>
+        </div>
+        <div class="form-row">
+            <div class="form-group"><label class="form-label">邮箱</label><input class="form-input" id="ct-email" value="${c ? escapeHtml(c.email) : ''}"></div>
+            <div class="form-group"><label class="form-label">微信</label><input class="form-input" id="ct-wechat" value="${c ? escapeHtml(c.wechat) : ''}"></div>
+        </div>
+        <div class="form-group"><label class="form-label">部门</label><input class="form-input" id="ct-department" value="${c ? escapeHtml(c.department) : ''}"></div>
+        <label class="fund-check"><input type="checkbox" id="ct-primary" ${c && c.is_primary ? 'checked' : ''}> 设为首要联系人</label>
+        <div class="form-group" style="margin-top:10px;"><label class="form-label">备注</label><textarea class="form-input" id="ct-notes" rows="2">${c ? escapeHtml(c.notes) : ''}</textarea></div>
+    `;
+    const footer = `<button class="btn" onclick="closeModal()">取消</button><button class="btn btn-primary" onclick="saveContact(${isEdit ? c.id : 'null'})">保存</button>`;
+    openModal(isEdit ? '编辑联系人' : '添加联系人', body, footer, { width: 560 });
+}
+
+async function saveContact(contactId) {
+    const payload = {
+        name: document.getElementById('ct-name').value.trim(),
+        role: document.getElementById('ct-role').value,
+        title: document.getElementById('ct-title').value.trim(),
+        mobile: document.getElementById('ct-mobile').value.trim(),
+        phone: document.getElementById('ct-phone').value.trim(),
+        email: document.getElementById('ct-email').value.trim(),
+        wechat: document.getElementById('ct-wechat').value.trim(),
+        department: document.getElementById('ct-department').value.trim(),
+        is_primary: document.getElementById('ct-primary').checked,
+        notes: document.getElementById('ct-notes').value.trim(),
+    };
+    if (!payload.name) { showToast('请填写联系人姓名', 'error'); return; }
+    try {
+        if (contactId) {
+            await api(`/api/contacts/${contactId}`, { method: 'PUT', body: payload });
+        } else {
+            await api(`/api/customers/${currentCustomerId}/contacts`, { method: 'POST', body: payload });
+        }
+        closeModal();
+        showToast('已保存', 'success');
+        await loadAllData();
+    } catch (e) { /* api() 已提示 */ }
+}
+
+async function deleteContact(contactId, name) {
+    if (!confirm(`确定删除联系人「${name}」吗？`)) return;
+    try {
+        await api(`/api/contacts/${contactId}`, { method: 'DELETE' });
+        showToast('已删除', 'success');
+        await loadAllData();
+    } catch (e) { /* api() 已提示 */ }
+}
+
+async function setPrimaryContact(contactId) {
+    try {
+        await api(`/api/contacts/${contactId}`, { method: 'PUT', body: { is_primary: true } });
+        showToast('已设为首要联系人', 'success');
+        await loadAllData();
+    } catch (e) { /* api() 已提示 */ }
+}
+
+// ===== 合作组织：往来账户（在本页直接新增/编辑，挂到该组织）=====
+let orgAccountsCache = null;
+
+async function openOrgAccountModal(accountId = null) {
+    let a = null;
+    if (accountId) {
+        try {
+            if (!orgAccountsCache) orgAccountsCache = await api('/api/accounts');
+            a = (orgAccountsCache.external || []).find(x => x.id === accountId) || null;
+        } catch (e) { /* 拉取失败仍允许新增 */ }
+    }
+    const isEdit = !!a;
+    const body = `
+        <div class="form-group"><label class="form-label">账户名称 *</label><input class="form-input" id="oa-name" value="${a ? escapeHtml(a.name) : ''}" placeholder="如：中国银行 尾号1234"></div>
+        <div class="form-row">
+            <div class="form-group"><label class="form-label">账户类型</label><select class="form-select" id="oa-type">
+                <option value="public" ${!a || a.account_type === 'public' ? 'selected' : ''}>对公账户</option>
+                <option value="private" ${a && a.account_type === 'private' ? 'selected' : ''}>私人账户</option>
+            </select></div>
+            <div class="form-group"><label class="form-label">开户行</label><input class="form-input" id="oa-bank" value="${a ? escapeHtml(a.bank_name) : ''}" placeholder="如：中国银行深圳分行"></div>
+        </div>
+        <div class="form-group"><label class="form-label">账号</label><input class="form-input" id="oa-no" value="${a ? escapeHtml(a.account_no) : ''}" placeholder="银行账号"></div>
+        <div class="form-row">
+            <div class="form-group"><label class="form-label">开户支行</label><input class="form-input" id="oa-branch" value="${a ? escapeHtml(a.bank_branch) : ''}"></div>
+            <div class="form-group"><label class="form-label">账户联系人</label><input class="form-input" id="oa-contact" value="${a ? escapeHtml(a.contact) : ''}"></div>
+        </div>
+        <label class="fund-check"><input type="checkbox" id="oa-default" ${a && a.is_default ? 'checked' : ''}> 设为该组织默认收付账户</label>
+        <div class="form-group" style="margin-top:10px;"><label class="form-label">备注</label><textarea class="form-input" id="oa-notes" rows="2">${a ? escapeHtml(a.notes) : ''}</textarea></div>
+    `;
+    const footer = (isEdit ? '<button class="btn btn-danger" onclick="deleteOrgAccount(' + a.id + ')">删除</button>' : '') +
+        `<button class="btn" onclick="closeModal()">取消</button><button class="btn btn-primary" onclick="saveOrgAccount(${isEdit ? a.id : 'null'})">保存</button>`;
+    openModal(isEdit ? '编辑往来账户' : '新增往来账户', body, footer, { width: 560 });
+}
+
+async function saveOrgAccount(accountId) {
+    const payload = {
+        name: document.getElementById('oa-name').value.trim(),
+        account_type: document.getElementById('oa-type').value,
+        bank_name: document.getElementById('oa-bank').value.trim(),
+        account_no: document.getElementById('oa-no').value.trim(),
+        bank_branch: document.getElementById('oa-branch').value.trim(),
+        contact: document.getElementById('oa-contact').value.trim(),
+        is_default: document.getElementById('oa-default').checked,
+        notes: document.getElementById('oa-notes').value.trim(),
+        customer_id: currentCustomerId,
+        kind: 'external',
+    };
+    if (!payload.name) { showToast('请填写账户名称', 'error'); return; }
+    try {
+        if (accountId) {
+            await api(`/api/accounts/${accountId}`, { method: 'PUT', body: payload });
+        } else {
+            await api('/api/accounts', { method: 'POST', body: payload });
+        }
+        closeModal();
+        orgAccountsCache = null;
+        showToast('已保存', 'success');
+        await loadAllData();
+    } catch (e) { /* api() 已提示 */ }
+}
+
+async function deleteOrgAccount(accountId) {
+    if (!confirm('确定删除该往来账户吗？')) return;
+    try {
+        await api(`/api/accounts/${accountId}`, { method: 'DELETE' });
+        closeModal();
+        orgAccountsCache = null;
+        showToast('已删除', 'success');
+        await loadAllData();
+    } catch (e) { /* api() 已提示 */ }
+}
+
 function renderSalesStage() {
     const section = document.getElementById('sales-stage-section');
     if (!section || !customerData) return;
@@ -842,7 +1210,7 @@ function renderInteractions() {
         }
 
         const typeMap = {
-            'call': { label: '电话', color: '#0063CC' },
+            'call': { label: '电话', color: '#0A84FF' },
             'email': { label: '邮件', color: '#6D28D9' },
             'meeting': { label: '会议', color: '#1B7F3B' },
             'note': { label: '备注', color: '#B45309' },
@@ -907,7 +1275,7 @@ function renderRelStats() {
     const html = `
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px;">
             <div style="text-align: center; padding: 12px; background: #f9fafb; border-radius: 8px;">
-                <div style="font-size: 24px; font-weight: 600; color: #0063CC;">${total}</div>
+                <div style="font-size: 24px; font-weight: 600; color: #0A84FF;">${total}</div>
                 <div style="font-size: 12px; color: #5B6470;">总关系数</div>
             </div>
             <div style="text-align: center; padding: 12px; background: #f9fafb; border-radius: 8px;">
@@ -1404,12 +1772,12 @@ function renderRadarChart() {
     ctx.closePath();
 
     const gradient = ctx.createRadialGradient(cx, cy, 0, cx, cy, maxRadius);
-    gradient.addColorStop(0, 'rgba(0, 122, 255, 0.18)');
-    gradient.addColorStop(1, 'rgba(0, 122, 255, 0.05)');
+    gradient.addColorStop(0, 'rgba(10, 132, 255, 0.18)');
+    gradient.addColorStop(1, 'rgba(10, 132, 255, 0.05)');
     ctx.fillStyle = gradient;
     ctx.fill();
 
-    ctx.strokeStyle = '#007AFF';
+    ctx.strokeStyle = '#0A84FF';
     ctx.lineWidth = 2;
     ctx.lineJoin = 'round';
     ctx.stroke();
@@ -1428,7 +1796,7 @@ function renderRadarChart() {
         ctx.arc(x, y, 4.5, 0, Math.PI * 2);
         ctx.fillStyle = '#ffffff';
         ctx.fill();
-        ctx.strokeStyle = '#007AFF';
+        ctx.strokeStyle = '#0A84FF';
         ctx.lineWidth = 2;
         ctx.stroke();
     }
@@ -2316,20 +2684,22 @@ async function loadStatement() {
     }
     const s = _statement.summary || {};
     const overdue = s.overdue > 0;
+    const totalBase = s.case_total > 0 ? s.case_total : (s.contract_total > 0 ? s.contract_total : s.order_total);
+    const outstandingOrders = (_statement.orders || []).filter(o => o.payment_status !== 'paid');
 
     box.innerHTML = `
         <div class="payment-summary" style="grid-template-columns: repeat(4, 1fr); margin-bottom: 10px;">
-            <div><span>订单金额</span><strong>¥${cdMoney(s.order_total)}</strong></div>
-            <div><span>已收</span><strong style="color: var(--text-primary);">¥${cdMoney(s.received)}</strong></div>
+            <div><span>合同/结算金额</span><strong>¥${cdMoney(totalBase)}</strong></div>
+            <div><span>已收（资金流水）</span><strong style="color: var(--text-primary);">¥${cdMoney(s.received)}</strong></div>
             <div><span>应收</span><strong style="color: ${s.receivable > 0 ? '#8A6D00' : 'var(--text-muted)'};">¥${cdMoney(s.receivable)}</strong></div>
             <div><span>逾期</span><strong style="color: ${overdue ? '#D70015' : 'var(--text-muted)'};">¥${cdMoney(s.overdue)}</strong></div>
         </div>
         <div class="payment-meta">
-            <span>${s.unpaid_count} 单未收清 / 共 ${s.order_count} 单</span>
-            <span>${s.payment_days ? '账期 ' + s.payment_days + ' 天' : '无账期'}${s.credit_limit ? ' · 额度 ¥' + cdMoney(s.credit_limit) : ''}</span>
+            <span>已开票 ¥${cdMoney(s.invoice_total)} · ${s.invoice_count || 0} 张</span>
+            <span>结算单 ${s.open_case_count || 0} 张待完成 / 共 ${s.case_count || 0} 张</span>
         </div>
         <div class="payment-list">
-            ${(_statement.orders || []).filter(o => o.payment_status !== 'paid').slice(0, 4).map(o => `
+            ${outstandingOrders.slice(0, 4).map(o => `
                 <div class="payment-item" style="cursor: pointer;" onclick="spaNavigate('/orders/${o.id}')">
                     <div class="payment-item-main">
                         <span style="font-family: var(--font-mono); color: var(--text-primary); font-size: 12px;">${o.order_no}</span>
@@ -2337,11 +2707,86 @@ async function loadStatement() {
                         ${o.overdue_days > 0 ? `<span style="color: var(--red-ink); font-size: 11px;">逾期 ${o.overdue_days} 天</span>` : ''}
                     </div>
                     <div style="text-align: right; font-family: var(--font-mono);">
-                        <div style="color: var(--text-primary); font-size: 12px;">未收 ¥${cdMoney(o.receivable)}</div>
+                        <div style="color: var(--text-primary); font-size: 12px;">订单未收 ¥${cdMoney(o.receivable)}</div>
                     </div>
                 </div>
             `).join('') || '<div class="payment-empty">✅ 该客户没有未收款项</div>'}
         </div>
+    `;
+    renderCustomerFunds(_statement);
+}
+
+function renderCustomerFunds(data) {
+    const box = document.getElementById('funds-section');
+    if (!box) return;
+    const s = data.summary || {};
+    const cases = data.cases || [];
+    const flows = data.fund_flows || [];
+    const accounts = data.accounts || [];
+    const invoices = data.invoices || [];
+    const advances = data.advances || [];
+    const shipments = data.shipments || [];
+
+    const statusPill = (label, color) => `<span style="display:inline-block;padding:2px 8px;border-radius:999px;background:${color}18;color:${color};font-size:11px;">${label}</span>`;
+    const fourTags = c => (c.four_flow_items || []).map(i =>
+        `<span title="${i.label}" style="display:inline-block;padding:1px 7px;border-radius:999px;font-size:11px;margin-right:4px;background:${i.done ? 'rgba(52,199,89,.14)' : 'rgba(142,142,147,.14)'};color:${i.done ? '#1B7F3B' : '#6C6C70'};">${i.icon}${i.label}</span>`
+    ).join('');
+
+    box.innerHTML = `
+        <div class="payment-summary" style="grid-template-columns: repeat(3, 1fr); margin-bottom: 12px;">
+            <div><span>资金账户</span><strong>${accounts.length}</strong></div>
+            <div><span>垫付未返还</span><strong>¥${cdMoney(s.advance_remaining)}</strong></div>
+            <div><span>物流运单</span><strong>${shipments.length}</strong></div>
+        </div>
+
+        <div class="fund-sub" style="font-weight:600;color:var(--text-primary);margin:10px 0 6px;display:flex;align-items:center;justify-content:space-between;">
+            <span>往来账户（${accounts.length}）</span>
+            <button class="btn btn-xs" onclick="openOrgAccountModal()">＋ 添加</button>
+        </div>
+        ${accounts.length ? accounts.map(a => `
+            <div class="payment-item" style="cursor:pointer;" onclick="openOrgAccountModal(${a.id})" title="点击编辑">
+                <div class="payment-item-main">
+                    <span style="font-size:12px;color:var(--text-primary);">${escapeHtml(a.name)}</span>
+                    <span class="payment-item-time">${escapeHtml(a.bank_name || '')} ${escapeHtml(a.account_no_tail ? '尾号' + a.account_no_tail : '')}</span>
+                </div>
+                <span class="fund-mono">${a.account_type === 'public' ? '对公' : '私人'}${a.is_default ? ' · 默认' : ''}</span>
+            </div>`).join('') : '<div class="payment-empty">还没有往来账户，点「添加」录入该组织的收款账号</div>'}
+
+        <div class="fund-sub" style="font-weight:600;color:var(--text-primary);margin:12px 0 6px;">业务结算单（四流）</div>
+        ${cases.length ? cases.slice(0, 6).map(c => `
+            <div class="payment-item">
+                <div class="payment-item-main" style="flex-wrap:wrap;gap:6px;">
+                    <span class="fund-mono" style="font-size:12px;">${escapeHtml(c.case_no)}</span>
+                    <span class="payment-item-time">¥${cdMoney(c.total_amount)}</span>
+                    ${statusPill(c.status_label, c.status_color || '#6C6C70')}
+                </div>
+                <div style="text-align:right;">${fourTags(c)}</div>
+            </div>`).join('') : '<div class="payment-empty">还没有业务结算单</div>'}
+
+        <div class="fund-sub" style="font-weight:600;color:var(--text-primary);margin:12px 0 6px;">发票 / 资金流水</div>
+        <div class="payment-meta" style="margin-bottom:6px;">
+            <span>发票 ${invoices.length} 张 · 价税合计 ¥${cdMoney(s.invoice_total)}</span>
+            <span>流入 ¥${cdMoney(s.fund_in)} · 流出 ¥${cdMoney(s.fund_out)}</span>
+        </div>
+        ${flows.length ? flows.slice(0, 6).map(f => `
+            <div class="payment-item">
+                <div class="payment-item-main">
+                    <span style="font-size:12px;color:var(--text-primary);">${escapeHtml(f.fund_type_label)} · ${escapeHtml(f.from_company || f.payer_name || '—')} → ${escapeHtml(f.to_company || f.payee_name || '—')}</span>
+                    <span class="payment-item-time">${String(f.flow_date || '').substring(0, 10)}${f.case_no ? ' · ' + escapeHtml(f.case_no) : ''}</span>
+                </div>
+                <strong class="fund-mono">${f.direction === 'in' ? '+' : (f.direction === 'out' ? '−' : '')}¥${cdMoney(f.amount)}</strong>
+            </div>`).join('') : '<div class="payment-empty">还没有资金流水</div>'}
+
+        ${advances.length ? `
+        <div class="fund-sub" style="font-weight:600;color:var(--text-primary);margin:12px 0 6px;">个人垫付</div>
+        ${advances.slice(0, 4).map(a => `
+            <div class="payment-item">
+                <div class="payment-item-main">
+                    <span class="fund-mono" style="font-size:12px;">${escapeHtml(a.advance_no)}</span>
+                    <span class="payment-item-time">${escapeHtml(a.manager_name || '')}</span>
+                </div>
+                <span class="fund-mono">剩余 ¥${cdMoney(a.remaining_amount)}</span>
+            </div>`).join('')}` : ''}
     `;
 }
 
@@ -2351,8 +2796,9 @@ function exportStatement() {
     const rows = [
         ['客户', _statement.customer.name],
         ['公司', _statement.customer.company || ''],
-        ['订单金额', s.order_total],
-        ['已收款', s.received],
+        ['合同/结算金额', s.case_total > 0 ? s.case_total : (s.contract_total > 0 ? s.contract_total : s.order_total)],
+        ['已收款（资金流水）', s.received],
+        ['已开票', s.invoice_total],
         ['应收余额', s.receivable],
         ['逾期金额', s.overdue],
         ['账单生成时间', new Date().toLocaleString('zh-CN')],
@@ -2524,4 +2970,12 @@ window.goToOrderFromCustomer = goToOrderFromCustomer;
 window.viewAllCustomerOrders = viewAllCustomerOrders;
 window.viewAllCustomerContracts = viewAllCustomerContracts;
 window.goToContractDetail = goToContractDetail;
+window.renderContacts = renderContacts;
+window.openContactModal = openContactModal;
+window.saveContact = saveContact;
+window.deleteContact = deleteContact;
+window.setPrimaryContact = setPrimaryContact;
+window.openOrgAccountModal = openOrgAccountModal;
+window.saveOrgAccount = saveOrgAccount;
+window.deleteOrgAccount = deleteOrgAccount;
 })();

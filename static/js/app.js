@@ -10,7 +10,7 @@ function escapeHtml(str) {
 
 // 颜色白名单：只接受 #RGB / #RRGGBB 或 rgb()/rgba() 数字形式，非法值回落默认色。
 // 标签颜色来自用户输入，直接拼进 style 属性会有注入风险，统一走这里。
-function safeColor(color, fallback = '#0063CC') {
+function safeColor(color, fallback = '#0071E3') {
     if (typeof color !== 'string') return fallback;
     const c = color.trim();
     if (/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(c)) return c;
@@ -41,7 +41,7 @@ function getAvatarColor(name) {
     if (!name) return '#5B6470';
     const colors = [
         '#D70015', '#f97316', '#B45309', '#84cc16',
-        '#1B7F3B', '#14b8a6', '#06b6d4', '#0063CC',
+        '#1B7F3B', '#14b8a6', '#06b6d4', '#0071E3',
         '#6366f1', '#6D28D9', '#a855f7', '#ec4899',
     ];
     let hash = 0;
@@ -200,7 +200,7 @@ function closeModal(event) {
 // 生成头像颜色
 function getAvatarColor(name) {
     const colors = [
-        '#0063CC', '#6D28D9', '#ec4899', '#f97316',
+        '#0071E3', '#6D28D9', '#ec4899', '#f97316',
         '#1B7F3B', '#06b6d4', '#6366f1', '#f43f5e',
         '#84cc16', '#B45309'
     ];

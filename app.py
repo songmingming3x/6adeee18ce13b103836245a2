@@ -4,7 +4,9 @@ from datetime import timedelta
 from flask import Flask, g, jsonify, render_template
 from sqlalchemy import event
 from config import Config
-from migrate import run_startup_migrations
+from migrate import (ensure_contacts_schema, ensure_customer_merge_schema,
+                     ensure_funds_schema, repair_legacy_partner_org_fks,
+                     run_startup_migrations)
 from models import db, Tag, User
 
 # 错误处理器（404/405/400/500）复用的判定小工具
@@ -177,6 +179,18 @@ def create_app():
         # ===== 一次性数据迁移 v2：金额字段规范化到 2 位小数（幂等）=====
         run_startup_migrations(db)
 
+        # ===== 资金账户四流合一：旧库补列 / 建索引（幂等）=====
+        ensure_funds_schema(db)
+
+        # ===== 客户与合作组织合并：partner_org 并入 customer（幂等）=====
+        ensure_customer_merge_schema(db)
+
+        # ===== 修复历史外键：partner_org → customer（老库升级，幂等、保留数据）=====
+        repair_legacy_partner_org_fks(db)
+
+        # ===== 联系人：把老客户记录里的人信息拆成首要联系人（幂等）=====
+        ensure_contacts_schema(db)
+
         # 首次启动创建默认管理员账号（放在时间迁移之后，避免创建时间被 +8 小时）
         if User.query.count() == 0:
             admin = User(username='admin', display_name='管理员', role='admin')
@@ -242,6 +256,7 @@ def create_app():
     from blueprints.customers import bp as customers_bp
     from blueprints.dashboard import bp as dashboard_bp
     from blueprints.finance import bp as finance_bp
+    from blueprints.funds import bp as funds_bp
     from blueprints.members import bp as members_bp
     from blueprints.operations import bp as operations_bp
     from blueprints.orders import bp as orders_bp
@@ -253,6 +268,7 @@ def create_app():
     app.register_blueprint(customers_bp)
     app.register_blueprint(dashboard_bp)
     app.register_blueprint(finance_bp)
+    app.register_blueprint(funds_bp)
     app.register_blueprint(members_bp)
     app.register_blueprint(operations_bp)
     app.register_blueprint(orders_bp)

@@ -26,7 +26,7 @@ const STATUS_CONFIG = {
 // 变动类型配置
 const MOVEMENT_CONFIG = {
     in: { label: '入库', icon: '📥', color: '#1B7F3B' },
-    out: { label: '出库', icon: '📤', color: '#0063CC' },
+    out: { label: '出库', icon: '📤', color: '#0071E3' },
     adjust: { label: '盘点调整', icon: '🔧', color: '#8A6D00' },
     loss: { label: '损耗', icon: '💔', color: '#D70015' },
 };
@@ -135,7 +135,7 @@ function renderStats(statsData) {
     const row1 = document.getElementById('stats-row');
     if (row1) {
         row1.innerHTML = [
-            { label: '产品总数', value: stats.total_products || 0, icon: '📦', color: '#0063CC', sub: 'SKU COUNT' },
+            { label: '产品总数', value: stats.total_products || 0, icon: '📦', color: '#0071E3', sub: 'SKU COUNT' },
             { label: '总库存', value: formatNumber(stats.total_stock || 0), icon: '📊', color: '#A21CAF', sub: 'TOTAL STOCK' },
             { label: '库存成本价值', value: '¥' + formatNumber(stats.total_stock_value || 0), icon: '💰', color: '#8A6D00', sub: 'COST VALUE' },
             { label: '库存销售价值', value: '¥' + formatNumber(stats.total_stock_sales_value || 0), icon: '💎', color: '#1B7F3B', sub: 'SALES VALUE' },
@@ -146,7 +146,7 @@ function renderStats(statsData) {
     const row2 = document.getElementById('stats-row-2');
     if (row2) {
         row2.innerHTML = [
-            { label: '累计出货量', value: formatNumber(stats.total_shipped_quantity || 0), icon: '📤', color: '#0063CC', sub: 'SHIPPED QTY' },
+            { label: '累计出货量', value: formatNumber(stats.total_shipped_quantity || 0), icon: '📤', color: '#0071E3', sub: 'SHIPPED QTY' },
             { label: '累计出货金额', value: '¥' + formatNumber(stats.total_shipped_amount || 0), icon: '💵', color: '#A21CAF', sub: 'SHIPPED AMOUNT' },
             { label: '平均毛利率', value: (avgMargin || 0).toFixed(1) + '%', icon: '📈', color: '#1B7F3B', sub: 'AVG MARGIN' },
             { label: '低库存预警', value: stats.low_stock_count || 0, icon: '⚠️', color: '#D70015', sub: 'LOW STOCK', pulse: (stats.low_stock_count || 0) > 0 },
@@ -469,7 +469,7 @@ function renderProductDetail() {
         <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 20px;">
             <div style="padding: 14px; background: rgba(0, 113, 168, 0.043); border: 1px solid rgba(0, 113, 168, 0.11); text-align: center; clip-path: polygon(0 0, 100% 0, 95% 100%, 5% 100%);">
                 <div style="font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 6px; font-family: var(--font-display);">📊 当前库存</div>
-                <div style="font-family: var(--font-display); font-size: 22px; font-weight: 900; color: ${isLowStock ? '#D70015' : '#0063CC'}; text-shadow: 0 0 8px currentColor;">
+                <div style="font-family: var(--font-display); font-size: 22px; font-weight: 900; color: ${isLowStock ? '#D70015' : '#0071E3'}; text-shadow: 0 0 8px currentColor;">
                     ${stock} ${p.unit || ''}
                 </div>
                 ${isLowStock ? '<div style="font-size: 9px; color: var(--red-ink); margin-top: 4px; animation: blink 1s infinite;">⚠ 低库存预警</div>' : ''}
@@ -1247,7 +1247,7 @@ function renderSalesRanking(data) {
                         <div class="ranking-amount">¥${formatNumber(Math.round(p.amount))}</div>
                     </div>
                     <div class="ranking-progress">
-                        <div class="ranking-progress-bar" style="width: ${progressPct}%; background: linear-gradient(90deg, #007AFF, #5AC8FA); color: var(--text-primary);"></div>
+                        <div class="ranking-progress-bar" style="width: ${progressPct}%; background: linear-gradient(90deg, #0A84FF, #5AC8FA); color: var(--text-primary);"></div>
                     </div>
                 </div>
             `;

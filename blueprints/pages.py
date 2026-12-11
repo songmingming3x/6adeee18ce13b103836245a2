@@ -34,7 +34,8 @@ def customer_detail_page(customer_id):
 
 @pages_bp.route('/members')
 def members_page():
-    return render_template('members.html', active_page='members')
+    # 会员管理已并入客户列表，旧入口重定向到「仅会员」视图
+    return redirect('/customers?member=1')
 
 
 @pages_bp.route('/data')

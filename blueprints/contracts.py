@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from flask import Blueprint, jsonify, request, send_file
 from sqlalchemy.exc import IntegrityError
 from models import Contract, ContractAttachment, Customer, FundFlow, Order, OrderItem, Payment, Product, db, now_cn
-from blueprints.common import CONTRACT_DISPUTE_OPTIONS, CONTRACT_TERMS_DEFAULTS, _cn_number, _contract_payment_summary, _contract_terms_payload, _contract_upload_dir, _credit_due_date, _default_party_b, _next_doc_no, num_to_chinese
+from blueprints.common import CONTRACT_DISPUTE_OPTIONS, CONTRACT_TERMS_DEFAULTS, _cn_number, _contract_payment_summary, _contract_terms_payload, _contract_upload_dir, _credit_due_date, _default_party_b, _ensure_case_for_order, _next_doc_no, num_to_chinese
 
 bp = Blueprint('contracts', __name__)
 
@@ -552,6 +552,12 @@ def generate_order_from_contract(contract_id):
     # 合同状态推进到执行中
     contract.status = 'executing'
     contract.updated_at = now
+
+    # 由合同生成的订单同样建结算单，合同流从一开始就挂上（幂等）
+    try:
+        _ensure_case_for_order(order)
+    except Exception as exc:
+        print(f'[四流] 合同订单 {order.order_no} 自动建结算单失败：{exc}')
 
     db.session.commit()
 

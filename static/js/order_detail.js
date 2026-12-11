@@ -11,7 +11,7 @@ let orderContract = null;   // 订单关联合同（完成时自动生成）
 // 状态样式映射
 const statusStyleMap = {
     pending:   { bg: 'rgba(245, 158, 11, 0.15)',  color: '#B45309', border: 'rgba(245, 158, 11, 0.3)' },
-    confirmed: { bg: 'rgba(59, 130, 246, 0.15)',  color: '#0063CC', border: 'rgba(59, 130, 246, 0.3)' },
+    confirmed: { bg: 'rgba(59, 130, 246, 0.15)',  color: '#0A84FF', border: 'rgba(59, 130, 246, 0.3)' },
     shipped:   { bg: 'rgba(139, 92, 246, 0.15)',  color: '#6D28D9', border: 'rgba(139, 92, 246, 0.3)' },
     completed: { bg: 'rgba(16, 185, 129, 0.15)',  color: '#1B7F3B', border: 'rgba(16, 185, 129, 0.3)' },
     cancelled: { bg: 'rgba(239, 68, 68, 0.15)',   color: '#D70015', border: 'rgba(239, 68, 68, 0.3)' },
@@ -72,6 +72,7 @@ function renderAll() {
     renderShippingInfo();
     renderItems();
     renderShipment();
+    renderFourFlow();
     renderNotes();
     renderCustomerInfo();
     renderAmount();
@@ -428,6 +429,59 @@ function viewShipmentDetail() {
 }
 
 // ========== 备注渲染 ==========
+
+async function ensureCaseForOrder() {
+    if (!window.currentOrderId) return;
+    try {
+        const res = await api(`/api/orders/${window.currentOrderId}/case`, { method: 'POST' });
+        showToast(res.created ? '结算单已创建，四流数据开始汇总' : '结算单已刷新', 'success');
+        await loadAllData();
+    } catch (e) {
+        showToast(e.message || '生成结算单失败', 'error');
+    }
+}
+
+function renderFourFlow() {
+    const box = document.getElementById('four-flow-section');
+    if (!box || !orderData) return;
+    const c = orderData.business_case;
+    const flows = orderData.fund_flows || [];
+    if (!c) {
+        box.innerHTML = `<div style="font-size:13px;color:var(--text-secondary);padding:6px 0;">
+            该订单还没有业务结算单。点击下方按钮自动创建，创建后物流、资金、发票、合同会汇总到这里。
+            <div style="margin-top:10px;">
+                <button class="btn btn-sm btn-primary" onclick="ensureCaseForOrder()">🔗 一键生成结算单</button>
+            </div>
+        </div>`;
+        return;
+    }
+    const pill = (label, color) => `<span style="display:inline-block;padding:2px 8px;border-radius:999px;background:${color}18;color:${color};font-size:11px;">${label}</span>`;
+    const tags = (c.four_flow_items || []).map(i =>
+        `<span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;margin:0 4px 4px 0;background:${i.done ? 'rgba(52,199,89,.14)' : 'rgba(142,142,147,.14)'};color:${i.done ? '#1B7F3B' : '#6C6C70'};">${i.icon}${i.label}</span>`
+    ).join('');
+    box.innerHTML = `
+        <div class="payment-summary" style="grid-template-columns: repeat(4, 1fr); margin-bottom:10px;">
+            <div><span>结算金额</span><strong>¥${parseFloat(c.total_amount || 0).toFixed(2)}</strong></div>
+            <div><span>已开票</span><strong>¥${parseFloat(c.invoice_amount || 0).toFixed(2)}</strong></div>
+            <div><span>资金流水</span><strong>¥${parseFloat(c.fund_amount || 0).toFixed(2)}</strong></div>
+            <div><span>货物金额</span><strong>¥${parseFloat(c.goods_amount || 0).toFixed(2)}</strong></div>
+        </div>
+        <div class="payment-meta" style="margin-bottom:8px;">
+            <span class="fund-mono">${escapeHtml(c.case_no)}</span>
+            <span>${pill(c.status_label, c.status_color || '#6C6C70')}</span>
+            <a href="/accounts" data-spa-link style="color:var(--accent);margin-left:auto;font-size:12px;">在资金账户中打开 →</a>
+        </div>
+        <div style="margin-bottom:10px;">${tags}</div>
+        ${flows.length ? flows.slice(0, 6).map(f => `
+            <div class="payment-item">
+                <div class="payment-item-main">
+                    <span style="font-size:12px;color:var(--text-primary);">${escapeHtml(f.fund_type_label)} · ${escapeHtml(f.from_company || f.payer_name || '—')} → ${escapeHtml(f.to_company || f.payee_name || '—')}</span>
+                    <span class="payment-item-time">${String(f.flow_date || '').substring(0, 10)} · ${escapeHtml(f.status_label)}</span>
+                </div>
+                <strong class="fund-mono">${f.direction === 'in' ? '+' : (f.direction === 'out' ? '−' : '')}¥${parseFloat(f.amount || 0).toFixed(2)}</strong>
+            </div>`).join('') : '<div class="payment-empty">还没有资金流水</div>'}
+    `;
+}
 
 function renderNotes() {
     const container = document.getElementById('notes-section');
@@ -1648,6 +1702,7 @@ async function refreshPayments() {
 
 // ========== 挂载到 window（供内联 onclick 调用） ==========
 window.initOrderDetailPage = initOrderDetailPage;
+window.ensureCaseForOrder = ensureCaseForOrder;
 window.advanceOrder = advanceOrder;
 window.cancelOrder = cancelOrder;
 window.deleteOrder = deleteOrder;

@@ -3,7 +3,7 @@
 
 const ROLE_COLORS = {
     admin: '#C8102E',
-    manager: '#0063CC',
+    manager: '#0A84FF',
     staff: '#1B7F3B',
     viewer: '#5B6470',
 };

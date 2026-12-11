@@ -245,7 +245,7 @@ async function loadTrend() {
             <div class="fin-trend-nums">
                 <span style="color: var(--text-primary);">¥${compactMoney(p.revenue)}</span>
                 <span style="color: var(--red-ink);">¥${compactMoney(p.cost)}</span>
-                <span style="color: ${p.profit >= 0 ? '#0063CC' : '#D70015'};">${p.profit >= 0 ? '+' : ''}${compactMoney(p.profit)}</span>
+                <span style="color: ${p.profit >= 0 ? '#0071E3' : '#D70015'};">${p.profit >= 0 ? '+' : ''}${compactMoney(p.profit)}</span>
             </div>
         </div>
     `).join('');

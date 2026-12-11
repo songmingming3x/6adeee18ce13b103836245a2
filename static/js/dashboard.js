@@ -98,8 +98,8 @@ function renderStrip(d) {
         ['待处理订单', d.orders.pending, '/orders'],
         ['合同', d.contracts.total, '/contracts'],
         ['在途运单', d.shipments.in_transit, '/shipments'],
-        ['会员', d.members.total, '/members'],
-        ['会员储值', `¥${compactMoney(d.members.balance_total)}`, '/members'],
+        ['会员', d.members.total, '/customers?member=1'],
+        ['会员储值', `¥${compactMoney(d.members.balance_total)}`, '/customers?member=1'],
     ].map(([label, value, link]) => `
         <div class="strip-item" onclick="spaNavigate('${link}')">
             <span>${label}</span><strong>${value}</strong>

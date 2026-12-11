@@ -199,6 +199,9 @@ def test_concurrent_advance_deducts_stock_once(app, client, db):
 
     def worker():
         thread_client = app.test_client()
+        # 并发线程用独立 client，需要手动补上登录会话（tester 是每个用例新建的第一个账号）
+        with thread_client.session_transaction() as sess:
+            sess['user_id'] = 1
         barrier.wait()
         results.append(thread_client.post(f'/api/orders/{oid}/advance', json={}).status_code)
 

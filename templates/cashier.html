@@ -51,7 +51,7 @@
             <div class="pos-sums">
                 <div class="pos-sum-row">
                     <span>小计</span>
-                    <span id="pos-subtotal">¥0.00</span>
+                    <span id="pos-subtotal" class="pos-money-host">¥0.00</span>
                 </div>
                 <div class="pos-sum-row">
                     <span>整单折扣</span>
@@ -72,8 +72,8 @@
             </div>
 
             <div class="pos-total-block">
-                <div class="pos-total-label">应收</div>
-                <div class="pos-total-value" id="pos-total">¥0.00</div>
+                <div class="pos-total-label">应收金额</div>
+                <div class="pos-total-value" id="pos-total" aria-live="polite">¥0.00</div>
             </div>
 
             <label class="pos-using-balance hidden" id="pos-use-balance-wrap">
@@ -115,7 +115,7 @@
     <div class="modal pos-success" style="text-align:center; max-width:380px;">
         <div class="pos-success-icon">✓</div>
         <div class="pos-success-title">收款成功</div>
-        <div id="pos-success-amount" class="pos-success-amount">¥0.00</div>
+        <div id="pos-success-amount" class="pos-success-amount pos-money-host">¥0.00</div>
         <div id="pos-success-change-row" class="pos-success-line">
             找零 <strong id="pos-success-change">¥0.00</strong>
         </div>

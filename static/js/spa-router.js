@@ -12,7 +12,6 @@ const SpaRouter = (() => {
         '/dashboard': 'initDashboardPage',
         '/orders': 'initOrdersPage',
         '/customers': 'initCustomersPage',
-        '/members': 'initMembersPage',
         '/funnel': 'initFunnelPage',
         '/shipments': 'initShipmentsPage',
         '/products': 'initProductsPage',

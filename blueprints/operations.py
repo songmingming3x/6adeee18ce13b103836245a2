@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 from flask import Blueprint, jsonify, request
 from sqlalchemy import or_
 from models import SHIPMENT_STATUS, OperationLog, Shipment, TrackingEvent, db, now_cn
-from blueprints.common import OPERATION_ACTION_LABELS, OPERATION_MODULE_LABELS
+from blueprints.common import OPERATION_ACTION_LABELS, OPERATION_MODULE_LABELS, _sync_shipment_case
 
 bp = Blueprint('operations', __name__)
 
@@ -11,11 +11,17 @@ bp = Blueprint('operations', __name__)
 def get_shipments():
     """获取运单列表"""
     customer_id = request.args.get('customer_id', type=int)
+    order_id = request.args.get('order_id', type=int)
+    case_id = request.args.get('case_id', type=int)
     status = request.args.get('status', '').strip()
 
     query = Shipment.query
     if customer_id:
         query = query.filter_by(customer_id=customer_id)
+    if order_id:
+        query = query.filter_by(order_id=order_id)
+    if case_id:
+        query = query.filter_by(case_id=case_id)
     if status:
         query = query.filter_by(status=status)
 
@@ -53,6 +59,7 @@ def update_shipment(shipment_id):
                 setattr(shipment, field, None)
 
     shipment.updated_at = now_cn()
+    _sync_shipment_case(shipment)
     db.session.commit()
     return jsonify(shipment.to_dict())
 
@@ -92,6 +99,7 @@ def add_tracking_event(shipment_id):
             shipment.delivered_at = now_cn()
 
     shipment.updated_at = now_cn()
+    _sync_shipment_case(shipment)
     db.session.commit()
     return jsonify(event.to_dict()), 201
 
@@ -167,6 +175,7 @@ def advance_shipment(shipment_id):
     db.session.add(event)
 
     shipment.updated_at = now
+    _sync_shipment_case(shipment)
     db.session.commit()
 
     return jsonify(shipment.to_dict(include_events=True))

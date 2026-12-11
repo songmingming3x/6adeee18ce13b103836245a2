@@ -3,10 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light dark">
     <title>{% block title %}客户关系管理系统{% endblock %}</title>
     <link rel="stylesheet" href="{{ asset('css/style.css') }}">
 
-    <meta name="theme-color" content="#0b0c10">
+    <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 </head>
 <body>
     <div class="app-container">
@@ -34,15 +36,9 @@
                 </a>
                 {% endif %}
                 {% if can_access('customers') %}
-                <a href="/customers" data-spa-link class="nav-item {% if active_page == 'customers' %}active{% endif %}">
-                    <span class="nav-icon">📋</span>
-                    <span>客户列表</span>
-                </a>
-                {% endif %}
-                {% if can_access('members') %}
-                <a href="/members" data-spa-link class="nav-item {% if active_page == 'members' %}active{% endif %}">
-                    <span class="nav-icon">💳</span>
-                    <span>会员管理</span>
+                <a href="/customers" data-spa-link class="nav-item {% if active_page == 'customers' %}active{% endif %}" title="合作组织（原客户列表）：公司档案，下辖联系人、账户、订单与合同">
+                    <span class="nav-icon">🏢</span>
+                    <span>合作组织</span>
                 </a>
                 {% endif %}
                 {% if can_access('funnel') %}
@@ -100,9 +96,9 @@
                 </a>
                 {% endif %}
                 {% if can_access('accounts') %}
-                <a href="/accounts" data-spa-link class="nav-item {% if active_page == 'accounts' %}active{% endif %}">
+                <a href="/accounts" data-spa-link class="nav-item {% if active_page == 'accounts' %}active{% endif %}" title="资金账户 · 四流合一（结算单/发票/资金/货物流）">
                     <span class="nav-icon">🏦</span>
-                    <span>资金账户</span>
+                    <span>资金结算</span>
                 </a>
                 {% endif %}
                 {% if can_access('team') %}
@@ -143,7 +139,7 @@
                 <div class="stats-mini" id="stats-mini">
                     <div class="stat-mini">
                         <span class="stat-mini-num" id="stat-customers">0</span>
-                        <span class="stat-mini-label">客户</span>
+                        <span class="stat-mini-label">合作组织</span>
                     </div>
                     <div class="stat-mini">
                         <span class="stat-mini-num" id="stat-relationships">0</span>

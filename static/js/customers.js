@@ -9,11 +9,15 @@ let allTags = [];
 let allSalesStages = [];
 let allEmployees = [];
 let lastCustomers = [];   // 最近一次加载的客户，切换卡片/列表视图时复用
+let memberMeta = null;    // 会员等级 / 分层元数据
+let memberStats = null;   // 会员经营概览
+let memberSegmentFilter = '';  // 当前选中的 RFM 分层
+let memberOverviewOpen = false;
 
 // 销售阶段样式映射
 const stageStyleMap = {
     lead:      { bg: 'rgba(148, 163, 184, 0.15)', color: '#5B6470', border: 'rgba(148, 163, 184, 0.3)' },
-    interest:  { bg: 'rgba(59, 130, 246, 0.15)',  color: '#0063CC', border: 'rgba(59, 130, 246, 0.3)' },
+    interest:  { bg: 'rgba(59, 130, 246, 0.15)',  color: '#0071E3', border: 'rgba(59, 130, 246, 0.3)' },
     proposal:  { bg: 'rgba(139, 92, 246, 0.15)',  color: '#6D28D9', border: 'rgba(139, 92, 246, 0.3)' },
     quotation: { bg: 'rgba(245, 158, 11, 0.15)',  color: '#B45309', border: 'rgba(245, 158, 11, 0.3)' },
     won:       { bg: 'rgba(16, 185, 129, 0.15)',  color: '#1B7F3B', border: 'rgba(16, 185, 129, 0.3)' },
@@ -107,11 +111,33 @@ async function loadCustomers() {
     const stage = document.getElementById('filter-stage').value;
     const companyTypeEl = document.getElementById('filter-company-type');
     const companyType = companyTypeEl ? companyTypeEl.value : '';
+    const memberEl = document.getElementById('filter-member');
+    const hasMember = memberEl ? memberEl.value : '';
+    const memberLevelEl = document.getElementById('filter-member-level');
+    const memberLevel = memberLevelEl ? memberLevelEl.value : '';
     const sortVal = document.getElementById('filter-sort').value;
-    const [sortBy, sortOrder] = sortVal.split('_');
+    // 用最后一个下划线拆分，兼容 updated_at_desc / member_balance_desc 这类多段字段名
+    const splitAt = sortVal.lastIndexOf('_');
+    const sortBy = splitAt > 0 ? sortVal.slice(0, splitAt) : sortVal;
+    const sortOrder = splitAt > 0 ? sortVal.slice(splitAt + 1) : 'desc';
+
+    const params = new URLSearchParams({
+        page: currentPage,
+        per_page: 12,
+        search,
+        tag_id: tagId,
+        status,
+        sales_stage: stage,
+        is_own_company: companyType,
+        sort_by: sortBy,
+        sort_order: sortOrder,
+    });
+    if (hasMember) params.set('has_member', hasMember);
+    if (memberLevel) params.set('member_level', memberLevel);
+    if (memberSegmentFilter) params.set('member_segment', memberSegmentFilter);
 
     try {
-        const data = await api(`/api/customers?page=${currentPage}&per_page=12&search=${encodeURIComponent(search)}&tag_id=${tagId}&status=${status}&sales_stage=${stage}&is_own_company=${companyType}&sort_by=${sortBy}&sort_order=${sortOrder}`);
+        const data = await api('/api/customers?' + params.toString());
 
         totalPages = data.pages;
         lastCustomers = data.customers || [];
@@ -130,6 +156,157 @@ async function loadCustomers() {
     }
 }
 
+// ========== 会员能力（已并入客户列表） ==========
+
+function memberMoney(n) {
+    return Number(n || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function memberCompactMoney(n) {
+    const num = Number(n || 0);
+    return num >= 10000 ? (num / 10000).toFixed(1) + ' 万' : String(Math.round(num));
+}
+
+function memberFmtInt(n) {
+    return Number(n || 0).toLocaleString('zh-CN');
+}
+
+async function loadMemberMeta() {
+    if (memberMeta) return memberMeta;
+    try {
+        memberMeta = await api('/api/member-levels');
+        const levelSelect = document.getElementById('filter-member-level');
+        if (levelSelect) {
+            levelSelect.innerHTML = '<option value="">全部会员等级</option>' +
+                (memberMeta.levels || []).map(l =>
+                    `<option value="${l.key}">${l.icon} ${escapeHtml(l.name)}</option>`
+                ).join('');
+        }
+    } catch (e) {
+        memberMeta = null;
+    }
+    return memberMeta;
+}
+
+async function loadMemberOverview() {
+    try {
+        memberStats = await api('/api/members/stats');
+    } catch (e) {
+        return;
+    }
+    const s = memberStats;
+    const bySegment = s.by_segment || [];
+    const sleeping = (bySegment.find(x => x.key === 'sleeping') || {}).count || 0;
+    const lost = (bySegment.find(x => x.key === 'lost') || {}).count || 0;
+
+    const setText = (id, text) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = text;
+    };
+    setText('mo-total', s.total);
+    setText('mo-active', `正常 ${s.active} / 冻结 ${s.frozen}`);
+    setText('mo-growth', `¥${memberCompactMoney(s.growth_total)}`);
+    setText('mo-growth-window', `滚动 ${s.growth_window_days || 365} 天`);
+    setText('mo-points', memberFmtInt(s.points_total));
+    setText('mo-points-value', `可抵货款 ¥${memberMoney(s.points_value_total)}`);
+    setText('mo-attention', sleeping + lost);
+    setText('mo-attention-sub', `沉睡 ${sleeping} · 流失 ${lost}`);
+    setText('member-overview-hint', `会员 ${s.total} 位 · 待营销 ${sleeping + lost} 位`);
+
+    renderMemberSegments(bySegment);
+}
+
+function renderMemberSegments(list) {
+    const el = document.getElementById('member-segment-grid');
+    if (!el) return;
+    const total = list.reduce((sum, x) => sum + (x.count || 0), 0);
+    el.innerHTML = list.map(seg => {
+        const active = memberSegmentFilter === seg.key;
+        return `
+            <div class="segment-chip ${active ? 'active' : ''}" style="--seg-color: ${seg.color};"
+                 onclick="toggleMemberSegment('${seg.key}')">
+                <div class="segment-icon">${seg.icon}</div>
+                <div class="segment-info">
+                    <div class="segment-label">${seg.label} <span class="segment-count">${seg.count} 人</span></div>
+                    <div class="segment-desc">${seg.desc}</div>
+                    <div class="segment-amount">采购 ¥${memberCompactMoney(seg.amount)}${total ? ' · ' + Math.round(seg.count / total * 100) + '%' : ''}</div>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+function toggleMemberSegment(key) {
+    memberSegmentFilter = memberSegmentFilter === key ? '' : key;
+    currentPage = 1;
+    if (memberStats) renderMemberSegments(memberStats.by_segment || []);
+    loadCustomers();
+}
+
+function toggleMemberOverview() {
+    memberOverviewOpen = !memberOverviewOpen;
+    const body = document.getElementById('member-overview-body');
+    const arrow = document.getElementById('member-overview-arrow');
+    if (body) body.classList.toggle('hidden', !memberOverviewOpen);
+    if (arrow) arrow.textContent = memberOverviewOpen ? '▾' : '▸';
+    if (memberOverviewOpen && !memberStats) loadMemberOverview();
+}
+
+function onMemberFilterChange() {
+    const levelEl = document.getElementById('filter-member-level');
+    const memberEl = document.getElementById('filter-member');
+    // 选了等级就自动切到「仅会员」
+    if (levelEl && levelEl.value && memberEl) memberEl.value = '1';
+    currentPage = 1;
+    loadCustomers();
+}
+
+function memberBadgeHtml(member) {
+    const lv = (member && member.level_info) || {};
+    const color = lv.color || '#5B6470';
+    const frozen = member && member.status === 'frozen';
+    return `<span class="member-level-badge" style="color:${color};border-color:${color}66;background:${color}14;">
+        ${lv.icon || '💳'} ${escapeHtml(lv.name || '会员')}${frozen ? ' · 冻结' : ''}
+    </span>`;
+}
+
+function memberStripHtml(c) {
+    if (!c.member) {
+        return `<div style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-muted);">
+            <span>💳 未开通会员</span>
+            <button class="btn btn-xs" onclick="event.stopPropagation(); openMemberCardQuick(${c.id})">开通会员</button>
+        </div>`;
+    }
+    const m = c.member;
+    return `<div style="display:flex;align-items:center;gap:8px;font-size:12px;flex-wrap:wrap;">
+        ${memberBadgeHtml(m)}
+        <span style="color:var(--text-secondary);">余额 ¥${memberMoney(m.balance)}</span>
+        <span style="color:var(--text-muted);">✨ ${memberFmtInt(m.points)}</span>
+    </div>`;
+}
+
+function memberTableCell(c) {
+    if (!c.member) {
+        return `<button class="btn btn-xs" onclick="event.stopPropagation(); openMemberCardQuick(${c.id})">开通会员</button>`;
+    }
+    return `<div style="display:flex;flex-direction:column;gap:3px;align-items:flex-start;">
+        ${memberBadgeHtml(c.member)}
+        <span style="font-size:11px;color:var(--text-muted);">余额 ¥${memberMoney(c.member.balance)} · ${memberFmtInt(c.member.points)} 积分</span>
+    </div>`;
+}
+
+async function openMemberCardQuick(customerId) {
+    if (!confirm('确定要为该客户开通会员卡吗？开通后可充值、享等级折扣。')) return;
+    try {
+        const res = await api('/api/members', { method: 'POST', body: { customer_id: customerId } });
+        showToast(`开卡成功：${res.member_no || ''}`, 'success');
+        loadCustomers();
+        loadMemberOverview();
+    } catch (e) {
+        // api() 已统一提示错误
+    }
+}
+
 // 渲染卡片视图
 function renderCustomerGrid(customers) {
     const grid = document.getElementById('customer-grid');
@@ -137,7 +314,7 @@ function renderCustomerGrid(customers) {
         grid.innerHTML = `
             <div class="empty-state" style="grid-column: 1 / -1;">
                 <div class="empty-state-icon">📭</div>
-                <div class="empty-state-text">暂无客户，点击右上角新建第一个客户</div>
+                <div class="empty-state-text">暂无合作组织，点击右上角新建第一个</div>
             </div>
         `;
         return;
@@ -171,6 +348,7 @@ function renderCustomerGrid(customers) {
                     </span></p>
                 </div>
                 <div class="mb-2">${getStageBadge(c.sales_stage)}</div>
+                <div class="mb-2">${memberStripHtml(c)}</div>
                 <div class="mb-2">${tagsHTML}</div>
                 <div class="customer-card-footer">
                     <div class="relationship-count">
@@ -193,7 +371,7 @@ function renderCustomerTable(customers) {
     if (customers.length === 0) {
         tbody.innerHTML = `
             <tr>
-                <td colspan="8" style="text-align: center; padding: 40px; color: #6B7280;">
+                <td colspan="9" style="text-align: center; padding: 40px; color: #6B7280;">
                     暂无客户数据
                 </td>
             </tr>
@@ -224,6 +402,7 @@ function renderCustomerTable(customers) {
                     <div style="color: #6B7280; font-size: 12px;">${c.phone ? escapeHtml(c.phone) : ''}</div>
                 </td>
                 <td>${getStageBadge(c.sales_stage)}</td>
+                <td>${memberTableCell(c)}</td>
                 <td>${tagsHTML}</td>
                 <td>
                     <div class="priority-dots">
@@ -304,7 +483,7 @@ function deleteCustomer(id, name) {
 // 打开新建/编辑客户弹窗
 function openCustomerModal(customerId = null) {
     const isEdit = !!customerId;
-    const title = isEdit ? '编辑客户' : '新建客户';
+    const title = isEdit ? '编辑合作组织' : '新建合作组织';
 
     const tagsOptions = allTags.map(t =>
         `<label style="display: inline-flex; align-items: center; gap: 4px; margin-right: 12px; margin-bottom: 6px;">
@@ -514,7 +693,30 @@ async function loadEmployees() {
 // 初始化
 function initCustomersPage() {
     currentPage = 1;
-    Promise.all([loadTags(), loadSalesStages(), loadEmployees()]).then(() => loadCustomers());
+    memberStats = null;
+
+    // 从 /members 重定向或外部链接进入时，支持预置会员筛选
+    const params = new URLSearchParams(location.search);
+    const memberFilter = document.getElementById('filter-member');
+    if (memberFilter) {
+        memberFilter.value = (params.get('member') === '1' || params.get('level')) ? '1' : '';
+    }
+    memberSegmentFilter = params.get('segment') || '';
+
+    // 概览默认收起，保持客户列表为主
+    memberOverviewOpen = false;
+    const overviewBody = document.getElementById('member-overview-body');
+    const overviewArrow = document.getElementById('member-overview-arrow');
+    if (overviewBody) overviewBody.classList.add('hidden');
+    if (overviewArrow) overviewArrow.textContent = '▸';
+
+    Promise.all([loadTags(), loadSalesStages(), loadEmployees(), loadMemberMeta()]).then(() => {
+        const levelEl = document.getElementById('filter-member-level');
+        if (levelEl && params.get('level')) levelEl.value = params.get('level');
+        loadCustomers();
+        loadMemberOverview();
+        if (memberSegmentFilter) toggleMemberOverview();
+    });
 }
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -530,6 +732,11 @@ window.goToDetail = goToDetail;
 window.deleteCustomer = deleteCustomer;
 window.openCustomerModal = openCustomerModal;
 window.saveCustomer = saveCustomer;
+window.toggleMemberOverview = toggleMemberOverview;
+window.toggleMemberSegment = toggleMemberSegment;
+window.onMemberFilterChange = onMemberFilterChange;
+window.openMemberCardQuick = openMemberCardQuick;
+window.loadMemberOverview = loadMemberOverview;
 
 // SPA 路由切换时重新初始化
 window.initCustomersPage = initCustomersPage;

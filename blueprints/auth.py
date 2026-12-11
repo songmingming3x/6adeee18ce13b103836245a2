@@ -11,7 +11,7 @@ ROLE_LABELS = {r['key']: r['label'] for r in USER_ROLES}
 
 # 模块定义：与页面/侧边栏一一对应
 MODULES = {
-    'dashboard': '工作台', 'customers': '客户列表', 'members': '会员管理',
+    'dashboard': '工作台', 'customers': '客户列表',
     'funnel': '商机漏斗', 'leads': '获客步骤', 'orders': '订单管理',
     'contracts': '合同管理', 'cashier': '收银台', 'shipments': '物流跟踪',
     'products': '产品管理', 'tags': '标签管理', 'finance': '财务成本',
@@ -24,11 +24,11 @@ ROLE_MODULES = {
     'admin': set(MODULES),
     'manager': set(MODULES) - {'users'},
     'staff': {
-        'dashboard', 'customers', 'members', 'funnel', 'leads', 'orders',
+        'dashboard', 'customers', 'funnel', 'leads', 'orders',
         'contracts', 'cashier', 'shipments', 'products', 'tags',
     },
     'viewer': {
-        'dashboard', 'customers', 'members', 'funnel', 'orders',
+        'dashboard', 'customers', 'funnel', 'orders',
         'contracts', 'products', 'tags',
     },
 }
@@ -38,7 +38,6 @@ PAGE_MODULES = {
     'pages.dashboard_page': 'dashboard',
     'pages.customers_page': 'customers',
     'pages.customer_detail_page': 'customers',
-    'pages.members_page': 'members',
     'pages.data_page': 'data',
     'pages.operation_logs_page': 'operation-logs',
     'pages.team_page': 'team',
@@ -77,8 +76,8 @@ API_MODULE_RULES = [
     ('/api/products', 'products'),
     ('/api/product-status', 'products'),
     ('/api/stock-movement-types', 'products'),
-    ('/api/members', 'members'),
-    ('/api/member-levels', 'members'),
+    ('/api/members', 'customers'),
+    ('/api/member-levels', 'customers'),
     ('/api/orders', 'orders'),
     ('/api/order-status', 'orders'),
     ('/api/payment-methods', 'orders'),
@@ -90,6 +89,12 @@ API_MODULE_RULES = [
     ('/api/approvals', 'team'),
     ('/api/accounts', 'accounts'),
     ('/api/fund-flows', 'accounts'),
+    ('/api/funds', 'accounts'),
+    ('/api/partner-orgs', 'accounts'),
+    ('/api/business-cases', 'accounts'),
+    ('/api/invoices', 'accounts'),
+    ('/api/advances', 'accounts'),
+    ('/api/goods-flows', 'accounts'),
     ('/api/finance', 'finance'),
     ('/api/budgets', 'finance'),
     ('/api/expenses', 'finance'),

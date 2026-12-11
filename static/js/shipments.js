@@ -185,6 +185,7 @@ function renderShipmentCard(s) {
                         <div style="font-size: 13px; color: var(--text-secondary);">
                             <span style="color: var(--text-primary);">▸</span> ${escapeHtml(s.customer_name || '未知客户')}
                             ${s.carrier ? ` · ${escapeHtml(s.carrier)}` : ''}
+                            ${s.case_no ? ` · <span style="font-family: var(--font-mono);color:var(--accent);" onclick="event.stopPropagation();spaNavigate('/accounts')" title="已挂业务结算单">${escapeHtml(s.case_no)}</span>` : ''}
                         </div>
                     </div>
                     <div style="text-align: right;">
@@ -546,7 +547,7 @@ function renderTimeline(events) {
 
     sorted.forEach((ev, idx) => {
         const isLatest = idx === 0;
-        const dotColor = isLatest ? '#0063CC' : '#A21CAF';
+        const dotColor = isLatest ? '#0071E3' : '#A21CAF';
         const animClass = isLatest ? 'pulseNode' : '';
 
         html += `

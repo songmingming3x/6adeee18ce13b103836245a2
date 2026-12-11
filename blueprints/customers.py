@@ -1,10 +1,31 @@
 """customers 域接口蓝图（由 app.py 拆分而来）。"""
 from datetime import datetime, timedelta
 from flask import Blueprint, jsonify, request
-from models import Account, Career, Contract, Customer, CustomerPrice, CustomerProfile, FundFlow, Interaction, Member, Order, OrderItem, Payment, Product, RADAR_METRICS, RELATIONSHIP_TYPES, Relationship, ReturnItem, Shipment, Tag, TrackingEvent, db, now_cn
-from blueprints.common import SALES_STAGES, _name_pinyin_key, _parse_amount
+from sqlalchemy.orm import selectinload
+from models import Account, Advance, BusinessCase, Career, Contact, CONTACT_ROLES, Contract, Customer, CustomerPrice, CustomerProfile, FundFlow, GoodsFlow, Interaction, Invoice, MEMBER_GROWTH_WINDOW_DAYS, Member, Order, OrderItem, Payment, Product, RADAR_METRICS, RELATIONSHIP_TYPES, Relationship, ReturnItem, Shipment, Tag, TrackingEvent, db, now_cn
+from blueprints.common import SALES_STAGES, _name_pinyin_key, _parse_amount, _sync_shipment_case
 
 bp = Blueprint('customers', __name__)
+
+
+def _customer_with_member(customer):
+    """客户字典 + 轻量会员摘要（客户列表里展示会员等级/余额/积分）。"""
+    data = customer.to_dict()
+    card = customer.member_card
+    if card:
+        data['member'] = {
+            'id': card.id,
+            'member_no': card.member_no,
+            'level': card.level,
+            'level_info': card.get_level_info(),
+            'status': card.status,
+            'balance': round(card.balance or 0, 2),
+            'points': card.points or 0,
+        }
+    else:
+        data['member'] = None
+    return data
+
 
 @bp.route('/api/customers', methods=['GET'])
 def get_customers():
@@ -15,10 +36,12 @@ def get_customers():
     tag_id = request.args.get('tag_id', type=int)
     status = request.args.get('status', '').strip()
     sales_stage = request.args.get('sales_stage', '').strip()
+    member_level = (request.args.get('member_level') or '').strip()
+    member_segment = (request.args.get('member_segment') or '').strip()
     sort_by = request.args.get('sort_by', 'updated_at')
     sort_order = request.args.get('sort_order', 'desc')
 
-    query = Customer.query
+    query = Customer.query.options(selectinload(Customer.member_card))
 
     if search:
         search_pattern = f'%{search}%'
@@ -62,14 +85,44 @@ def get_customers():
     elif has_member in ('0', 'false', 'no'):
         query = query.filter(~Customer.member_card.has())
 
+    # 会员等级筛选
+    if member_level:
+        query = query.filter(Customer.member_card.has(Member.level == member_level))
+
+    # RFM 分层筛选：分层是按订单实时算的，先取出命中的客户 ID 再过滤
+    if member_segment:
+        member_ids = [m.customer_id for m in Member.query.all() if m.segment()['key'] == member_segment]
+        if not member_ids:
+            return jsonify({'customers': [], 'total': 0, 'page': page,
+                            'per_page': per_page, 'pages': 0})
+        query = query.filter(Customer.id.in_(member_ids))
+
     # 排序（白名单，避免把关系/查询属性传给 asc/desc 触发 500）
     sortable = {
         'id', 'name', 'company', 'status', 'sales_stage', 'priority',
         'estimated_value', 'created_at', 'updated_at', 'last_contact_at',
     }
-    if sort_by not in sortable:
+    member_sort = sort_by in ('member_balance', 'member_growth')
+    if member_sort:
+        if sort_by == 'member_balance':
+            query = query.outerjoin(Member, Member.customer_id == Customer.id)
+            order_col = Member.balance.desc() if sort_order == 'desc' else Member.balance.asc()
+        else:
+            since = now_cn() - timedelta(days=MEMBER_GROWTH_WINDOW_DAYS)
+            growth_sub = db.session.query(
+                Order.customer_id.label('cid'),
+                db.func.coalesce(db.func.sum(Order.total_amount), 0).label('amount'),
+            ).filter(
+                Order.status != 'cancelled',
+                Order.order_date >= since,
+            ).group_by(Order.customer_id).subquery()
+            query = query.outerjoin(growth_sub, growth_sub.c.cid == Customer.id)
+            amount_col = db.func.coalesce(growth_sub.c.amount, 0)
+            order_col = amount_col.desc() if sort_order == 'desc' else amount_col.asc()
+        query = query.order_by(order_col, Customer.id.desc())
+    elif sort_by not in sortable:
         sort_by = 'created_at'
-    if hasattr(Customer, sort_by):
+    if not member_sort and hasattr(Customer, sort_by):
         col = getattr(Customer, sort_by)
         order_col = col.asc() if sort_order == 'asc' else col.desc()
         if own_first:
@@ -92,7 +145,7 @@ def get_customers():
         pages = (total + per_page - 1) // per_page if per_page > 0 else 0
 
         return jsonify({
-            'customers': [c.to_dict() for c in customers],
+            'customers': [_customer_with_member(c) for c in customers],
             'total': total,
             'page': page,
             'per_page': per_page,
@@ -103,7 +156,7 @@ def get_customers():
     customers = pagination.items
 
     return jsonify({
-        'customers': [c.to_dict() for c in customers],
+        'customers': [_customer_with_member(c) for c in customers],
         'total': pagination.total,
         'page': pagination.page,
         'per_page': pagination.per_page,
@@ -291,6 +344,10 @@ def delete_customer(customer_id):
     has_member = Member.query.filter_by(customer_id=customer_id).first() is not None
     account_count = Account.query.filter_by(customer_id=customer_id).count()
     fund_flow_count = FundFlow.query.filter_by(customer_id=customer_id).count()
+    # 四流单据（结算单/垫付）同样属于历史账务，禁止随客户一起抹掉；
+    # 发票与货物流通过结算单间接关联，拦截结算单即可避免孤儿数据。
+    case_count = BusinessCase.query.filter_by(partner_org_id=customer_id).count()
+    advance_count = Advance.query.filter_by(partner_org_id=customer_id).count()
 
     blockers = []
     if order_count:
@@ -307,6 +364,10 @@ def delete_customer(customer_id):
         blockers.append(f'{account_count} 个资金账户')
     if fund_flow_count:
         blockers.append(f'{fund_flow_count} 条资金流水')
+    if case_count:
+        blockers.append(f'{case_count} 张业务结算单')
+    if advance_count:
+        blockers.append(f'{advance_count} 笔垫付单')
     if blockers:
         return jsonify({
             'error': f'该客户存在 {"、".join(blockers)}，无法删除。'
@@ -466,6 +527,105 @@ def delete_relationship(rel_id):
 def get_relationship_types():
     """获取所有关系类型定义"""
     return jsonify(RELATIONSHIP_TYPES)
+
+
+# ========== API: 联系人（合作组织下属）==========
+
+@bp.route('/api/contact-roles', methods=['GET'])
+def get_contact_roles():
+    """联系人角色下拉选项"""
+    return jsonify(CONTACT_ROLES)
+
+
+@bp.route('/api/customers/<int:customer_id>/contacts', methods=['GET'])
+def get_customer_contacts(customer_id):
+    """获取某合作组织下的所有联系人"""
+    Customer.query.get_or_404(customer_id)
+    contacts = Contact.query.filter_by(customer_id=customer_id) \
+        .order_by(Contact.is_primary.desc(), Contact.id.asc()).all()
+    return jsonify([c.to_dict() for c in contacts])
+
+
+def _apply_contact_payload(contact, data):
+    """把请求数据写入联系人对象；返回错误信息或 None。
+
+    支持部分更新：只有请求里出现的字段才写入，便于「设为首要」等单点操作。
+    """
+    if 'name' in data:
+        name = (data.get('name') or '').strip()
+        if not name:
+            return '联系人姓名不能为空'
+        contact.name = name
+    if not contact.name:
+        return '联系人姓名不能为空'
+
+    field_map = ('title', 'department', 'phone', 'mobile', 'email', 'wechat', 'notes')
+    for field in field_map:
+        if field in data:
+            setattr(contact, field, (data.get(field) or '').strip())
+    if 'role' in data:
+        role = data.get('role') or 'business'
+        contact.role = role if role in {r['key'] for r in CONTACT_ROLES} else 'business'
+    if 'status' in data:
+        status = data.get('status') or 'active'
+        contact.status = status if status in ('active', 'inactive') else 'active'
+    if 'is_primary' in data:
+        contact.is_primary = bool(data.get('is_primary'))
+    contact.updated_at = now_cn()
+    return None
+
+
+@bp.route('/api/customers/<int:customer_id>/contacts', methods=['POST'])
+def create_customer_contact(customer_id):
+    """为合作组织新增联系人"""
+    Customer.query.get_or_404(customer_id)
+    data = request.get_json(silent=True) or {}
+    contact = Contact(customer_id=customer_id)
+    error = _apply_contact_payload(contact, data)
+    if error:
+        return jsonify({'error': error}), 400
+    # 首个联系人默认设为首要；新设为首要时取消同组织其他首要标记
+    if not Contact.query.filter_by(customer_id=customer_id).first():
+        contact.is_primary = True
+    if contact.is_primary:
+        Contact.query.filter_by(customer_id=customer_id).update(
+            {'is_primary': False}, synchronize_session=False)
+    db.session.add(contact)
+    db.session.commit()
+    return jsonify(contact.to_dict()), 201
+
+
+@bp.route('/api/contacts/<int:contact_id>', methods=['PUT'])
+def update_contact(contact_id):
+    contact = Contact.query.get_or_404(contact_id)
+    data = request.get_json(silent=True) or {}
+    error = _apply_contact_payload(contact, data)
+    if error:
+        return jsonify({'error': error}), 400
+    if contact.is_primary:
+        Contact.query.filter(Contact.customer_id == contact.customer_id,
+                             Contact.id != contact.id).update(
+            {'is_primary': False}, synchronize_session=False)
+    db.session.commit()
+    return jsonify(contact.to_dict())
+
+
+@bp.route('/api/contacts/<int:contact_id>', methods=['DELETE'])
+def delete_contact(contact_id):
+    contact = Contact.query.get_or_404(contact_id)
+    was_primary = contact.is_primary
+    customer_id = contact.customer_id
+    db.session.delete(contact)
+    db.session.flush()
+    # 删掉首要联系人后，自动把剩下最早的一个顶上，保证组织始终有首要联系人
+    if was_primary:
+        replacement = Contact.query.filter_by(customer_id=customer_id) \
+            .order_by(Contact.id.asc()).first()
+        if replacement:
+            replacement.is_primary = True
+    db.session.commit()
+    return jsonify({'message': '删除成功'})
+
 
 # ========== API: 客户画像 ==========
 
@@ -714,6 +874,7 @@ def create_shipment(customer_id):
 
     shipment = Shipment(
         customer_id=customer_id,
+        order_id=data.get('order_id') or None,
         tracking_number=tracking_number,
         carrier=data.get('carrier', ''),
         content=data.get('content', ''),
@@ -749,6 +910,8 @@ def create_shipment(customer_id):
             event.event_time = datetime.fromisoformat(event_time.replace('Z', '+00:00'))
         shipment.tracking_events.append(event)
 
+    db.session.flush()
+    _sync_shipment_case(shipment)
     db.session.commit()
     return jsonify(shipment.to_dict()), 201
 
@@ -1108,26 +1271,58 @@ def delete_customer_price(price_id):
 
 @bp.route('/api/customers/<int:customer_id>/statement', methods=['GET'])
 def customer_statement(customer_id):
-    """客户对账单：应收 / 已收 / 逾期 + 订单与收款明细"""
+    """客户对账单：资金口径统一走 FundFlow，并聚合账户/结算单/发票/垫付/物流。"""
     customer = Customer.query.get_or_404(customer_id)
 
     orders = Order.query.filter(
         Order.customer_id == customer.id,
         Order.status != 'cancelled',
     ).order_by(Order.order_date.desc()).all()
-
-    payments = Payment.query.filter_by(customer_id=customer.id) \
-        .order_by(Payment.paid_at.desc(), Payment.id.desc()).limit(50).all()
+    order_ids = [o.id for o in orders]
 
     contracts = Contract.query.filter_by(customer_id=customer.id) \
         .order_by(Contract.created_at.desc()).all()
+    cases = BusinessCase.query.filter_by(partner_org_id=customer.id) \
+        .order_by(BusinessCase.created_at.desc()).all()
+    case_ids = [c.id for c in cases]
+
+    # 已收口径：只认对公货款资金流水（红冲/作废不计）
+    flow_filter = db.or_(
+        FundFlow.customer_id == customer.id,
+        FundFlow.case_id.in_(case_ids) if case_ids else db.false(),
+        FundFlow.order_id.in_(order_ids) if order_ids else db.false(),
+    )
+    flows = FundFlow.query.filter(flow_filter, FundFlow.status != 'void') \
+        .order_by(FundFlow.flow_date.desc(), FundFlow.id.desc()).all()
+    corp_in = [f for f in flows if f.fund_type == 'corporate_payment' and f.direction == 'in']
+    received = round(sum(float(f.amount or 0) for f in corp_in), 2)
+
+    invoice_filter = db.or_(
+        Invoice.case_id.in_(case_ids) if case_ids else db.false(),
+        Invoice.order_id.in_(order_ids) if order_ids else db.false(),
+    )
+    invoices = Invoice.query.filter(invoice_filter, Invoice.status.notin_(['void', 'red'])) \
+        .order_by(Invoice.invoice_date.desc(), Invoice.id.desc()).all()
+    invoice_total = round(sum(float(i.total_amount or 0) for i in invoices), 2)
+
+    advances = Advance.query.filter_by(partner_org_id=customer.id) \
+        .filter(Advance.status != 'void').order_by(Advance.advance_date.desc()).all()
+    accounts = Account.query.filter_by(customer_id=customer.id) \
+        .order_by(Account.is_default.desc(), Account.id.asc()).all()
+    shipments = Shipment.query.filter_by(customer_id=customer.id) \
+        .order_by(Shipment.created_at.desc()).limit(30).all()
 
     order_total = round(sum(o.total_amount or 0 for o in orders), 2)
-    received = round(sum(o.received_amount or 0 for o in orders), 2)
+    contract_total = round(sum(c.total_amount or 0 for c in contracts), 2)
+    case_total = round(sum(float(c.total_amount or 0) for c in cases), 2)
+    receivable_base = case_total if case_total > 0 else (contract_total if contract_total > 0 else order_total)
     overdue = round(sum(
         (o.total_amount or 0) - (o.received_amount or 0)
         for o in orders if o.overdue_days > 0
     ), 2)
+
+    def _amount(v):
+        return round(float(v or 0), 2)
 
     member = customer.member_card
     return jsonify({
@@ -1136,18 +1331,37 @@ def customer_statement(customer_id):
             'name': customer.name,
             'company': customer.company,
             'phone': customer.phone,
+            'credit_code': customer.credit_code or customer.tax_no or '',
         },
         'summary': {
             'order_total': order_total,
-            'contract_total': round(sum(c.total_amount or 0 for c in contracts), 2),
+            'contract_total': contract_total,
+            'case_total': case_total,
             'received': received,
-            'receivable': round(order_total - received, 2),
+            'receivable': round(max(receivable_base - received, 0), 2),
             'overdue': overdue,
             'order_count': len(orders),
             'unpaid_count': len([o for o in orders if o.payment_status != 'paid']),
+            'case_count': len(cases),
+            'open_case_count': len([c for c in cases if c.status not in ('settled', 'archived', 'void')]),
+            'invoice_total': invoice_total,
+            'invoice_count': len(invoices),
+            'fund_in': received,
+            'fund_out': round(sum(float(f.amount or 0) for f in flows
+                                  if f.fund_type == 'corporate_payment' and f.direction == 'out'), 2),
+            'advance_total': round(sum(_amount(a.amount) for a in advances), 2),
+            'advance_remaining': round(sum(a.remaining_amount for a in advances), 2),
+            'account_count': len(accounts),
+            'shipment_count': len(shipments),
             'credit_limit': member.get_level_info().get('credit_limit', 0) if member else 0,
             'payment_days': member.get_level_info().get('payment_days', 0) if member else 0,
         },
+        'accounts': [a.to_dict(balance=None) for a in accounts],
+        'cases': [c.to_dict() for c in cases],
+        'invoices': [i.to_dict() for i in invoices],
+        'fund_flows': [f.to_dict() for f in flows[:80]],
+        'advances': [a.to_dict() for a in advances],
+        'shipments': [s.to_dict(include_events=False) for s in shipments],
         'orders': [{
             'id': o.id,
             'order_no': o.order_no,
@@ -1162,7 +1376,8 @@ def customer_statement(customer_id):
             'due_date': o.due_date.isoformat() if o.due_date else None,
             'overdue_days': o.overdue_days,
         } for o in orders],
-        'payments': [p.to_dict() for p in payments],
+        # 订单级收款明细保留给收银/订单场景；对账单「已收」不再使用它
+        'payments': [],
         'contracts': [{
             'id': c.id,
             'contract_no': c.contract_no,

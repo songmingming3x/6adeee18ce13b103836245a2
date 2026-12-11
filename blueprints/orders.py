@@ -2,8 +2,8 @@
 from datetime import datetime, timedelta
 from flask import Blueprint, jsonify, request
 from sqlalchemy.exc import IntegrityError
-from models import Approval, Customer, FundFlow, MEMBER_MAX_POINTS_RATIO, MEMBER_POINTS_TO_CASH, MemberTransaction, ORDER_STATUS, Order, OrderItem, PAYMENT_METHODS, PAYMENT_STATUS, Payment, Product, ReturnItem, Shipment, TrackingEvent, db, now_cn
-from blueprints.common import _apply_stock_movement, _auto_create_contract_for_order, _award_order_points, _credit_due_date, _member_add_transaction, _next_doc_no, _parse_amount, _parse_dt, _recalc_order_received
+from models import Approval, BusinessCase, Customer, FundFlow, MEMBER_MAX_POINTS_RATIO, MEMBER_POINTS_TO_CASH, MemberTransaction, ORDER_STATUS, Order, OrderItem, PAYMENT_METHODS, PAYMENT_STATUS, Payment, Product, ReturnItem, Shipment, TrackingEvent, db, now_cn
+from blueprints.common import _apply_stock_movement, _auto_create_contract_for_order, _award_order_points, _credit_due_date, _ensure_case_for_order, _member_add_transaction, _next_doc_no, _parse_amount, _parse_dt, _recalc_order_received, _sync_order_fund_flow, _sync_shipment_case
 
 bp = Blueprint('orders', __name__)
 
@@ -96,9 +96,33 @@ def get_orders():
 
 @bp.route('/api/orders/<int:order_id>', methods=['GET'])
 def get_order(order_id):
-    """获取订单详情（含产品明细、关联物流）"""
+    """获取订单详情（含产品明细、关联物流、结算单/发票/资金流水）"""
     order = Order.query.get_or_404(order_id)
-    return jsonify(order.to_dict(include_items=True, include_customer=True, include_shipment=True))
+    data = order.to_dict(include_items=True, include_customer=True, include_shipment=True)
+    case = BusinessCase.query.filter_by(order_id=order.id) \
+        .order_by(BusinessCase.id.desc()).first()
+    data['business_case'] = case.to_dict(include_details=True) if case else None
+    data['fund_flows'] = [f.to_dict() for f in FundFlow.query.filter_by(order_id=order.id)
+                          .order_by(FundFlow.flow_date.desc(), FundFlow.id.desc()).limit(60).all()]
+    return jsonify(data)
+
+
+@bp.route('/api/orders/<int:order_id>/case', methods=['POST'])
+def ensure_order_case(order_id):
+    """幂等地为订单补建/刷新业务结算单（历史订单或手动触发用）。
+
+    返回结算单详情（含四流明细），前端订单详情页据此展示完整链路。
+    """
+    order = Order.query.get_or_404(order_id)
+    try:
+        case, created = _ensure_case_for_order(order, commit=True)
+    except Exception as exc:
+        return jsonify({'error': f'生成结算单失败：{exc}'}), 500
+    return jsonify({
+        'success': True,
+        'created': created,
+        'case': case.to_dict(include_details=True),
+    }), 201 if created else 200
 
 
 @bp.route('/api/orders', methods=['POST'])
@@ -224,6 +248,14 @@ def create_order():
             reason=f'整单折扣 {order.discount / order.subtotal * 100:.1f}%',
             status='pending',
         ))
+
+    # 订单即业务主线：创建时同步建一张业务结算单，串起客户/合同/物流/资金/财务
+    try:
+        _ensure_case_for_order(order)
+    except Exception as exc:
+        db.session.rollback()
+        print(f'[四流] 订单 {order.order_no} 自动建结算单失败：{exc}')
+        return jsonify({'error': f'订单已创建但结算单生成失败：{exc}'}), 500
 
     db.session.commit()
     return jsonify(order.to_dict(include_items=True)), 201
@@ -609,6 +641,24 @@ def delete_order(order_id):
     Shipment.query.filter_by(order_id=order.id).update(
         {'order_id': None}, synchronize_session=False
     )
+
+    # 自动生成的结算单随订单删除，避免留下孤儿结算单阻塞客户删除。
+    # 只清理草稿/部分完成、且未落入发票/垫付的单子；已结算/有关联单据的保留。
+    from models import Advance, BusinessCase, GoodsFlow, Invoice
+    cases = BusinessCase.query.filter(
+        BusinessCase.order_id == order.id,
+        BusinessCase.status.in_(['draft', 'partial']),
+    ).all()
+    for case in cases:
+        has_invoice = Invoice.query.filter_by(case_id=case.id).count()
+        has_advance = Advance.query.filter_by(case_id=case.id).count()
+        if has_invoice or has_advance:
+            case.order_id = None  # 保留人工录入的账务，仅解除订单引用
+            continue
+        GoodsFlow.query.filter_by(case_id=case.id).delete(synchronize_session=False)
+        FundFlow.query.filter_by(case_id=case.id).delete(synchronize_session=False)
+        db.session.delete(case)
+
     FundFlow.query.filter_by(order_id=order.id).update(
         {'order_id': None}, synchronize_session=False
     )
@@ -672,7 +722,11 @@ def advance_order(order_id):
     db.session.expire(order)
 
     if next_status == 'confirmed':
-        pass
+        # 历史订单可能没有结算单，确认时幂等补建
+        try:
+            _ensure_case_for_order(order)
+        except Exception as exc:
+            print(f'[四流] 订单 {order.order_no} 补建结算单失败：{exc}')
 
     elif next_status == 'shipped':
         # 发货时：生成物流运单 + 扣减库存 + 更新产品出货统计
@@ -720,6 +774,7 @@ def advance_order(order_id):
         )
         db.session.add(shipment)
         db.session.flush()
+        _sync_shipment_case(shipment)
 
         # 添加揽收物流轨迹
         pickup_event = TrackingEvent(
@@ -762,6 +817,11 @@ def advance_order(order_id):
     if next_status == 'completed':
         # 订单完成即同步生成销售合同，合同页可直接编辑/导出
         generated_contract = _auto_create_contract_for_order(order)
+        # 合同生成后回填结算单，合同流随之齐全（幂等）
+        try:
+            _ensure_case_for_order(order)
+        except Exception as exc:
+            print(f'[四流] 订单 {order.order_no} 回填合同到结算单失败：{exc}')
 
     db.session.commit()
     payload = order.to_dict(include_items=True, include_shipment=True)
@@ -897,6 +957,14 @@ def create_order_payment(order_id):
     db.session.add(payment)
     db.session.flush()
     _recalc_order_received(order)
+
+    # 收款即资金流：同步一条对公资金流水挂到结算单，订单→财务→资金自动串联（幂等）
+    synced_flow = None
+    try:
+        synced_flow = _sync_order_fund_flow(payment)
+    except Exception as exc:
+        print(f'[四流] 收款 {payment.id} 同步资金流水失败：{exc}')
+
     db.session.commit()
 
     order = Order.query.get(order_id)

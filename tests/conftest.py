@@ -21,6 +21,7 @@ import pytest
 
 from app import create_app
 from models import db as _db
+from models import User
 
 
 @pytest.fixture(scope='session')
@@ -43,7 +44,16 @@ def db(app):
 
 @pytest.fixture()
 def client(app, db):
-    return app.test_client()
+    """接口测试统一以管理员身份登录，避免权限守卫拦截业务接口。"""
+    test_client = app.test_client()
+    admin = User(username='tester', display_name='测试管理员', role='admin')
+    admin.set_password('test123')
+    _db.session.add(admin)
+    _db.session.commit()
+    resp = test_client.post('/api/auth/login',
+                            json={'username': 'tester', 'password': 'test123'})
+    assert resp.status_code == 200, resp.get_data(as_text=True)
+    return test_client
 
 
 # ---------- 造数小工具 ----------

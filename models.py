@@ -88,6 +88,13 @@ class Customer(db.Model):
     is_own_company = db.Column(db.Boolean, default=False, index=True)
     bank_name = db.Column(db.String(200), default='')   # 开户银行
     bank_account = db.Column(db.String(80), default='')  # 银行账号
+    # 合作主体信息（原 PartnerOrg 合并：客户公司就是合作组织，不再单独建表）
+    org_code = db.Column(db.String(50), unique=True, index=True)
+    credit_code = db.Column(db.String(18), unique=True, index=True)  # 统一社会信用代码
+    org_type = db.Column(db.String(20), default='customer', index=True)  # customer/supplier/both
+    legal_person = db.Column(db.String(100), default='')
+    tax_address = db.Column(db.String(300), default='')
+    tax_phone = db.Column(db.String(50), default='')
     title = db.Column(db.String(100))  # 职位
     phone = db.Column(db.String(50))
     email = db.Column(db.String(200))
@@ -162,6 +169,13 @@ class Customer(db.Model):
             'is_own_company': bool(self.is_own_company),
             'bank_name': self.bank_name or '',
             'bank_account': self.bank_account or '',
+            'org_code': self.org_code or '',
+            'credit_code': self.credit_code or self.tax_no or '',
+            'org_type': self.org_type or 'customer',
+            'org_type_label': _enum_info(PARTNER_ORG_TYPES, self.org_type or 'customer')['label'],
+            'legal_person': self.legal_person or '',
+            'tax_address': self.tax_address or '',
+            'tax_phone': self.tax_phone or '',
             'title': self.title,
             'phone': self.phone,
             'email': self.email,
@@ -381,6 +395,7 @@ class Shipment(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     customer_id = db.Column(db.Integer, db.ForeignKey('customer.id'), nullable=False, index=True)
     order_id = db.Column(db.Integer, db.ForeignKey('orders.id'), nullable=True, index=True)  # 关联订单
+    case_id = db.Column(db.Integer, db.ForeignKey('business_case.id'), nullable=True, index=True)  # 关联业务结算单
 
     # 运单基本信息
     tracking_number = db.Column(db.String(100), unique=True, index=True)  # 物流单号
@@ -407,6 +422,7 @@ class Shipment(db.Model):
 
     # 关联
     customer = db.relationship('Customer', backref=db.backref('shipments', lazy='dynamic', cascade='all, delete-orphan'))
+    case = db.relationship('BusinessCase', backref=db.backref('shipments', lazy='dynamic'))
     tracking_events = db.relationship('TrackingEvent', backref='shipment', lazy='dynamic',
                                        cascade='all, delete-orphan', order_by='TrackingEvent.event_time.asc()')
 
@@ -445,6 +461,9 @@ class Shipment(db.Model):
             'customer_name': self.customer.name if self.customer else None,
             'order_id': self.order_id,
             'order_no': self.order.order_no if self.order else None,
+            'case_id': self.case_id,
+            'case_no': self.case.case_no if self.case else None,
+            'four_flow_status': self.case.status if self.case else None,
         }
         if include_events:
             data['tracking_events'] = [e.to_dict() for e in self.tracking_events]
@@ -1962,6 +1981,14 @@ class ReturnItem(db.Model):
 # 资金账户与往来流水
 # ==========================================================
 
+CONTACT_ROLES = [
+    {'key': 'business', 'label': '业务对接', 'icon': '🤝'},
+    {'key': 'finance', 'label': '财务对接', 'icon': '💰'},
+    {'key': 'boss', 'label': '负责人', 'icon': '👔'},
+    {'key': 'tech', 'label': '技术对接', 'icon': '🔧'},
+    {'key': 'other', 'label': '其他', 'icon': '👤'},
+]
+
 ACCOUNT_KINDS = [
     {'key': 'own', 'label': '本公司账户', 'icon': '🏦'},
     {'key': 'external', 'label': '外部公司账户', 'icon': '🏢'},
@@ -1972,10 +1999,104 @@ ACCOUNT_HOLDERS = [
     {'key': 'personal', 'label': '私人账户'},
 ]
 
+ACCOUNT_TYPES = [
+    {'key': 'public', 'label': '对公账户'},
+    {'key': 'private', 'label': '私人账户'},
+]
+
+PARTNER_ORG_TYPES = [
+    {'key': 'customer', 'label': '客户'},
+    {'key': 'supplier', 'label': '供应商'},
+    {'key': 'both', 'label': '客户兼供应商'},
+]
+
 FUND_DIRECTIONS = [
     {'key': 'in', 'label': '收款', 'icon': '⬇️', 'hint': '外部公司 → 本公司'},
     {'key': 'out', 'label': '付款', 'icon': '⬆️', 'hint': '本公司 → 外部公司'},
     {'key': 'internal', 'label': '内部调拨', 'icon': '🔁', 'hint': '本公司账户之间'},
+    {'key': 'external', 'label': '垫付/返还', 'icon': '🤝', 'hint': '个人垫付或返还，不经过公司账户'},
+]
+
+FUND_TYPES = [
+    {'key': 'corporate_payment', 'label': '对公货款', 'hint': '必须关联业务结算单'},
+    {'key': 'advance', 'label': '个人垫付', 'hint': '客户经理个人先行垫付'},
+    {'key': 'advance_return', 'label': '垫付返还', 'hint': '合作公司将垫付款返还给客户经理'},
+    {'key': 'refund', 'label': '退款', 'hint': '退货或差错退款'},
+    {'key': 'other', 'label': '其他', 'hint': '不属于以上分类的资金'},
+]
+
+FUND_PARTY_TYPES = [
+    {'key': 'company', 'label': '公司'},
+    {'key': 'employee', 'label': '员工'},
+    {'key': 'partner', 'label': '合作组织'},
+]
+
+RECONCILIATION_STATUS = [
+    {'key': 'unmatched', 'label': '未勾对', 'color': '#B45309'},
+    {'key': 'matched', 'label': '已勾对', 'color': '#1B7F3B'},
+    {'key': 'diff', 'label': '有差异', 'color': '#D70015'},
+]
+
+FLOW_RECORD_STATUS = [
+    {'key': 'draft', 'label': '草稿', 'color': '#5B6470'},
+    {'key': 'confirmed', 'label': '已确认', 'color': '#0063CC'},
+    {'key': 'reconciled', 'label': '已核销', 'color': '#1B7F3B'},
+    {'key': 'void', 'label': '已红冲', 'color': '#D70015'},
+]
+
+FOUR_FLOW_ITEMS = [
+    {'key': 'contract', 'label': '合同流', 'icon': '📄'},
+    {'key': 'invoice', 'label': '发票流', 'icon': '🧾'},
+    {'key': 'fund', 'label': '资金流', 'icon': '💰'},
+    {'key': 'goods', 'label': '货物流', 'icon': '📦'},
+]
+
+BUSINESS_CASE_STATUS = [
+    {'key': 'draft', 'label': '草稿', 'color': '#5B6470'},
+    {'key': 'partial', 'label': '部分完成', 'color': '#B45309'},
+    {'key': 'reconciling', 'label': '对账中', 'color': '#0063CC'},
+    {'key': 'settled', 'label': '已结算', 'color': '#1B7F3B'},
+    {'key': 'archived', 'label': '已归档', 'color': '#5B6470'},
+    {'key': 'void', 'label': '已作废', 'color': '#D70015'},
+]
+
+ADVANCE_STATUS = [
+    {'key': 'advanced', 'label': '已垫付', 'color': '#B45309'},
+    {'key': 'verified', 'label': '已验收', 'color': '#0063CC'},
+    {'key': 'settled', 'label': '已对公结算', 'color': '#6D28D9'},
+    {'key': 'returning', 'label': '返还中', 'color': '#0063CC'},
+    {'key': 'closed', 'label': '已关闭', 'color': '#1B7F3B'},
+    {'key': 'void', 'label': '已作废', 'color': '#D70015'},
+]
+
+INVOICE_TYPES = [
+    {'key': 'special', 'label': '增值税专用发票'},
+    {'key': 'normal', 'label': '增值税普通发票'},
+    {'key': 'electronic', 'label': '电子发票'},
+    {'key': 'other', 'label': '其他'},
+]
+
+INVOICE_STATUS = [
+    {'key': 'issued', 'label': '已开具', 'color': '#0063CC'},
+    {'key': 'received', 'label': '已收票', 'color': '#6D28D9'},
+    {'key': 'verified', 'label': '已认证', 'color': '#1B7F3B'},
+    {'key': 'red', 'label': '已红冲', 'color': '#D70015'},
+    {'key': 'void', 'label': '已作废', 'color': '#5B6470'},
+]
+
+GOODS_FLOW_TYPES = [
+    {'key': 'outbound', 'label': '出库'},
+    {'key': 'inbound', 'label': '入库'},
+    {'key': 'logistics', 'label': '物流'},
+    {'key': 'receipt', 'label': '签收'},
+]
+
+GOODS_FLOW_STATUS = [
+    {'key': 'pending', 'label': '待处理', 'color': '#B45309'},
+    {'key': 'shipped', 'label': '已发货', 'color': '#0063CC'},
+    {'key': 'in_transit', 'label': '运输中', 'color': '#6D28D9'},
+    {'key': 'received', 'label': '已签收', 'color': '#1B7F3B'},
+    {'key': 'exception', 'label': '异常', 'color': '#D70015'},
 ]
 
 FUND_CATEGORIES = [
@@ -1997,8 +2118,12 @@ FUND_METHODS = [
 
 
 class Account(db.Model):
-    """资金账户：本公司的银行/私户，以及外部公司（客户、货源方）的账户。"""
+    """资金账户：本公司的银行/私户，以及外部合作组织的对公/私人账户。"""
     __tablename__ = 'account'
+    __table_args__ = (
+        db.UniqueConstraint('customer_id', 'bank_name', 'account_no',
+                            name='uq_account_customer_bank_no'),
+    )
 
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(100), nullable=False)              # 账户简称，如「平安银行 尾号5997」
@@ -2006,9 +2131,13 @@ class Account(db.Model):
     holder = db.Column(db.String(20), default='company')          # company / personal
     company_name = db.Column(db.String(200), default='')          # 外部账户对应的公司名
     bank_name = db.Column(db.String(200), default='')             # 开户行
+    bank_branch = db.Column(db.String(200), default='')           # 开户支行
     account_no = db.Column(db.String(80), default='')             # 卡号/账号
     contact = db.Column(db.String(100), default='')               # 联系人
     customer_id = db.Column(db.Integer, db.ForeignKey('customer.id'), index=True)
+    account_type = db.Column(db.String(20), default='public')     # public 对公 / private 私人
+    is_default = db.Column(db.Boolean, default=False)             # 该组织的默认收付款账户
+    attachments = db.Column(db.Text, default='')                  # 开户资料/附件说明
     opening_balance = db.Column(Money, default=0)                 # 期初余额（仅本公司账户有意义）
     status = db.Column(db.String(20), default='active')           # active / archived
     notes = db.Column(db.Text)
@@ -2030,8 +2159,16 @@ class Account(db.Model):
             'holder_label': holder_info['label'],
             'company_name': self.company_name or '',
             'bank_name': self.bank_name or '',
+            'bank_branch': self.bank_branch or '',
             'account_no': self.account_no or '',
             'account_no_tail': (self.account_no or '')[-4:],
+            'account_type': self.account_type or ('company' if self.holder == 'company' else 'private'),
+            # partner_org_id 为旧字段别名，合并后统一指向 customer_id
+            'partner_org_id': self.customer_id,
+            'partner_org_name': self.customer.name if self.customer else '',
+            'partner_org_credit_code': (self.customer.credit_code or self.customer.tax_no) if self.customer else '',
+            'is_default': bool(self.is_default),
+            'attachments': self.attachments or '',
             'contact': self.contact or '',
             'customer_id': self.customer_id,
             'customer_name': self.customer.name if self.customer else None,
@@ -2046,13 +2183,20 @@ class Account(db.Model):
 
 
 class FundFlow(db.Model):
-    """资金往来流水：一笔钱从哪个账户到哪个账户。"""
+    """资金往来流水：一笔钱从哪个账户到哪个账户。
+
+    四流合一后新增：
+    - fund_type 区分 对公货款 / 个人垫付 / 垫付返还，三类资金严格隔离；
+    - case_id 把资金挂到业务结算单，实现合同→发票→资金→货物互相追溯；
+    - bank_serial_no 为银行流水号，全局唯一，便于对账与税务稽查；
+    - status 控制账务状态：草稿可删，已确认只能红冲，已勾对才允许归档。
+    """
     __tablename__ = 'fund_flow'
 
     id = db.Column(db.Integer, primary_key=True)
     flow_no = db.Column(db.String(50), unique=True, nullable=False, index=True)
     flow_date = db.Column(db.Date, index=True)
-    direction = db.Column(db.String(20), default='in', index=True)   # in / out / internal
+    direction = db.Column(db.String(20), default='in', index=True)   # in / out / internal / external
     amount = db.Column(Money, default=0)
     from_account_id = db.Column(db.Integer, db.ForeignKey('account.id'), index=True)
     to_account_id = db.Column(db.Integer, db.ForeignKey('account.id'), index=True)
@@ -2063,16 +2207,42 @@ class FundFlow(db.Model):
     contract_id = db.Column(db.Integer, db.ForeignKey('contract.id'), index=True)
     reference_no = db.Column(db.String(100), default='')   # 对方单号/流水号
     note = db.Column(db.Text)
+
+    # ===== 四流合一扩展 =====
+    bank_serial_no = db.Column(db.String(100), unique=True, index=True)  # 银行流水号（唯一）
+    fund_type = db.Column(db.String(30), default='other', index=True)    # corporate_payment/advance/advance_return/refund/other
+    case_id = db.Column(db.Integer, db.ForeignKey('business_case.id'), index=True)
+    advance_id = db.Column(db.Integer, db.ForeignKey('advance.id'), index=True)
+    payer_type = db.Column(db.String(20), default='')   # company / employee / partner
+    payee_type = db.Column(db.String(20), default='')
+    payer_name = db.Column(db.String(200), default='')
+    payee_name = db.Column(db.String(200), default='')
+    manager_id = db.Column(db.Integer, db.ForeignKey('employee.id'), index=True)  # 客户经理
+    reconciliation_status = db.Column(db.String(20), default='unmatched', index=True)  # unmatched/matched/diff
+    status = db.Column(db.String(20), default='confirmed', index=True)  # draft/confirmed/reconciled/void
+    created_by = db.Column(db.String(100), default='')
+    reviewed_by = db.Column(db.String(100), default='')
+    attachment = db.Column(db.Text, default='')          # 凭证附件标记/说明
+
     created_at = db.Column(db.DateTime, default=now_cn)
+    updated_at = db.Column(db.DateTime, default=now_cn, onupdate=now_cn)
 
     from_account = db.relationship('Account', foreign_keys=[from_account_id])
     to_account = db.relationship('Account', foreign_keys=[to_account_id])
     customer = db.relationship('Customer')
+    business_case = db.relationship('BusinessCase', backref=db.backref('flows', lazy='dynamic'))
+    advance = db.relationship('Advance', foreign_keys=[advance_id],
+                              backref=db.backref('fund_flows', lazy='dynamic'))
+    manager = db.relationship('Employee', foreign_keys=[manager_id])
 
     def to_dict(self):
         direction_info = next((d for d in FUND_DIRECTIONS if d['key'] == self.direction), FUND_DIRECTIONS[0])
         category_info = next((c for c in FUND_CATEGORIES if c['key'] == self.category), None)
         method_info = next((m for m in FUND_METHODS if m['key'] == self.method), None)
+        fund_type_info = next((f for f in FUND_TYPES if f['key'] == self.fund_type), None)
+        recon_info = next((r for r in RECONCILIATION_STATUS if r['key'] == self.reconciliation_status), None)
+        status_info = next((s for s in FLOW_RECORD_STATUS if s['key'] == self.status), None)
+        case = self.business_case
         return {
             'id': self.id,
             'flow_no': self.flow_no,
@@ -2085,8 +2255,8 @@ class FundFlow(db.Model):
             'to_account_id': self.to_account_id,
             'from_account_name': self.from_account.name if self.from_account else '',
             'to_account_name': self.to_account.name if self.to_account else '',
-            'from_company': (self.from_account.company_name or self.from_account.name) if self.from_account else '',
-            'to_company': (self.to_account.company_name or self.to_account.name) if self.to_account else '',
+            'from_company': (self.from_account.company_name or self.from_account.name) if self.from_account else (self.payer_name or ''),
+            'to_company': (self.to_account.company_name or self.to_account.name) if self.to_account else (self.payee_name or ''),
             'category': self.category,
             'category_label': category_info['label'] if category_info else '其他',
             'method': self.method,
@@ -2095,6 +2265,26 @@ class FundFlow(db.Model):
             'customer_name': self.customer.name if self.customer else '',
             'reference_no': self.reference_no or '',
             'note': self.note or '',
+            'bank_serial_no': self.bank_serial_no or '',
+            'fund_type': self.fund_type or 'other',
+            'fund_type_label': fund_type_info['label'] if fund_type_info else '其他',
+            'case_id': self.case_id,
+            'case_no': case.case_no if case else '',
+            'advance_id': self.advance_id,
+            'advance_no': self.advance.advance_no if self.advance else '',
+            'payer_type': self.payer_type or '',
+            'payee_type': self.payee_type or '',
+            'payer_name': self.payer_name or '',
+            'payee_name': self.payee_name or '',
+            'manager_id': self.manager_id,
+            'manager_name': self.manager.name if self.manager else '',
+            'reconciliation_status': self.reconciliation_status or 'unmatched',
+            'reconciliation_label': recon_info['label'] if recon_info else '未勾对',
+            'status': self.status or 'confirmed',
+            'status_label': status_info['label'] if status_info else '已确认',
+            'created_by': self.created_by or '',
+            'reviewed_by': self.reviewed_by or '',
+            'attachment': self.attachment or '',
             'created_at': self.created_at.isoformat() if self.created_at else None,
         }
 
@@ -2127,6 +2317,58 @@ class CustomerPrice(db.Model):
             'price': round(float(self.price or 0), 2),
             'min_qty': self.min_qty or 1,
             'note': self.note or '',
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+class Contact(db.Model):
+    """联系人：隶属于合作组织（Customer）的具体经办人。
+
+    一个合作组织（公司）下可以有多个联系人；组织是签约/下单/结算的主体，
+    联系人是日常对接的人。这样把原来混在一条客户记录里的「公司信息」和
+    「某个人的信息」拆开，信息架构更清晰、也符合真实业务的一对多关系。
+    """
+    __tablename__ = 'contact'
+
+    id = db.Column(db.Integer, primary_key=True)
+    customer_id = db.Column(db.Integer, db.ForeignKey('customer.id'),
+                            nullable=False, index=True)
+    name = db.Column(db.String(100), nullable=False, index=True)  # 联系人姓名
+    title = db.Column(db.String(100), default='')      # 职位
+    department = db.Column(db.String(100), default='')  # 部门
+    phone = db.Column(db.String(50), default='')
+    mobile = db.Column(db.String(50), default='')
+    email = db.Column(db.String(200), default='')
+    wechat = db.Column(db.String(100), default='')
+    role = db.Column(db.String(50), default='business')  # business 业务 / finance 财务 / boss 负责人 / tech 技术
+    is_primary = db.Column(db.Boolean, default=False)   # 首要联系人
+    status = db.Column(db.String(20), default='active')  # active / inactive
+    notes = db.Column(db.Text, default='')
+    created_at = db.Column(db.DateTime, default=now_cn)
+    updated_at = db.Column(db.DateTime, default=now_cn, onupdate=now_cn)
+
+    customer = db.relationship('Customer', backref=db.backref(
+        'contacts', lazy='dynamic', cascade='all, delete-orphan',
+        order_by='Contact.is_primary.desc(), Contact.id.asc()'))
+
+    def to_dict(self):
+        role_info = next((r for r in CONTACT_ROLES if r['key'] == self.role), CONTACT_ROLES[0])
+        return {
+            'id': self.id,
+            'customer_id': self.customer_id,
+            'customer_name': self.customer.name if self.customer else '',
+            'name': self.name or '',
+            'title': self.title or '',
+            'department': self.department or '',
+            'phone': self.phone or '',
+            'mobile': self.mobile or '',
+            'email': self.email or '',
+            'wechat': self.wechat or '',
+            'role': self.role or 'business',
+            'role_label': role_info['label'],
+            'is_primary': bool(self.is_primary),
+            'status': self.status or 'active',
+            'notes': self.notes or '',
             'created_at': self.created_at.isoformat() if self.created_at else None,
         }
 
@@ -2234,5 +2476,352 @@ class User(db.Model):
             'status': self.status,
             'status_info': self.get_status_info(),
             'last_login_at': self.last_login_at.isoformat() if self.last_login_at else None,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+# ==========================================================
+# 四流合一：合作组织 / 业务结算单 / 发票 / 垫付 / 货物流
+# ==========================================================
+
+def _safe_json(text, default):
+    if not text:
+        return default
+    try:
+        return json.loads(text)
+    except (TypeError, ValueError):
+        return default
+
+
+def _enum_info(items, key, fallback=None):
+    for item in items:
+        if item['key'] == key:
+            return item
+    return fallback or (items[0] if items else {})
+
+
+class CustomerManager(db.Model):
+    """客户（合作组织）与客户经理的绑定关系（保留历史，可追溯交接）。"""
+    __tablename__ = 'customer_manager'
+
+    id = db.Column(db.Integer, primary_key=True)
+    customer_id = db.Column(db.Integer, db.ForeignKey('customer.id'),
+                            nullable=False, index=True)
+    employee_id = db.Column(db.Integer, db.ForeignKey('employee.id'),
+                            nullable=False, index=True)
+    start_date = db.Column(db.Date)
+    end_date = db.Column(db.Date)
+    is_primary = db.Column(db.Boolean, default=False)
+    created_at = db.Column(db.DateTime, default=now_cn)
+
+    customer = db.relationship('Customer', backref=db.backref('manager_links', lazy='dynamic'))
+    employee = db.relationship('Employee', backref=db.backref('customer_manager_links', lazy='dynamic'))
+
+    # 旧字段别名：接口层仍可能按 partner_org_id 读取
+    partner_org_id = db.synonym('customer_id')
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'customer_id': self.customer_id,
+            'partner_org_id': self.customer_id,
+            'employee_id': self.employee_id,
+            'employee_name': self.employee.name if self.employee else '',
+            'start_date': self.start_date.isoformat() if self.start_date else None,
+            'end_date': self.end_date.isoformat() if self.end_date else None,
+            'is_primary': bool(self.is_primary),
+            'active': not self.end_date,
+        }
+
+
+
+class BusinessCase(db.Model):
+    """业务结算单：四流合一的聚合主档（合同/发票/资金/货物都挂到它上面）。"""
+    __tablename__ = 'business_case'
+
+    id = db.Column(db.Integer, primary_key=True)
+    case_no = db.Column(db.String(50), unique=True, nullable=False, index=True)
+    partner_org_id = db.Column(db.Integer, db.ForeignKey('customer.id'),
+                               nullable=False, index=True)
+    # 合并后的语义别名：partner_org_id 现在就是客户 ID
+    customer_id = db.synonym('partner_org_id')
+    contract_id = db.Column(db.Integer, db.ForeignKey('contract.id'), index=True)
+    order_id = db.Column(db.Integer, db.ForeignKey('orders.id'), index=True)
+    manager_id = db.Column(db.Integer, db.ForeignKey('employee.id'), index=True)
+    our_entity_id = db.Column(db.Integer, db.ForeignKey('account.id'), index=True)  # 我方收付主体
+    total_amount = db.Column(Money, default=0)      # 合同/订单应收应付总额
+    invoice_amount = db.Column(Money, default=0)    # 已开票金额（红冲除外）
+    fund_amount = db.Column(Money, default=0)       # 对公资金已结算金额
+    goods_amount = db.Column(Money, default=0)      # 货物金额（按签收/入库折算）
+    four_flow_status = db.Column(db.Text, default='{}')  # JSON：四流是否齐全
+    status = db.Column(db.String(20), default='draft', index=True)  # draft/partial/reconciling/settled/archived/void
+    closed_at = db.Column(db.DateTime)
+    remark = db.Column(db.Text)
+
+    created_at = db.Column(db.DateTime, default=now_cn)
+    updated_at = db.Column(db.DateTime, default=now_cn, onupdate=now_cn)
+
+    customer = db.relationship('Customer', backref=db.backref('business_cases', lazy='dynamic'))
+    contract = db.relationship('Contract')
+    order = db.relationship('Order')
+    manager = db.relationship('Employee', foreign_keys=[manager_id])
+    our_entity = db.relationship('Account', foreign_keys=[our_entity_id])
+
+    @property
+    def four_flow(self):
+        return _safe_json(self.four_flow_status, {})
+
+    def to_dict(self, include_details=False):
+        status_info = _enum_info(BUSINESS_CASE_STATUS, self.status)
+        data = {
+            'id': self.id,
+            'case_no': self.case_no,
+            'customer_id': self.customer_id,
+            'customer_name': self.customer.name if self.customer else '',
+            'customer_credit_code': (self.customer.credit_code or self.customer.tax_no) if self.customer else '',
+            # 兼容字段：旧页面仍按 partner_org_* 读取
+            'partner_org_id': self.customer_id,
+            'partner_org_name': self.customer.name if self.customer else '',
+            'partner_org_credit_code': (self.customer.credit_code or self.customer.tax_no) if self.customer else '',
+            'contract_id': self.contract_id,
+            'contract_no': self.contract.contract_no if self.contract else '',
+            'order_id': self.order_id,
+            'order_no': self.order.order_no if self.order else '',
+            'manager_id': self.manager_id,
+            'manager_name': self.manager.name if self.manager else '',
+            'our_entity_id': self.our_entity_id,
+            'our_entity_name': self.our_entity.name if self.our_entity else '',
+            'total_amount': round(float(self.total_amount or 0), 2),
+            'invoice_amount': round(float(self.invoice_amount or 0), 2),
+            'fund_amount': round(float(self.fund_amount or 0), 2),
+            'goods_amount': round(float(self.goods_amount or 0), 2),
+            'four_flow': self.four_flow,
+            'four_flow_items': [
+                dict(item, done=bool(self.four_flow.get(item['key'])))
+                for item in FOUR_FLOW_ITEMS
+            ],
+            'status': self.status,
+            'status_label': status_info.get('label', self.status),
+            'status_color': status_info.get('color', '#5B6470'),
+            'closed_at': self.closed_at.isoformat() if self.closed_at else None,
+            'remark': self.remark or '',
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+        if include_details:
+            data['flows'] = [f.to_dict() for f in
+                             self.flows.order_by(FundFlow.flow_date.desc(), FundFlow.id.desc()).all()]
+            data['invoices'] = [i.to_dict() for i in
+                                Invoice.query.filter_by(case_id=self.id).order_by(Invoice.id.desc()).all()]
+            data['goods_flows'] = [g.to_dict() for g in
+                                   GoodsFlow.query.filter_by(case_id=self.id).order_by(GoodsFlow.id.desc()).all()]
+            data['advances'] = [a.to_dict() for a in
+                                Advance.query.filter_by(case_id=self.id).order_by(Advance.id.desc()).all()]
+            data['shipments'] = [s.to_dict(include_events=False) for s in
+                                 self.shipments.order_by(Shipment.id.desc()).all()]
+        return data
+
+
+class Advance(db.Model):
+    """个人垫付单：客户经理垫付 → 到货验收 → 合作公司对公结算 → 返还垫付款。"""
+    __tablename__ = 'advance'
+
+    id = db.Column(db.Integer, primary_key=True)
+    advance_no = db.Column(db.String(50), unique=True, nullable=False, index=True)
+    partner_org_id = db.Column(db.Integer, db.ForeignKey('customer.id'), nullable=False, index=True)
+    customer_id = db.synonym('partner_org_id')
+    manager_id = db.Column(db.Integer, db.ForeignKey('employee.id'), nullable=False, index=True)
+    case_id = db.Column(db.Integer, db.ForeignKey('business_case.id'), index=True)
+    contract_id = db.Column(db.Integer, db.ForeignKey('contract.id'), index=True)
+    order_id = db.Column(db.Integer, db.ForeignKey('orders.id'), index=True)
+    advance_date = db.Column(db.Date, index=True)
+    amount = db.Column(Money, default=0)
+    payee_name = db.Column(db.String(200), default='')   # 垫付收款方
+    pay_method = db.Column(db.String(20), default='bank')
+    status = db.Column(db.String(20), default='advanced', index=True)  # advanced/verified/settled/returning/closed/void
+    # 对公结算流水 ID：不建数据库外键，避免 advance ↔ fund_flow 形成循环依赖
+    settlement_flow_id = db.Column(db.Integer, index=True)
+    returned_amount = db.Column(Money, default=0)
+    return_flow_ids = db.Column(db.Text, default='[]')   # JSON 数组，返还流水 ID
+    expected_return_date = db.Column(db.Date)
+    proof = db.Column(db.Text, default='')               # 垫付/验收/结算/返还凭证说明
+    remark = db.Column(db.Text)
+
+    created_at = db.Column(db.DateTime, default=now_cn)
+    updated_at = db.Column(db.DateTime, default=now_cn, onupdate=now_cn)
+
+    partner_org = db.relationship('Customer', backref=db.backref('advances', lazy='dynamic'))
+    manager = db.relationship('Employee', foreign_keys=[manager_id])
+    case = db.relationship('BusinessCase', backref=db.backref('advances', lazy='dynamic'))
+    contract = db.relationship('Contract')
+    order = db.relationship('Order')
+    settlement_flow = db.relationship(
+        'FundFlow',
+        primaryjoin='Advance.settlement_flow_id == FundFlow.id',
+        foreign_keys='Advance.settlement_flow_id',
+        post_update=True,
+    )
+
+    @property
+    def remaining_amount(self):
+        return round(float(self.amount or 0) - float(self.returned_amount or 0), 2)
+
+    def to_dict(self):
+        status_info = _enum_info(ADVANCE_STATUS, self.status)
+        return {
+            'id': self.id,
+            'advance_no': self.advance_no,
+            'partner_org_id': self.partner_org_id,
+            'partner_org_name': self.partner_org.name if self.partner_org else '',
+            'manager_id': self.manager_id,
+            'manager_name': self.manager.name if self.manager else '',
+            'case_id': self.case_id,
+            'case_no': self.case.case_no if self.case else '',
+            'contract_id': self.contract_id,
+            'contract_no': self.contract.contract_no if self.contract else '',
+            'order_id': self.order_id,
+            'order_no': self.order.order_no if self.order else '',
+            'advance_date': self.advance_date.isoformat() if self.advance_date else None,
+            'amount': round(float(self.amount or 0), 2),
+            'payee_name': self.payee_name or '',
+            'pay_method': self.pay_method or 'bank',
+            'status': self.status,
+            'status_label': status_info.get('label', self.status),
+            'status_color': status_info.get('color', '#B45309'),
+            'settlement_flow_id': self.settlement_flow_id,
+            'settlement_flow_no': self.settlement_flow.flow_no if self.settlement_flow else '',
+            'returned_amount': round(float(self.returned_amount or 0), 2),
+            'remaining_amount': self.remaining_amount,
+            'return_flow_ids': _safe_json(self.return_flow_ids, []),
+            'expected_return_date': self.expected_return_date.isoformat() if self.expected_return_date else None,
+            'proof': self.proof or '',
+            'remark': self.remark or '',
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+class Invoice(db.Model):
+    """发票：与业务结算单/合同/订单绑定，支持红冲。"""
+    __tablename__ = 'invoice'
+
+    id = db.Column(db.Integer, primary_key=True)
+    invoice_no = db.Column(db.String(50), unique=True, nullable=False, index=True)
+    invoice_code = db.Column(db.String(50), default='')
+    invoice_type = db.Column(db.String(20), default='special')
+    invoice_date = db.Column(db.Date, index=True)
+    seller_name = db.Column(db.String(200), default='')
+    seller_credit_code = db.Column(db.String(18), default='')
+    buyer_name = db.Column(db.String(200), default='')
+    buyer_credit_code = db.Column(db.String(18), default='')
+    amount_excl_tax = db.Column(Money, default=0)
+    tax_rate = db.Column(db.Float, default=0)        # 税率（%），比率非金额
+    tax_amount = db.Column(Money, default=0)
+    total_amount = db.Column(Money, default=0)       # 价税合计
+    case_id = db.Column(db.Integer, db.ForeignKey('business_case.id'), index=True)
+    contract_id = db.Column(db.Integer, db.ForeignKey('contract.id'), index=True)
+    order_id = db.Column(db.Integer, db.ForeignKey('orders.id'), index=True)
+    status = db.Column(db.String(20), default='issued', index=True)  # issued/received/verified/red/void
+    red_offset_no = db.Column(db.String(50), default='')  # 红冲对应的原发票号
+    attachment = db.Column(db.Text, default='')
+    verified_at = db.Column(db.DateTime)
+    remark = db.Column(db.Text)
+
+    created_at = db.Column(db.DateTime, default=now_cn)
+    updated_at = db.Column(db.DateTime, default=now_cn, onupdate=now_cn)
+
+    case = db.relationship('BusinessCase', backref=db.backref('invoices', lazy='dynamic'))
+    contract = db.relationship('Contract')
+    order = db.relationship('Order')
+
+    def to_dict(self):
+        type_info = _enum_info(INVOICE_TYPES, self.invoice_type)
+        status_info = _enum_info(INVOICE_STATUS, self.status)
+        return {
+            'id': self.id,
+            'invoice_no': self.invoice_no,
+            'invoice_code': self.invoice_code or '',
+            'invoice_type': self.invoice_type,
+            'invoice_type_label': type_info['label'],
+            'invoice_date': self.invoice_date.isoformat() if self.invoice_date else None,
+            'seller_name': self.seller_name or '',
+            'seller_credit_code': self.seller_credit_code or '',
+            'buyer_name': self.buyer_name or '',
+            'buyer_credit_code': self.buyer_credit_code or '',
+            'amount_excl_tax': round(float(self.amount_excl_tax or 0), 2),
+            'tax_rate': round(float(self.tax_rate or 0), 2),
+            'tax_amount': round(float(self.tax_amount or 0), 2),
+            'total_amount': round(float(self.total_amount or 0), 2),
+            'case_id': self.case_id,
+            'case_no': self.case.case_no if self.case else '',
+            'contract_id': self.contract_id,
+            'contract_no': self.contract.contract_no if self.contract else '',
+            'order_id': self.order_id,
+            'order_no': self.order.order_no if self.order else '',
+            'status': self.status,
+            'status_label': status_info.get('label', self.status),
+            'status_color': status_info.get('color', '#0063CC'),
+            'red_offset_no': self.red_offset_no or '',
+            'attachment': self.attachment or '',
+            'verified_at': self.verified_at.isoformat() if self.verified_at else None,
+            'remark': self.remark or '',
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+class GoodsFlow(db.Model):
+    """货物流：出库 / 入库 / 物流 / 签收，签收数量不得超过出库数量。"""
+    __tablename__ = 'goods_flow'
+
+    id = db.Column(db.Integer, primary_key=True)
+    goods_no = db.Column(db.String(50), unique=True, nullable=False, index=True)
+    case_id = db.Column(db.Integer, db.ForeignKey('business_case.id'), nullable=False, index=True)
+    order_id = db.Column(db.Integer, db.ForeignKey('orders.id'), index=True)
+    contract_id = db.Column(db.Integer, db.ForeignKey('contract.id'), index=True)
+    flow_type = db.Column(db.String(20), default='outbound', index=True)  # outbound/inbound/logistics/receipt
+    doc_no = db.Column(db.String(100), default='')        # 出库单/入库单/物流单/签收单号
+    logistics_company = db.Column(db.String(100), default='')
+    tracking_no = db.Column(db.String(100), default='')
+    goods_detail = db.Column(db.Text, default='[]')       # JSON：[{name,spec,quantity,unit}]
+    quantity = db.Column(db.Integer, default=0)
+    shipped_at = db.Column(db.DateTime)
+    received_at = db.Column(db.DateTime)
+    signed_by = db.Column(db.String(100), default='')
+    status = db.Column(db.String(20), default='pending', index=True)  # pending/shipped/in_transit/received/exception
+    proof = db.Column(db.Text, default='')
+    remark = db.Column(db.Text)
+
+    created_at = db.Column(db.DateTime, default=now_cn)
+    updated_at = db.Column(db.DateTime, default=now_cn, onupdate=now_cn)
+
+    case = db.relationship('BusinessCase', backref=db.backref('goods_flows', lazy='dynamic'))
+    contract = db.relationship('Contract')
+    order = db.relationship('Order')
+
+    def to_dict(self):
+        type_info = _enum_info(GOODS_FLOW_TYPES, self.flow_type)
+        status_info = _enum_info(GOODS_FLOW_STATUS, self.status)
+        return {
+            'id': self.id,
+            'goods_no': self.goods_no,
+            'case_id': self.case_id,
+            'case_no': self.case.case_no if self.case else '',
+            'order_id': self.order_id,
+            'order_no': self.order.order_no if self.order else '',
+            'contract_id': self.contract_id,
+            'contract_no': self.contract.contract_no if self.contract else '',
+            'flow_type': self.flow_type,
+            'flow_type_label': type_info['label'],
+            'doc_no': self.doc_no or '',
+            'logistics_company': self.logistics_company or '',
+            'tracking_no': self.tracking_no or '',
+            'goods_detail': _safe_json(self.goods_detail, []),
+            'quantity': int(self.quantity or 0),
+            'shipped_at': self.shipped_at.isoformat() if self.shipped_at else None,
+            'received_at': self.received_at.isoformat() if self.received_at else None,
+            'signed_by': self.signed_by or '',
+            'status': self.status,
+            'status_label': status_info.get('label', self.status),
+            'status_color': status_info.get('color', '#B45309'),
+            'proof': self.proof or '',
+            'remark': self.remark or '',
             'created_at': self.created_at.isoformat() if self.created_at else None,
         }

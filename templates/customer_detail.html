@@ -5,7 +5,7 @@
 {% block content %}
 <div style="margin-bottom: 16px;">
     <a href="/customers" style="color: #5B6470; text-decoration: none; font-size: 14px;">
-        ← 返回客户列表
+        ← 返回合作组织
     </a>
 </div>
 
@@ -24,6 +24,17 @@
                 <button class="btn btn-sm" onclick="openCustomerModal(currentCustomerId)">编辑</button>
             </div>
             <div class="detail-section-body" id="basic-info">
+                <!-- 动态生成 -->
+            </div>
+        </div>
+
+        <!-- 联系人（该合作组织下的具体经办人，一对多） -->
+        <div class="detail-section">
+            <div class="detail-section-header">
+                <span class="detail-section-title">👥 联系人 <span id="contacts-count" style="font-size:12px;color:var(--text-muted);font-weight:400;"></span></span>
+                <button class="btn btn-sm btn-primary" onclick="openContactModal()">＋ 添加联系人</button>
+            </div>
+            <div class="detail-section-body" id="contacts-section">
                 <!-- 动态生成 -->
             </div>
         </div>
@@ -120,6 +131,18 @@
                 <button class="btn btn-sm" onclick="exportStatement()">导出 CSV</button>
             </div>
             <div class="detail-section-body" id="statement-section"></div>
+        </div>
+
+        <!-- 资金与四流（账户 / 结算单 / 发票 / 流水 / 垫付） -->
+        <div class="detail-section">
+            <div class="detail-section-header">
+                <span class="detail-section-title">🔗 往来账户与四流</span>
+                <div class="flex gap-2">
+                    <button class="btn btn-sm btn-primary" onclick="openOrgAccountModal()">＋ 新增账户</button>
+                    <a href="/accounts" class="btn btn-sm">资金结算 →</a>
+                </div>
+            </div>
+            <div class="detail-section-body" id="funds-section"></div>
         </div>
 
         <!-- 互动记录 -->

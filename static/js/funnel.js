@@ -22,7 +22,7 @@ function getAvatarColor(name) {
     if (!name) return '#5B6470';
     const colors = [
         '#D70015', '#f97316', '#B45309', '#84cc16',
-        '#1B7F3B', '#14b8a6', '#06b6d4', '#0063CC',
+        '#1B7F3B', '#14b8a6', '#06b6d4', '#0A84FF',
         '#6366f1', '#6D28D9', '#a855f7', '#ec4899',
     ];
     let hash = 0;
@@ -44,7 +44,7 @@ function formatMoney(val) {
 // 销售阶段样式映射
 const stageStyleMap = {
     lead:      { bg: 'rgba(148, 163, 184, 0.15)', color: '#5B6470', border: 'rgba(148, 163, 184, 0.3)' },
-    interest:  { bg: 'rgba(59, 130, 246, 0.15)',  color: '#0063CC', border: 'rgba(59, 130, 246, 0.3)' },
+    interest:  { bg: 'rgba(59, 130, 246, 0.15)',  color: '#0A84FF', border: 'rgba(59, 130, 246, 0.3)' },
     proposal:  { bg: 'rgba(139, 92, 246, 0.15)',  color: '#6D28D9', border: 'rgba(139, 92, 246, 0.3)' },
     quotation: { bg: 'rgba(245, 158, 11, 0.15)',  color: '#B45309', border: 'rgba(245, 158, 11, 0.3)' },
     won:       { bg: 'rgba(16, 185, 129, 0.15)',  color: '#1B7F3B', border: 'rgba(16, 185, 129, 0.3)' },

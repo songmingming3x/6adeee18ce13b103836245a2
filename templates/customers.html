@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% block title %}客户列表 - CRM{% endblock %}
+{% block title %}合作组织 - CRM{% endblock %}
 
 {% block content %}
 <div class="page-header">
     <div>
-        <h1 class="page-title">客户列表</h1>
-        <p class="page-subtitle">管理所有客户信息和关系网络</p>
+        <h1 class="page-title">🏢 合作组织</h1>
+        <p class="page-subtitle">以公司为主体管理档案，每家组织下可维护多个联系人、往来账户、订单与合同</p>
     </div>
     <div class="flex gap-2">
         <div class="view-toggle">
@@ -17,8 +17,47 @@
             </button>
         </div>
         <button class="btn btn-primary" onclick="openCustomerModal()">
-            <span>+</span> 新建客户
+            <span>+</span> 新建合作组织
         </button>
+    </div>
+</div>
+
+<!-- 会员概览（可折叠）：会员能力已并入合作组织 -->
+<div class="card" style="margin-bottom: 18px;">
+    <div class="card-header" style="cursor: pointer;" onclick="toggleMemberOverview()">
+        <span class="card-title">💳 会员概览</span>
+        <span class="card-sub" id="member-overview-hint">加载中...</span>
+        <span id="member-overview-arrow" style="margin-left: auto; color: var(--text-muted); font-size: 13px;">▸</span>
+    </div>
+    <div class="card-body hidden" id="member-overview-body"
+         style="border-top: 1px solid var(--border-color, #e5e7eb); padding-top: 16px;">
+        <div class="kpi-grid" style="grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px;">
+            <div class="kpi-card">
+                <div class="kpi-icon">👥</div>
+                <div class="kpi-value" id="mo-total">0</div>
+                <div class="kpi-label">会员总数</div>
+                <div class="kpi-sub" id="mo-active">正常 0 / 冻结 0</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-icon">📈</div>
+                <div class="kpi-value" id="mo-growth">¥0</div>
+                <div class="kpi-label">会员近 12 个月采购</div>
+                <div class="kpi-sub" id="mo-growth-window">滚动 12 个月</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-icon">✨</div>
+                <div class="kpi-value" id="mo-points">0</div>
+                <div class="kpi-label">积分池</div>
+                <div class="kpi-sub" id="mo-points-value">可抵货款 ¥0.00</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-icon">🎯</div>
+                <div class="kpi-value" id="mo-attention">0</div>
+                <div class="kpi-label">待营销会员</div>
+                <div class="kpi-sub" id="mo-attention-sub">沉睡 0 · 流失 0</div>
+            </div>
+        </div>
+        <div class="segment-grid" id="member-segment-grid"></div>
     </div>
 </div>
 
@@ -29,6 +68,14 @@
         <input type="text" class="search-input" id="search-input"
                placeholder="搜索姓名、公司、邮箱、电话..." oninput="debounceSearch()">
     </div>
+    <select class="filter-select" id="filter-member" onchange="onMemberFilterChange()">
+        <option value="">全部客户</option>
+        <option value="1">仅会员</option>
+        <option value="0">仅非会员</option>
+    </select>
+    <select class="filter-select" id="filter-member-level" onchange="onMemberFilterChange()">
+        <option value="">全部会员等级</option>
+    </select>
     <select class="filter-select" id="filter-tag" onchange="loadCustomers()">
         <option value="">全部标签</option>
     </select>
@@ -51,6 +98,8 @@
         <option value="created_at_desc">最近创建</option>
         <option value="name_asc">按姓名 A-Z</option>
         <option value="priority_desc">按优先级</option>
+        <option value="member_balance_desc">按会员余额</option>
+        <option value="member_growth_desc">按近 12 月采购</option>
     </select>
 </div>
 
@@ -68,11 +117,12 @@
             <table>
                 <thead>
                     <tr>
-                        <th>姓名</th>
+                        <th>组织 / 联系人</th>
                         <th>公司</th>
                         <th>统一社会信用代码</th>
                         <th>联系方式</th>
                         <th>销售阶段</th>
+                        <th>会员</th>
                         <th>标签</th>
                         <th>优先级</th>
                         <th>操作</th>

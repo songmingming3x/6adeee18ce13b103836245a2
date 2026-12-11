@@ -5,193 +5,247 @@
 <div class="page-header">
     <div>
         <h1 class="page-title">资金账户</h1>
-        <p class="page-subtitle">本公司各账户余额 · 与客户/货源方的往来流水</p>
+        <p class="page-subtitle">客户即合作主体 · 账户 / 结算单 / 发票 / 资金 / 物流全部挂在客户名下</p>
     </div>
-    <div style="display:flex; gap:8px;">
-        <button class="btn" onclick="openAccountModal()">＋ 新增账户</button>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button class="btn" onclick="openOrgModal()">＋ 合作客户</button>
+        <button class="btn" onclick="openCaseModal()">＋ 结算单</button>
         <button class="btn btn-primary" onclick="openFlowModal('in')">＋ 记一笔</button>
     </div>
 </div>
 
-<!-- 本公司账户 -->
-<div class="acct-section-head">
-    <span class="acct-section-title">本公司账户</span>
-    <span class="acct-section-sub" id="own-account-hint"></span>
-</div>
-<div class="acct-grid" id="own-accounts">
-    <div class="acct-skeleton"></div>
-    <div class="acct-skeleton"></div>
-</div>
-
-<!-- 外部公司账户 -->
-<div class="acct-section-head" style="margin-top: 26px;">
-    <span class="acct-section-title">外部公司账户</span>
-    <span class="acct-section-sub">客户公司 / 货源公司，公户或私户</span>
-</div>
-<div class="acct-grid" id="external-accounts"></div>
-
-<!-- 流水 -->
-<div class="card" style="margin-top: 24px;">
-    <div class="card-header" style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
-        <span class="card-title" style="margin:0;">往来流水</span>
-        <span class="acct-section-sub" id="flow-summary"></span>
-        <div style="margin-left:auto; display:flex; gap:8px; align-items:center;">
-            <input type="date" class="form-input" id="flow-date-from" style="width:140px;" onchange="loadFlows(1)">
-            <span style="color:var(--text-tertiary);">~</span>
-            <input type="date" class="form-input" id="flow-date-to" style="width:140px;" onchange="loadFlows(1)">
-            <select class="form-select" id="flow-account-filter" style="width:170px;" onchange="loadFlows(1)"></select>
-            <select class="form-select" id="flow-direction-filter" style="width:120px;" onchange="loadFlows(1)">
-                <option value="">全部类型</option>
-                <option value="in">收款</option>
-                <option value="out">付款</option>
-                <option value="internal">内部调拨</option>
-            </select>
-            <button class="btn btn-sm" onclick="exportFlowsCsv()">导出 CSV</button>
-        </div>
-    </div>
-    <div class="card-body" style="padding-top: 8px;">
-        <div class="table-container">
-            <table class="data-table">
-                <thead>
-                    <tr>
-                        <th>日期</th>
-                        <th>类型</th>
-                        <th>资金流向</th>
-                        <th style="text-align:right;">金额</th>
-                        <th>分类</th>
-                        <th>方式</th>
-                        <th>备注</th>
-                        <th style="text-align:right;">操作</th>
-                    </tr>
-                </thead>
-                <tbody id="flow-table-body"></tbody>
-            </table>
-        </div>
-        <div id="flow-pagination" class="pagination" style="margin-top: 12px;"></div>
-    </div>
+<!-- 概览 -->
+<div class="fund-kpi" id="fund-kpi">
+    <div class="fund-kpi-card"><span class="fund-kpi-label">本公司账户余额</span><strong class="fund-kpi-value" id="kpi-own">¥0.00</strong><span class="fund-kpi-sub" id="kpi-accounts">—</span></div>
+    <div class="fund-kpi-card"><span class="fund-kpi-label">本月对公收款</span><strong class="fund-kpi-value" id="kpi-in">¥0.00</strong><span class="fund-kpi-sub">对公货款 · 不含垫付</span></div>
+    <div class="fund-kpi-card"><span class="fund-kpi-label">本月对公付款</span><strong class="fund-kpi-value" id="kpi-out">¥0.00</strong><span class="fund-kpi-sub">对公货款 · 不含返还</span></div>
+    <div class="fund-kpi-card"><span class="fund-kpi-label">待完成结算单</span><strong class="fund-kpi-value" id="kpi-pending">0</strong><span class="fund-kpi-sub" id="kpi-cases">共 0 张</span></div>
+    <div class="fund-kpi-card"><span class="fund-kpi-label">未勾对流水</span><strong class="fund-kpi-value" id="kpi-unmatched">0</strong><span class="fund-kpi-sub">归档前必须勾对</span></div>
+    <div class="fund-kpi-card"><span class="fund-kpi-label">未结清垫付</span><strong class="fund-kpi-value" id="kpi-advance">¥0.00</strong><span class="fund-kpi-sub" id="kpi-advance-count">0 笔</span></div>
 </div>
 
-<!-- 账户弹窗 -->
-<div id="account-modal" class="modal-overlay hidden" onclick="if(event.target===this) closeAccountModal()">
-    <div class="modal" style="max-width: 520px;">
-        <div class="modal-header">
-            <h3 id="account-modal-title">新增账户</h3>
-            <button class="modal-close" onclick="closeAccountModal()">✕</button>
-        </div>
-        <div class="modal-body">
-            <div class="form-group">
-                <label class="form-label">账户归属</label>
-                <div class="pos-segmented" id="account-kind-seg">
-                    <button class="seg active" data-kind="own" onclick="setAccountKind('own')">本公司</button>
-                    <button class="seg" data-kind="external" onclick="setAccountKind('external')">外部公司</button>
-                </div>
-            </div>
-            <div class="form-group">
-                <label class="form-label">账户名称 *</label>
-                <input type="text" class="form-input" id="acct-name" placeholder="如：平安银行 5997 / 微信收款">
-            </div>
-            <div class="form-group" id="acct-company-wrap">
-                <label class="form-label">公司名称</label>
-                <input type="text" class="form-input" id="acct-company" placeholder="外部账户对应的公司">
-            </div>
-            <div class="form-row">
-                <div class="form-group">
-                    <label class="form-label">账户性质</label>
-                    <select class="form-select" id="acct-holder">
-                        <option value="company">对公账户</option>
-                        <option value="personal">私人账户</option>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label class="form-label">开户行</label>
-                    <input type="text" class="form-input" id="acct-bank">
-                </div>
-            </div>
-            <div class="form-row">
-                <div class="form-group">
-                    <label class="form-label">账号 / 卡号</label>
-                    <input type="text" class="form-input" id="acct-no">
-                </div>
-                <div class="form-group" id="acct-opening-wrap">
-                    <label class="form-label">期初余额</label>
-                    <input type="number" class="form-input" id="acct-opening" step="0.01" value="0">
-                </div>
-            </div>
-            <div class="form-group">
-                <label class="form-label">备注</label>
-                <input type="text" class="form-input" id="acct-notes">
-            </div>
-        </div>
-        <div class="modal-footer">
-            <button class="btn" onclick="closeAccountModal()">取消</button>
-            <button class="btn btn-primary" onclick="saveAccount()">保存</button>
-        </div>
-    </div>
+<!-- Tab -->
+<div class="fund-tabs" id="fund-tabs">
+    <button class="fund-tab active" data-tab="overview" onclick="switchFundTab('overview')">概览</button>
+    <button class="fund-tab" data-tab="orgs" onclick="switchFundTab('orgs')">合作客户</button>
+    <button class="fund-tab" data-tab="accounts" onclick="switchFundTab('accounts')">对公账户</button>
+    <button class="fund-tab" data-tab="cases" onclick="switchFundTab('cases')">业务结算单</button>
+    <button class="fund-tab" data-tab="flows" onclick="switchFundTab('flows')">资金流水</button>
+    <button class="fund-tab" data-tab="invoices" onclick="switchFundTab('invoices')">发票</button>
+    <button class="fund-tab" data-tab="advances" onclick="switchFundTab('advances')">垫付</button>
+    <button class="fund-tab" data-tab="goods" onclick="switchFundTab('goods')">货物流</button>
 </div>
 
-<!-- 流水弹窗 -->
-<div id="flow-modal" class="modal-overlay hidden" onclick="if(event.target===this) closeFlowModal()">
-    <div class="modal" style="max-width: 560px;">
-        <div class="modal-header">
-            <h3 id="flow-modal-title">记一笔</h3>
-            <button class="modal-close" onclick="closeFlowModal()">✕</button>
+<!-- 概览 -->
+<section class="fund-panel active" id="panel-overview">
+    <div class="fund-two-col">
+        <div class="card">
+            <div class="card-header"><span class="card-title">待补四流的结算单</span></div>
+            <div class="card-body" id="overview-pending"></div>
         </div>
-        <div class="modal-body">
-            <div class="form-group">
-                <div class="pos-segmented" id="flow-direction-seg">
-                    <button class="seg active" data-dir="in" onclick="setFlowDirection('in')">收款</button>
-                    <button class="seg" data-dir="out" onclick="setFlowDirection('out')">付款</button>
-                    <button class="seg" data-dir="internal" onclick="setFlowDirection('internal')">内部调拨</button>
-                </div>
-                <p class="form-hint" id="flow-direction-hint"></p>
-            </div>
-            <div class="form-row">
-                <div class="form-group">
-                    <label class="form-label">日期</label>
-                    <input type="date" class="form-input" id="flow-date">
-                </div>
-                <div class="form-group">
-                    <label class="form-label">金额 *</label>
-                    <input type="number" class="form-input" id="flow-amount" step="0.01" min="0" placeholder="0.00">
-                </div>
-            </div>
-            <div class="form-row">
-                <div class="form-group">
-                    <label class="form-label" id="flow-from-label">本公司账户</label>
-                    <select class="form-select" id="flow-from"></select>
-                </div>
-                <div class="form-group">
-                    <label class="form-label" id="flow-to-label">对方账户</label>
-                    <select class="form-select" id="flow-to"></select>
-                </div>
-            </div>
-            <div class="form-row">
-                <div class="form-group">
-                    <label class="form-label">分类</label>
-                    <select class="form-select" id="flow-category"></select>
-                </div>
-                <div class="form-group">
-                    <label class="form-label">方式</label>
-                    <select class="form-select" id="flow-method"></select>
-                </div>
-            </div>
-            <div class="form-row">
-                <div class="form-group">
-                    <label class="form-label">对方单号</label>
-                    <input type="text" class="form-input" id="flow-ref" placeholder="选填">
-                </div>
-                <div class="form-group">
-                    <label class="form-label">备注</label>
-                    <input type="text" class="form-input" id="flow-note" placeholder="选填">
-                </div>
-            </div>
-        </div>
-        <div class="modal-footer">
-            <button class="btn" onclick="closeFlowModal()">取消</button>
-            <button class="btn btn-primary" onclick="saveFlow()">保存</button>
+        <div class="card">
+            <div class="card-header"><span class="card-title">最近资金流水</span><button class="btn btn-sm" onclick="switchFundTab('flows')">查看全部</button></div>
+            <div class="card-body" id="overview-flows"></div>
         </div>
     </div>
-</div>
+</section>
+
+<!-- 合作客户 -->
+<section class="fund-panel" id="panel-orgs">
+    <div class="card">
+        <div class="card-header fund-toolbar">
+            <span class="card-title">合作客户</span>
+            <div class="fund-toolbar-actions">
+                <input class="form-input" id="org-keyword" placeholder="名称 / 信用代码" style="width:200px;" onkeydown="if(event.key==='Enter') loadOrgs(1)">
+                <select class="form-select" id="org-type-filter" style="width:140px;" onchange="loadOrgs(1)">
+                    <option value="">全部类型</option>
+                </select>
+                <button class="btn btn-sm" onclick="loadOrgs(1)">查询</button>
+                <button class="btn btn-sm btn-primary" onclick="openOrgModal()">＋ 新增</button>
+            </div>
+        </div>
+        <div class="card-body">
+            <div class="table-container">
+                <table class="data-table">
+                    <thead><tr>
+                        <th>组织编号</th><th>名称</th><th>统一社会信用代码</th><th>类型</th>
+                        <th>客户经理</th><th>账户</th><th>结算单</th><th>状态</th><th style="text-align:right;">操作</th>
+                    </tr></thead>
+                    <tbody id="org-table-body"></tbody>
+                </table>
+            </div>
+            <div class="pagination" id="org-pagination"></div>
+        </div>
+    </div>
+</section>
+
+<!-- 对公账户 -->
+<section class="fund-panel" id="panel-accounts">
+    <div class="acct-section-head">
+        <span class="acct-section-title">本公司账户</span>
+        <span class="acct-section-sub" id="own-account-hint"></span>
+    </div>
+    <div class="acct-grid" id="own-accounts"></div>
+
+    <div class="acct-section-head" style="margin-top:24px;">
+        <span class="acct-section-title">客户账户</span>
+        <span class="acct-section-sub">一个客户可维护多个对公/私人账户</span>
+        <button class="btn btn-sm" style="margin-left:auto;" onclick="openAccountModal()">＋ 新增账户</button>
+    </div>
+    <div class="table-container card" style="padding:0;">
+        <table class="data-table">
+            <thead><tr>
+                <th>客户</th><th>账户名称</th><th>性质</th><th>开户行</th><th>账号</th>
+                <th>默认</th><th>状态</th><th style="text-align:right;">操作</th>
+            </tr></thead>
+            <tbody id="external-account-body"></tbody>
+        </table>
+    </div>
+</section>
+
+<!-- 业务结算单 -->
+<section class="fund-panel" id="panel-cases">
+    <div class="card">
+        <div class="card-header fund-toolbar">
+            <span class="card-title">业务结算单</span>
+            <div class="fund-toolbar-actions">
+                <input class="form-input" id="case-keyword" placeholder="结算单号 / 客户" style="width:200px;" onkeydown="if(event.key==='Enter') loadCases(1)">
+                <select class="form-select" id="case-status-filter" style="width:130px;" onchange="loadCases(1)"><option value="">全部状态</option></select>
+                <select class="form-select" id="case-flow-filter" style="width:130px;" onchange="loadCases(1)">
+                    <option value="">全部四流</option><option value="incomplete">四流未齐</option><option value="complete">四流齐全</option>
+                </select>
+                <button class="btn btn-sm" onclick="loadCases(1)">查询</button>
+                <button class="btn btn-sm btn-primary" onclick="openCaseModal()">＋ 新增</button>
+            </div>
+        </div>
+        <div class="card-body">
+            <div class="table-container">
+                <table class="data-table">
+                    <thead><tr>
+                        <th>结算单号</th><th>客户</th><th>合同 / 订单</th><th>客户经理</th>
+                        <th style="text-align:right;">金额</th><th>四流</th><th>状态</th><th style="text-align:right;">操作</th>
+                    </tr></thead>
+                    <tbody id="case-table-body"></tbody>
+                </table>
+            </div>
+            <div class="pagination" id="case-pagination"></div>
+        </div>
+    </div>
+</section>
+
+<!-- 资金流水 -->
+<section class="fund-panel" id="panel-flows">
+    <div class="card">
+        <div class="card-header fund-toolbar">
+            <span class="card-title">资金流水</span>
+            <span class="acct-section-sub" id="flow-summary"></span>
+            <div class="fund-toolbar-actions">
+                <input type="date" class="form-input" id="flow-date-from" style="width:135px;" onchange="loadFlows(1)">
+                <input type="date" class="form-input" id="flow-date-to" style="width:135px;" onchange="loadFlows(1)">
+                <select class="form-select" id="flow-type-filter" style="width:120px;" onchange="loadFlows(1)"><option value="">全部资金类型</option></select>
+                <select class="form-select" id="flow-status-filter" style="width:120px;" onchange="loadFlows(1)"><option value="">全部状态</option></select>
+                <input class="form-input" id="flow-keyword" placeholder="流水号 / 银行流水号 / 对方" style="width:200px;" onkeydown="if(event.key==='Enter') loadFlows(1)">
+                <button class="btn btn-sm" onclick="loadFlows(1)">查询</button>
+                <button class="btn btn-sm btn-primary" onclick="openFlowModal('in')">＋ 记一笔</button>
+            </div>
+        </div>
+        <div class="card-body" style="padding-top:8px;">
+            <div class="table-container">
+                <table class="data-table">
+                    <thead><tr>
+                        <th>日期</th><th>类型</th><th>资金流向</th><th style="text-align:right;">金额</th>
+                        <th>结算单</th><th>银行流水号</th><th>状态</th><th>勾对</th><th style="text-align:right;">操作</th>
+                    </tr></thead>
+                    <tbody id="flow-table-body"></tbody>
+                </table>
+            </div>
+            <div class="pagination" id="flow-pagination"></div>
+        </div>
+    </div>
+</section>
+
+<!-- 发票 -->
+<section class="fund-panel" id="panel-invoices">
+    <div class="card">
+        <div class="card-header fund-toolbar">
+            <span class="card-title">发票台账</span>
+            <div class="fund-toolbar-actions">
+                <input class="form-input" id="invoice-keyword" placeholder="发票号 / 购销方" style="width:200px;" onkeydown="if(event.key==='Enter') loadInvoices(1)">
+                <select class="form-select" id="invoice-status-filter" style="width:130px;" onchange="loadInvoices(1)"><option value="">全部状态</option></select>
+                <button class="btn btn-sm" onclick="loadInvoices(1)">查询</button>
+                <button class="btn btn-sm btn-primary" onclick="openInvoiceModal()">＋ 新增发票</button>
+            </div>
+        </div>
+        <div class="card-body">
+            <div class="table-container">
+                <table class="data-table">
+                    <thead><tr>
+                        <th>开票日期</th><th>发票号码</th><th>类型</th><th>销售方</th><th>购买方</th>
+                        <th style="text-align:right;">价税合计</th><th>结算单</th><th>状态</th><th style="text-align:right;">操作</th>
+                    </tr></thead>
+                    <tbody id="invoice-table-body"></tbody>
+                </table>
+            </div>
+            <div class="pagination" id="invoice-pagination"></div>
+        </div>
+    </div>
+</section>
+
+<!-- 垫付 -->
+<section class="fund-panel" id="panel-advances">
+    <div class="card">
+        <div class="card-header fund-toolbar">
+            <span class="card-title">个人垫付台账</span>
+            <span class="acct-section-sub" id="advance-summary"></span>
+            <div class="fund-toolbar-actions">
+                <input class="form-input" id="advance-keyword" placeholder="垫付单号 / 收款方" style="width:180px;" onkeydown="if(event.key==='Enter') loadAdvances(1)">
+                <select class="form-select" id="advance-status-filter" style="width:130px;" onchange="loadAdvances(1)"><option value="">全部状态</option></select>
+                <button class="btn btn-sm" onclick="loadAdvances(1)">查询</button>
+                <button class="btn btn-sm btn-primary" onclick="openAdvanceModal()">＋ 登记垫付</button>
+            </div>
+        </div>
+        <div class="card-body">
+            <div class="table-container">
+                <table class="data-table">
+                    <thead><tr>
+                        <th>垫付单号</th><th>客户</th><th>客户经理</th><th>垫付日期</th>
+                        <th style="text-align:right;">垫付金额</th><th style="text-align:right;">已返还</th>
+                        <th>对公结算流水</th><th>状态</th><th style="text-align:right;">操作</th>
+                    </tr></thead>
+                    <tbody id="advance-table-body"></tbody>
+                </table>
+            </div>
+            <div class="pagination" id="advance-pagination"></div>
+        </div>
+    </div>
+</section>
+
+<!-- 货物流 -->
+<section class="fund-panel" id="panel-goods">
+    <div class="card">
+        <div class="card-header fund-toolbar">
+            <span class="card-title">货物流</span>
+            <div class="fund-toolbar-actions">
+                <input class="form-input" id="goods-keyword" placeholder="单据号 / 物流单号" style="width:180px;" onkeydown="if(event.key==='Enter') loadGoods(1)">
+                <select class="form-select" id="goods-type-filter" style="width:130px;" onchange="loadGoods(1)"><option value="">全部类型</option></select>
+                <button class="btn btn-sm" onclick="loadGoods(1)">查询</button>
+                <button class="btn btn-sm btn-primary" onclick="openGoodsModal()">＋ 新增货物流</button>
+            </div>
+        </div>
+        <div class="card-body">
+            <div class="table-container">
+                <table class="data-table">
+                    <thead><tr>
+                        <th>编号</th><th>类型</th><th>结算单</th><th>单据号</th><th>物流</th>
+                        <th>数量</th><th>发货 / 签收</th><th>状态</th><th style="text-align:right;">操作</th>
+                    </tr></thead>
+                    <tbody id="goods-table-body"></tbody>
+                </table>
+            </div>
+            <div class="pagination" id="goods-pagination"></div>
+        </div>
+    </div>
+</section>
 {% endblock %}
 
 {% block scripts %}
