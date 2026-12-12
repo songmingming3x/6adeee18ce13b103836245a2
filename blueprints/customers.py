@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta
 from flask import Blueprint, jsonify, request
 from sqlalchemy.orm import selectinload
-from models import Account, Advance, BusinessCase, Career, Contact, CONTACT_ROLES, Contract, Customer, CustomerPrice, CustomerProfile, FundFlow, GoodsFlow, Interaction, Invoice, MEMBER_GROWTH_WINDOW_DAYS, Member, Order, OrderItem, Payment, Product, RADAR_METRICS, RELATIONSHIP_TYPES, Relationship, ReturnItem, Shipment, Tag, TrackingEvent, db, now_cn
+from models import Account, Advance, BusinessCase, Career, Contact, CONTACT_ROLES, Contract, Customer, CustomerPrice, CustomerProfile, FundFlow, GoodsFlow, Interaction, Invoice, MEMBER_GROWTH_WINDOW_DAYS, Member, Order, OrderItem, Payment, PROFILE_GRADES, Product, RADAR_METRICS, RELATIONSHIP_TYPES, Relationship, ReturnItem, Shipment, Tag, TrackingEvent, db, now_cn
 from blueprints.common import SALES_STAGES, _name_pinyin_key, _parse_amount, _sync_shipment_case
 
 bp = Blueprint('customers', __name__)
@@ -643,6 +643,7 @@ def get_customer_profile(customer_id):
     return jsonify({
         'profile': profile.to_dict(),
         'metrics': RADAR_METRICS,
+        'grades': PROFILE_GRADES,
     })
 
 
@@ -663,6 +664,18 @@ def update_customer_profile(customer_id):
         if key in data:
             val = max(1, min(10, int(data[key])))
             setattr(profile, key, val)
+
+    # 综合评级：传 A-F 则手动锁定；传空/'auto' 则清除锁定、恢复按指标自动算
+    if 'grade' in data:
+        raw_grade = str(data.get('grade') or '').strip().upper()
+        valid_keys = {g['key'] for g in PROFILE_GRADES}
+        if raw_grade in valid_keys:
+            profile.grade = raw_grade
+            profile.grade_locked = True
+        elif raw_grade in ('', 'AUTO', '自动'):
+            profile.grade = ''
+            profile.grade_locked = False
+        # 其它非法值忽略，保持原状
 
     # 更新策略文本
     if 'strategy' in data:

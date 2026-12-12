@@ -6,6 +6,7 @@
     <meta name="color-scheme" content="light dark">
     <title>{% block title %}客户关系管理系统{% endblock %}</title>
     <link rel="stylesheet" href="{{ asset('css/style.css') }}">
+    {% block styles %}{% endblock %}
 
     <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
@@ -99,6 +100,10 @@
                 <a href="/accounts" data-spa-link class="nav-item {% if active_page == 'accounts' %}active{% endif %}" title="资金账户 · 四流合一（结算单/发票/资金/货物流）">
                     <span class="nav-icon">🏦</span>
                     <span>资金结算</span>
+                </a>
+                <a href="/funds/dashboard" data-spa-link class="nav-item {% if active_page == 'funds-dashboard' %}active{% endif %}" title="资金看板 · 月度 / 季度 / 年度 / 合作组织穿透">
+                    <span class="nav-icon">▦</span>
+                    <span>资金看板</span>
                 </a>
                 {% endif %}
                 {% if can_access('team') %}

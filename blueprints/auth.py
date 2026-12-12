@@ -43,6 +43,7 @@ PAGE_MODULES = {
     'pages.team_page': 'team',
     'pages.finance_page': 'finance',
     'pages.accounts_page': 'accounts',
+    'pages.funds_dashboard_page': 'accounts',
     'pages.tags_page': 'tags',
     'pages.funnel_page': 'funnel',
     'pages.shipments_page': 'shipments',

@@ -73,10 +73,11 @@
         <!-- 客户画像 - 雷达图 -->
         <div class="detail-section">
             <div class="detail-section-header">
-                <span class="detail-section-title">📡 人物画像</span>
+                <span class="detail-section-title">📡 人物画像 <span id="profile-grade-badge"></span></span>
                 <button class="btn btn-sm btn-primary" onclick="openProfileModal()">✏️ 编辑画像</button>
             </div>
             <div class="detail-section-body">
+                <div id="profile-grade-banner" style="margin-bottom: 16px;"></div>
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start;">
                     <div style="position: relative;">
                         <canvas id="radar-canvas" width="400" height="400" style="width: 100%; max-width: 400px; display: block; margin: 0 auto;"></canvas>

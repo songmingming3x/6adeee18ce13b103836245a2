@@ -333,6 +333,10 @@ class CustomerProfile(db.Model):
     tech_awareness = db.Column(db.Integer, default=5)     # 技术认知
     urgency = db.Column(db.Integer, default=3)            # 紧迫程度
 
+    # 综合评级（A-F，A 最高 F 最低；由八项指标自动算，可手动锁定覆盖）
+    grade = db.Column(db.String(2), default='', index=True)        # A/B/C/D/E/F，空=按指标自动算
+    grade_locked = db.Column(db.Boolean, default=False)            # 手动锁定等级后不再自动变
+
     # 应对策略
     strategy = db.Column(db.Text, default='')  # 应对策略/沟通技巧
     strengths = db.Column(db.Text, default='')  # 这个人的优势/特点
@@ -356,12 +360,48 @@ class CustomerProfile(db.Model):
             'budget': self.budget,
             'tech_awareness': self.tech_awareness,
             'urgency': self.urgency,
+            'grade': self.effective_grade,
+            'grade_manual': bool(self.grade_locked and self.grade),
+            'grade_info': get_profile_grade(self.effective_grade),
+            'score': round(self.computed_score, 2),
             'strategy': self.strategy,
             'strengths': self.strengths,
             'weaknesses': self.weaknesses,
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'updated_at': self.updated_at.isoformat() if self.updated_at else None,
         }
+
+    @property
+    def computed_score(self):
+        """按八项雷达指标加权算综合分（1-10）。权重体现对成交的影响。"""
+        weights = {
+            'decision_power': 1.3,    # 决策力：能不能拍板
+            'willingness': 1.3,       # 合作意愿
+            'budget': 1.2,            # 预算能力
+            'influence': 1.0,
+            'professionalism': 0.9,
+            'relationship_closeness': 0.9,
+            'urgency': 1.0,
+            'tech_awareness': 0.8,
+        }
+        total_w = 0.0
+        total = 0.0
+        for key, w in weights.items():
+            total += (getattr(self, key, 5) or 5) * w
+            total_w += w
+        return total / total_w if total_w else 5.0
+
+    @property
+    def computed_grade(self):
+        """按综合分自动映射等级（A 最高 F 最低）。"""
+        return grade_from_score(self.computed_score)['key']
+
+    @property
+    def effective_grade(self):
+        """当前生效等级：手动锁定优先，否则按指标自动算。"""
+        if self.grade_locked and self.grade:
+            return self.grade
+        return self.computed_grade
 
 
 # 雷达图指标定义
@@ -375,6 +415,49 @@ RADAR_METRICS = [
     {'key': 'willingness', 'label': '合作意愿', 'icon': '🤝', 'color': '#0071A8'},
     {'key': 'relationship_closeness', 'label': '关系紧密度', 'icon': '❤️', 'color': '#A21CAF'},
 ]
+
+# 人物画像综合评级：A 最高、F 最低，顺序递减；由八项指标算出，可手动锁定。
+# min_score 为该档综合分下限（含）。颜色由暖到冷体现等级递减。
+PROFILE_GRADES = [
+    {'key': 'A', 'name': 'A 级 · 核心客户', 'min_score': 8.5, 'color': '#C8102E',
+     'desc': '决策力、意愿、预算俱佳，重点维护对象',
+     'advice': '高层对接，优先资源与年度框架协议，绑定长期合作'},
+    {'key': 'B', 'name': 'B 级 · 重点客户', 'min_score': 7.2, 'color': '#D85A30',
+     'desc': '整体优质，个别维度待提升',
+     'advice': '固定节奏回访，补齐短板维度，争取升级 A 级'},
+    {'key': 'C', 'name': 'C 级 · 潜力客户', 'min_score': 6.0, 'color': '#BA7517',
+     'desc': '基础良好，仍有成长空间',
+     'advice': '按计划跟进，用案例培养需求，观察决策链'},
+    {'key': 'D', 'name': 'D 级 · 普通客户', 'min_score': 4.8, 'color': '#3B6D11',
+     'desc': '各项中等，合作意愿一般',
+     'advice': '标准化跟进，控制投入，等待明确信号再加码'},
+    {'key': 'E', 'name': 'E 级 · 观察客户', 'min_score': 3.6, 'color': '#5F5E5A',
+     'desc': '意愿或预算偏低，成交概率不高',
+     'advice': '低成本触达，不投入专属资源，季度复盘一次'},
+    {'key': 'F', 'name': 'F 级 · 低效客户', 'min_score': 0.0, 'color': '#888780',
+     'desc': '多项指标偏低，短期难成交',
+     'advice': '维持最低限度联系，列入长尾池定期筛选'},
+]
+
+
+def get_profile_grade(key):
+    """按 key 取画像等级配置，非法 key 回退到最低档 F。"""
+    for item in PROFILE_GRADES:
+        if item['key'] == key:
+            return item
+    return PROFILE_GRADES[-1]
+
+
+def grade_from_score(score):
+    """按综合分（1-10）映射画像等级，A 最高 F 最低。"""
+    try:
+        s = float(score)
+    except (TypeError, ValueError):
+        s = 5.0
+    for item in PROFILE_GRADES:
+        if s >= item['min_score']:
+            return item
+    return PROFILE_GRADES[-1]
 
 
 # 物流状态定义

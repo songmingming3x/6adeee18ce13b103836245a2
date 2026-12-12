@@ -22,6 +22,7 @@ const SpaRouter = (() => {
         '/team': 'initTeamPage',
         '/finance': 'initFinancePage',
         '/accounts': 'initAccountsPage',
+        '/funds/dashboard': 'initFundsDashboardPage',
         '/operation-logs': 'initOperationLogsPage',
         '/users': 'initUsersPage',
     };

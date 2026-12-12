@@ -6730,3 +6730,109 @@ tr:hover td { background: rgba(120, 120, 128, 0.06); }
 
 
 
+
+/* ============================================================
+   ========== 毛玻璃质感增强层（Glassmorphism Overlay） ==========
+   说明：本段置于文件末尾，覆盖前面迭代留下的「实心卡片 / 关闭模糊」。
+        只调整表面质感（背景、模糊、描边），不改动任何字体/字号/文字颜色。
+   ============================================================ */
+
+:root {
+    /* 玻璃模糊：饱和度收敛到 150%，减少色散带来的糊感 */
+    --glass-blur: blur(22px) saturate(150%);
+    --glass-blur-strong: blur(32px) saturate(150%);
+    /* 玻璃表面：半透明，让背景光晕透出来 */
+    --glass-bg: rgba(255, 255, 255, 0.58);
+    --glass-bg-strong: rgba(255, 255, 255, 0.72);
+    --glass-border: rgba(255, 255, 255, 0.75);
+    --glass-bg-card: rgba(255, 255, 255, 0.62);
+}
+
+/* 壁纸：柔和光晕，降低浓度，避免透玻璃发脏 */
+body {
+    background-color: #eef1f6;
+    background-image:
+        radial-gradient(900px 640px at 10% -10%, rgba(10, 132, 255, 0.13), transparent 62%),
+        radial-gradient(820px 600px at 96% 0%, rgba(175, 82, 222, 0.10), transparent 60%),
+        radial-gradient(1000px 720px at 55% 110%, rgba(48, 176, 199, 0.12), transparent 64%);
+    background-attachment: fixed;
+}
+
+/* 侧边栏：磨砂玻璃 */
+.sidebar {
+    background: var(--glass-bg-strong);
+    -webkit-backdrop-filter: var(--glass-blur-strong);
+    backdrop-filter: var(--glass-blur-strong);
+    border-right: 1px solid var(--glass-border);
+}
+
+/* 主内容区透明，露出底层壁纸 */
+.app-container,
+.main-content {
+    background: transparent;
+}
+
+/* 卡片 / 面板 / KPI / 详情区块：统一玻璃质感 */
+.card, .panel, .kpi-card, .dash-strip, .stat-card,
+.fund-kpi-card, .acct-card, .member-card, .member-detail-head,
+.customer-card, .contract-card, .employee-card, .org-employee-card,
+.tag-card, .data-card, .career-timeline-card, .detail-section,
+.table-container, .pos-topbar, .pos-right, .pos-product-card {
+    background: var(--glass-bg-card);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-border);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.06);
+}
+
+/* 弹窗：更厚的玻璃，保证文字可读性（字体不变） */
+.modal {
+    background: var(--glass-bg-strong);
+    -webkit-backdrop-filter: var(--glass-blur-strong);
+    backdrop-filter: var(--glass-blur-strong);
+    border: 1px solid var(--glass-border);
+}
+.modal-overlay {
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+}
+
+/* 表单控件：浅玻璃底，输入更清晰 */
+.form-input, .form-select, .form-textarea, .search-input, .filter-select {
+    background: rgba(255, 255, 255, 0.75);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+}
+
+/* 导航栏激活项：玻璃高亮 */
+.nav-item.active {
+    background: rgba(10, 132, 255, 0.12);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+}
+
+/* 深色模式：深色玻璃，文字色沿用原变量不动 */
+@media (prefers-color-scheme: dark) {
+    :root {
+        --glass-bg: rgba(28, 28, 30, 0.62);
+        --glass-bg-strong: rgba(28, 28, 30, 0.78);
+        --glass-bg-card: rgba(28, 28, 30, 0.66);
+        --glass-border: rgba(255, 255, 255, 0.10);
+    }
+    body {
+        background-color: #0a0a0c;
+        background-image:
+            radial-gradient(900px 640px at 10% -10%, rgba(10, 132, 255, 0.16), transparent 62%),
+            radial-gradient(820px 600px at 96% 0%, rgba(175, 82, 222, 0.13), transparent 60%),
+            radial-gradient(1000px 720px at 55% 110%, rgba(48, 176, 199, 0.13), transparent 64%);
+    }
+    .sidebar {
+        background: var(--glass-bg-strong);
+        -webkit-backdrop-filter: var(--glass-blur-strong);
+        backdrop-filter: var(--glass-blur-strong);
+        border-right: 1px solid var(--glass-border);
+    }
+    .form-input, .form-select, .form-textarea, .search-input, .filter-select {
+        background: rgba(44, 44, 46, 0.75);
+    }
+}

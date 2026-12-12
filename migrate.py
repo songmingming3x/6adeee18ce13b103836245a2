@@ -546,3 +546,30 @@ def ensure_contacts_schema(db, log=print):
         return
     if migrated:
         log(f'[迁移] 已从原客户记录迁移 {migrated} 条首要联系人')
+
+
+def ensure_profile_grade_schema(db, log=print):
+    """人物画像 A-F 评级：给旧库补 grade / grade_locked 列（幂等）。"""
+    inspector = inspect(db.engine)
+    tables = set(inspector.get_table_names())
+    table = 'customer_profile'
+    if table not in tables:
+        return
+    existing = {c['name'] for c in inspector.get_columns(table)}
+    new_columns = {
+        'grade': "VARCHAR(2) DEFAULT ''",
+        'grade_locked': 'BOOLEAN DEFAULT 0',
+    }
+    changed = False
+    for name, ddl in new_columns.items():
+        if name in existing:
+            continue
+        try:
+            db.session.execute(text(f'ALTER TABLE "{table}" ADD COLUMN "{name}" {ddl}'))
+            changed = True
+        except Exception as exc:
+            db.session.rollback()
+            log(f'[迁移] 补列跳过 {table}.{name}: {exc}')
+    if changed:
+        db.session.commit()
+        log('[迁移] 人物画像评级字段已补齐')

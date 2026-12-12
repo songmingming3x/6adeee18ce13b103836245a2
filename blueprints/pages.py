@@ -63,6 +63,11 @@ def accounts_page():
     return render_template('accounts.html', active_page='accounts')
 
 
+@pages_bp.route('/funds/dashboard')
+def funds_dashboard_page():
+    return render_template('funds_dashboard.html', active_page='funds-dashboard')
+
+
 @pages_bp.route('/tags')
 def tags_page():
     return render_template('tags.html', active_page='tags')

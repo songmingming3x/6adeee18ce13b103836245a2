@@ -89,6 +89,7 @@ function renderAll() {
     renderRelStats();
     renderTimeInfo();
     renderRadarChart();
+    renderProfileGrade();
     loadCustomerPrices();
     renderProfileStrategy();
     loadShipmentsQuick();
@@ -1698,6 +1699,52 @@ function saveCustomerEdit(customerId) {
     }).catch(() => {});
 }
 
+// ========== 人物画像 A-F 综合评级 ==========
+
+function renderProfileGrade() {
+    const badge = document.getElementById('profile-grade-badge');
+    const banner = document.getElementById('profile-grade-banner');
+    if (!customerProfile) return;
+
+    const grade = customerProfile.grade || 'F';
+    const info = customerProfile.grade_info || { name: grade + ' 级', color: '#888780', desc: '', advice: '' };
+    const score = customerProfile.score != null ? customerProfile.score : '—';
+    const manual = customerProfile.grade_manual;
+    const color = info.color || '#888780';
+
+    if (badge) {
+        badge.innerHTML = `<span style="display:inline-flex;align-items:center;justify-content:center;
+            min-width:26px;height:26px;padding:0 7px;border-radius:8px;
+            background:${color};color:#fff;font-size:14px;font-weight:600;
+            vertical-align:middle;margin-left:6px;">${escapeHtml(grade)}</span>`;
+    }
+
+    if (banner) {
+        banner.innerHTML = `
+            <div style="display:flex;align-items:center;gap:14px;padding:12px 16px;
+                        border:1px solid var(--border-color);border-radius:var(--radius-lg);
+                        background:rgba(255,255,255,0.5);">
+                <div style="flex:0 0 auto;width:52px;height:52px;border-radius:14px;
+                            background:${color};color:#fff;display:flex;align-items:center;
+                            justify-content:center;font-size:26px;font-weight:600;box-shadow:var(--shadow-xs);">
+                    ${escapeHtml(grade)}
+                </div>
+                <div style="flex:1 1 auto;min-width:0;">
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:3px;">
+                        <span style="font-size:14px;font-weight:600;color:var(--text-primary);">${escapeHtml(info.name || (grade + ' 级'))}</span>
+                        <span style="font-size:12px;color:var(--text-secondary);">综合分 ${score} / 10</span>
+                        ${manual ? '<span style="font-size:11px;color:var(--text-tertiary);border:1px solid var(--border-color);border-radius:6px;padding:1px 6px;">手动指定</span>' : '<span style="font-size:11px;color:var(--text-tertiary);border:1px solid var(--border-color);border-radius:6px;padding:1px 6px;">自动评级</span>'}
+                    </div>
+                    <div style="font-size:12px;color:var(--text-secondary);line-height:1.5;">${escapeHtml(info.desc || '')}</div>
+                </div>
+                <div style="flex:0 1 260px;font-size:12px;color:var(--text-secondary);line-height:1.5;
+                            padding-left:14px;border-left:1px solid var(--border-color);">
+                    <span style="color:var(--text-primary);">经营建议 · </span>${escapeHtml(info.advice || '')}
+                </div>
+            </div>`;
+    }
+}
+
 // ========== 雷达图渲染 ==========
 
 function renderRadarChart() {
@@ -1911,7 +1958,28 @@ function openProfileModal() {
         </div>
     `).join('');
 
+    const grade = customerProfile.grade || 'F';
+    const manual = customerProfile.grade_manual;
+    const gradeOptions = ['A', 'B', 'C', 'D', 'E', 'F'].map(g =>
+        `<option value="${g}" ${(manual && grade === g) ? 'selected' : ''}>${g} 级</option>`).join('');
+
     const content = `
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:18px;
+                    padding:12px 14px;border:1px solid var(--border-color);border-radius:var(--radius-lg);
+                    background:rgba(255,255,255,0.5);">
+            <label class="form-label" style="margin:0;">综合评级</label>
+            <select id="profile-grade-select" class="form-select" style="width:auto;min-width:150px;"
+                    onchange="toggleGradeMode()">
+                <option value="auto" ${manual ? '' : 'selected'}>自动评级（按指标算）</option>
+                ${gradeOptions}
+            </select>
+            <span style="font-size:12px;color:var(--text-secondary);">
+                当前：<strong style="color:var(--text-primary);">${escapeHtml(grade)} 级</strong> · 综合分 ${customerProfile.score != null ? customerProfile.score : '—'}
+            </span>
+            <span id="profile-grade-hint" style="flex-basis:100%;font-size:11px;color:var(--text-tertiary);">
+                ${manual ? '保存后将固定为你指定的等级，不再随指标变化' : '保存后将根据 8 项指标自动计算等级'}
+            </span>
+        </div>
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
             <div>
                 <div style="font-family: var(--font-display); font-size: 12px; color: var(--text-primary); letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid rgba(0, 0, 0, 0.08);">
@@ -1954,6 +2022,15 @@ function updateSliderVal(index, val, color) {
     }
 }
 
+function toggleGradeMode() {
+    const sel = document.getElementById('profile-grade-select');
+    const hint = document.getElementById('profile-grade-hint');
+    if (!sel || !hint) return;
+    hint.textContent = sel.value === 'auto'
+        ? '保存后将根据 8 项指标自动计算等级'
+        : '保存后将固定为你指定的等级，不再随指标变化';
+}
+
 function saveProfile() {
     const data = {};
 
@@ -1968,6 +2045,10 @@ function saveProfile() {
     data.strengths = document.getElementById('profile-strengths').value;
     data.weaknesses = document.getElementById('profile-weaknesses').value;
 
+    // 收集评级：auto 表示恢复按指标自动算
+    const gradeSel = document.getElementById('profile-grade-select');
+    data.grade = gradeSel ? gradeSel.value : 'auto';
+
     api(`/api/customers/${currentCustomerId}/profile`, {
         method: 'PUT',
         body: data,
@@ -1976,6 +2057,7 @@ function saveProfile() {
         showToast('画像更新成功', 'success');
         closeModal();
         renderRadarChart();
+        renderProfileGrade();
         renderProfileStrategy();
     }).catch(() => {});
 }
@@ -2959,6 +3041,8 @@ window.saveInteraction = saveInteraction;
 window.deleteInteraction = deleteInteraction;
 window.openProfileModal = openProfileModal;
 window.saveProfile = saveProfile;
+window.toggleGradeMode = toggleGradeMode;
+window.renderProfileGrade = renderProfileGrade;
 window.switchOrgView = switchOrgView;
 window.saveManager = saveManager;
 window.openCareerModal = openCareerModal;

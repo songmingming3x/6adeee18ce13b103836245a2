@@ -5,8 +5,8 @@ from flask import Flask, g, jsonify, render_template
 from sqlalchemy import event
 from config import Config
 from migrate import (ensure_contacts_schema, ensure_customer_merge_schema,
-                     ensure_funds_schema, repair_legacy_partner_org_fks,
-                     run_startup_migrations)
+                     ensure_funds_schema, ensure_profile_grade_schema,
+                     repair_legacy_partner_org_fks, run_startup_migrations)
 from models import db, Tag, User
 
 # 错误处理器（404/405/400/500）复用的判定小工具
@@ -47,6 +47,11 @@ def create_app():
                     print(f'[启动] 开启外键校验失败: {exc}')
 
         db.create_all()
+
+        # ===== 人物画像评级：补 grade / grade_locked 列（幂等）=====
+        # 必须最先执行：Customer.profile 用 lazy='joined'，后续任何 Customer 查询
+        # 都会 SELECT 这两列；老库若缺列会让整个迁移链崩溃。
+        ensure_profile_grade_schema(db)
 
         # ===== 数据库自动迁移（给老表加新字段）=====
         from sqlalchemy import inspect

@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}资金看板 - CRM{% endblock %}
+
+{% block styles %}
+<link rel="stylesheet" href="{{ asset('css/funds_dashboard.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">资金看板</h1>
+        <p class="page-subtitle">按月 / 季 / 年穿透查询全部资金往来，可按合作组织逐层下钻</p>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button class="btn" onclick="location.href='/accounts'">返回资金结算</button>
+        <button class="btn btn-primary" onclick="loadFundDashboard()">刷新数据</button>
+    </div>
+</div>
+
+<div class="fd-filter card">
+    <div class="fd-filter-row">
+        <div class="fd-tabs" id="fd-period-tabs">
+            <button class="fd-tab active" data-period="month" onclick="fdSetPeriod('month')">月度</button>
+            <button class="fd-tab" data-period="quarter" onclick="fdSetPeriod('quarter')">季度</button>
+            <button class="fd-tab" data-period="year" onclick="fdSetPeriod('year')">年度</button>
+            <button class="fd-tab" data-period="custom" onclick="fdSetPeriod('custom')">自定义</button>
+            <button class="fd-tab" data-period="all" onclick="fdSetPeriod('all')">全部</button>
+        </div>
+        <div class="fd-filter-fields">
+            <select class="form-select fd-select" id="fd-year" aria-label="年份"></select>
+            <select class="form-select fd-select" id="fd-quarter" aria-label="季度">
+                <option value="1">第 1 季度</option>
+                <option value="2">第 2 季度</option>
+                <option value="3">第 3 季度</option>
+                <option value="4">第 4 季度</option>
+            </select>
+            <select class="form-select fd-select" id="fd-month" aria-label="月份"></select>
+            <input type="date" class="form-input fd-date" id="fd-start" aria-label="开始日期">
+            <span class="fd-date-sep">至</span>
+            <input type="date" class="form-input fd-date" id="fd-end" aria-label="结束日期">
+        </div>
+    </div>
+    <div class="fd-filter-row fd-filter-row-second">
+        <select class="form-select fd-select fd-customer" id="fd-customer" aria-label="合作组织"></select>
+        <select class="form-select fd-select" id="fd-fund-type" aria-label="资金类型"></select>
+        <select class="form-select fd-select" id="fd-direction" aria-label="资金方向"></select>
+        <input type="text" class="form-input fd-search" id="fd-search" placeholder="搜索流水号 / 备注 / 往来方">
+    </div>
+</div>
+
+<div class="fd-context">
+    <strong id="fd-period-label">正在加载…</strong>
+    <span id="fd-scope-note"></span>
+</div>
+
+<div class="fd-kpis" id="fd-kpis"></div>
+
+<div class="fd-grid fd-grid-main">
+    <section class="card fd-chart-card">
+        <div class="card-header">
+            <span class="card-title">资金往来趋势</span>
+            <span class="fd-legend"><i class="fd-dot fd-dot-in"></i>收款 <i class="fd-dot fd-dot-out"></i>付款</span>
+        </div>
+        <div class="card-body" id="fd-trend"></div>
+    </section>
+    <section class="card fd-chart-card">
+        <div class="card-header"><span class="card-title">资金类型构成</span></div>
+        <div class="card-body" id="fd-composition"></div>
+    </section>
+</div>
+
+<div class="fd-grid fd-grid-two">
+    <section class="card">
+        <div class="card-header"><span class="card-title">合作组织资金往来</span></div>
+        <div class="card-body" id="fd-customers"></div>
+    </section>
+    <section class="card">
+        <div class="card-header"><span class="card-title">资金类别与方式</span></div>
+        <div class="card-body" id="fd-categories"></div>
+    </section>
+</div>
+
+<section class="card">
+    <div class="card-header">
+        <span class="card-title">最近资金流水</span>
+        <span class="fd-subtle" id="fd-recent-count"></span>
+    </div>
+    <div class="card-body fd-table-wrap">
+        <table class="fund-table" id="fd-recent-table">
+            <thead>
+                <tr>
+                    <th>日期</th><th>流水号</th><th>方向</th><th>金额</th>
+                    <th>合作组织</th><th>结算单</th><th>资金类型</th><th>状态</th><th>备注</th>
+                </tr>
+            </thead>
+            <tbody id="fd-recent-body"></tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ asset('js/funds_dashboard.js') }}"></script>
+{% endblock %}

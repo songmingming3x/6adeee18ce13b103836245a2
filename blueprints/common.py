@@ -331,19 +331,19 @@ def _ensure_case_for_order(order, commit=False):
 
 
 def _sync_order_fund_flow(payment, commit=False):
-    """登记订单收款时，自动同步一条对公资金流水并挂到结算单。
+    """登记订单收款/退款时，自动同步一条资金流水并挂到结算单。
 
     这样「订单收了多少钱」与「资金结算里的资金流」是同一笔，不再两张皮。
-    幂等：用 reference_no 里的 payment 单号做去重（删除资金流水后重登记不会重复）。
-    只同步 direction=in 的收款；退款不产生对公货款流水。
+    幂等：收款用 PAYMENT#<id>、退款用 REFUND#<id> 做 reference_no 去重。
     调用方负责 commit（或传 commit=True）。返回 FundFlow 或 None。
     """
     from sqlalchemy.exc import IntegrityError
     from models import FundFlow, BusinessCase
 
-    if payment.direction != 'in' or not payment.order_id:
+    if payment.direction not in ('in', 'out') or not payment.order_id:
         return None
-    marker = f'PAYMENT#{payment.id}'
+    is_refund = payment.direction == 'out'
+    marker = f'{"REFUND" if is_refund else "PAYMENT"}#{payment.id}'
     existing = FundFlow.query.filter(
         FundFlow.order_id == payment.order_id,
         FundFlow.reference_no.like(f'%{marker}%'),
@@ -356,28 +356,33 @@ def _sync_order_fund_flow(payment, commit=False):
     if not case:
         return None
 
+    customer = case.customer
+    customer_name = (customer.company or customer.name) if customer else ''
+    our_entity_name = case.our_entity.name if case.our_entity else ''
     flow_date = payment.paid_at.date() if payment.paid_at else None
-    # 流水号唯一冲突时保存点重试，避免弄脏收款事务
+    # 流水号唯一冲突时保存点重试，避免弄脏收付款事务
     flow = None
     for _attempt in range(5):
         candidate = FundFlow(
             flow_no=_next_doc_no(FundFlow, 'flow_no', f'FF{now_cn().strftime("%Y%m%d")}'),
             flow_date=flow_date,
-            direction='in',
-            amount=round(float(payment.amount or 0), 2),
-            to_account_id=case.our_entity_id,
-            category='payment',
+            direction=payment.direction,
+            amount=round(abs(float(payment.amount or 0)), 2),
+            from_account_id=case.our_entity_id if is_refund else None,
+            to_account_id=None if is_refund else case.our_entity_id,
+            category='refund' if is_refund else 'sale',
             method=payment.method or 'transfer',
             customer_id=payment.customer_id,
             order_id=payment.order_id,
             contract_id=case.contract_id or payment.contract_id,
             case_id=case.id,
             reference_no=marker,
-            note=(payment.note or '') + '（订单收款自动同步）',
-            fund_type='corporate_payment',
-            payer_type='partner',
-            payee_type='company',
-            payer_name=(case.customer.company or case.customer.name) if case.customer else '',
+            note=(payment.note or '') + ('（订单退款自动同步）' if is_refund else '（订单收款自动同步）'),
+            fund_type='refund' if is_refund else 'corporate_payment',
+            payer_type='company' if is_refund else 'partner',
+            payee_type='partner' if is_refund else 'company',
+            payer_name=our_entity_name if is_refund else customer_name,
+            payee_name=customer_name if is_refund else our_entity_name,
             manager_id=payment.order.owner_id if payment.order else None,
             reconciliation_status='unmatched',
             status='confirmed',

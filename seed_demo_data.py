@@ -91,6 +91,21 @@ if len(products) < 3:
     raise SystemExit(1)
 pl, pm, ps = products[0], products[1], products[2]
 
+# —— 建本公司账户：结算单与收款流水要有明确的我方收付主体 ——
+print('[本公司账户] 创建对公基本户与备用金户…')
+own_main = call('POST', '/api/accounts', '本公司基本户', {
+    'name': '本公司基本户', 'kind': 'own', 'holder': 'company',
+    'account_type': 'public', 'bank_name': '招商银行深圳分行',
+    'account_no': '755900000099', 'opening_balance': 500000,
+    'is_default': True,
+})
+own_reserve = call('POST', '/api/accounts', '本公司备用金户', {
+    'name': '本公司备用金户', 'kind': 'own', 'holder': 'company',
+    'account_type': 'public', 'bank_name': '工商银行深圳分行',
+    'account_no': '020000000099', 'opening_balance': 20000,
+    'is_default': False,
+})
+
 cust_ids = []
 for name in CUSTOMERS:
     c = call('POST', '/api/customers', f'客户 {name}', {
@@ -122,10 +137,26 @@ for cid, people in zip(cust_ids, CONTACTS_BY_ORG):
              {'name': name, 'title': title, 'role': role, 'mobile': mobile,
               'is_primary': primary})
 
+# —— 给每个演示组织挂往来账户，让「往来账户与四流」板块不是空壳 ——
+ACCOUNTS_BY_ORG = [
+    ('华远科技-对公账户', '招商银行深圳分行', '755900000001', '李晓梅'),
+    ('鼎盛商贸-对公账户', '工商银行北京分行', '020000000002', '刘敏'),
+    ('蓝海电子-对公账户', '建设银行上海分行', '310000000003', '赵鹏'),
+    ('宏图医疗-对公账户', '中国银行广州分行', '360000000004', '周会计'),
+    ('星辰教育-对公账户', '农业银行杭州分行', '190000000005', '吴老师'),
+]
+print('[往来账户] 为各合作组织挂对公账户 ...')
+for cid, (name, bank, account_no, contact) in zip(cust_ids, ACCOUNTS_BY_ORG):
+    call('POST', '/api/accounts', '往来账户 ' + name, {
+        'customer_id': cid, 'name': name, 'account_type': 'public',
+        'bank_name': bank, 'account_no': account_no, 'contact': contact,
+        'is_default': True,
+    })
+
 
 def create_order(customer_id, items, remark):
     return call('POST', '/api/orders', remark, {
-        'customer_id': customer_id, 'items': items, 'remark': remark,
+        'customer_id': customer_id, 'items': items, 'notes': remark,
     })
 
 
@@ -218,6 +249,22 @@ if o5:
     ship = (d5 or {}).get('shipment') or {}
     print(f'    订单 {o5["order_no"]} | 结算单 {c5["case_no"] if c5 else "-"} | {four_flow_line(c5) if c5 else "无结算单"}')
     print(f'    物流单 {ship.get("tracking_number") or "-"}（承运：{ship.get("carrier") or "-"}）')
+
+# —— 补充非货款往来，让资金看板同时展示付款与内部调拨 ——
+print('\n[补充] 非货款资金往来（付款 / 内部调拨）')
+if own_main:
+    call('POST', '/api/fund-flows', '演示付款', {
+        'direction': 'out', 'amount': 1280, 'from_account_id': own_main['id'],
+        'category': 'other', 'method': 'bank', 'fund_type': 'other',
+        'note': '演示-办公费用付款',
+    })
+if own_main and own_reserve:
+    call('POST', '/api/fund-flows', '演示调拨', {
+        'direction': 'internal', 'amount': 5000,
+        'from_account_id': own_main['id'], 'to_account_id': own_reserve['id'],
+        'category': 'transfer', 'method': 'bank', 'fund_type': 'other',
+        'note': '演示-内部资金调拨',
+    })
 
 print('\n========== 生成完成 ==========')
 print('查看方式：启动项目后，「合作组织」列表里有 5 条【演示】组织，点进详情页可看到「联系人」板块（多数组织有 2 个联系人）；')

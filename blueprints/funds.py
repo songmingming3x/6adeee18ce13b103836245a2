@@ -11,7 +11,7 @@
 """
 import json
 import re
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 from flask import Blueprint, jsonify, request, session
 from sqlalchemy.exc import IntegrityError
@@ -1299,4 +1299,433 @@ def funds_summary():
         'accounts': Account.query.count(),
         'four_flow_complete': BusinessCase.query.filter(
             BusinessCase.status.in_(['reconciling', 'settled', 'archived'])).count(),
+    })
+
+
+# ============================================================
+# 资金看板：月度 / 季度 / 年度 / 自定义 + 合作组织穿透
+# ============================================================
+#
+# 口径说明：
+# - 唯一事实源为 FundFlow（资金流水表），排除 status='void' 的红冲记录；
+# - net = 收款(in) - 付款(out)，内部调拨/垫付返还单列，不混入净流入；
+# - flow_date 为空时回退到 created_at 的日期；
+# - 组织筛选同时看 FundFlow.customer_id、关联结算单的合作组织和关联订单客户，
+#   避免早期单据只挂在订单/结算单上时漏查。
+
+_FD_PERIODS = ('month', 'quarter', 'year', 'custom', 'all')
+
+
+def _fd_int_arg(name, default, low, high):
+    raw = request.args.get(name)
+    if raw in (None, ''):
+        return default
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return default
+    return max(low, min(high, value))
+
+
+def _fd_parse_date(raw, default=None):
+    if not raw:
+        return default
+    try:
+        return datetime.strptime(str(raw)[:10], '%Y-%m-%d').date()
+    except (TypeError, ValueError):
+        return default
+
+
+def _fd_shift_month(year, month, delta):
+    idx = year * 12 + (month - 1) + delta
+    return idx // 12, idx % 12 + 1
+
+
+def _fd_month_bounds(year, month):
+    start = date(year, month, 1)
+    next_year, next_month = _fd_shift_month(year, month, 1)
+    end = date(next_year, next_month, 1) - timedelta(days=1)
+    return start, end
+
+
+def _fd_period_config():
+    period = (request.args.get('period') or 'month').strip().lower()
+    if period not in _FD_PERIODS:
+        period = 'month'
+    now = now_cn().date()
+    year = _fd_int_arg('year', now.year, 2000, 2100)
+
+    if period == 'month':
+        month = _fd_int_arg('month', now.month, 1, 12)
+        start, end = _fd_month_bounds(year, month)
+        prev_year, prev_month = _fd_shift_month(year, month, -1)
+        prev_start, prev_end = _fd_month_bounds(prev_year, prev_month)
+        granularity, label = 'day', f'{year}年{month}月'
+    elif period == 'quarter':
+        quarter = _fd_int_arg('quarter', (now.month - 1) // 3 + 1, 1, 4)
+        start_month = (quarter - 1) * 3 + 1
+        start, end = _fd_month_bounds(year, start_month)[0], _fd_month_bounds(year, start_month + 2)[1]
+        if quarter == 1:
+            prev_year, prev_quarter = year - 1, 4
+        else:
+            prev_year, prev_quarter = year, quarter - 1
+        prev_month = (prev_quarter - 1) * 3 + 1
+        prev_start = _fd_month_bounds(prev_year, prev_month)[0]
+        prev_end = _fd_month_bounds(prev_year, prev_month + 2)[1]
+        granularity, label = 'month', f'{year}年第{quarter}季度'
+    elif period == 'year':
+        start, end = date(year, 1, 1), date(year, 12, 31)
+        prev_start, prev_end = date(year - 1, 1, 1), date(year - 1, 12, 31)
+        granularity, label = 'month', f'{year}年'
+    elif period == 'custom':
+        start = _fd_parse_date(request.args.get('start_date'), date(year, 1, 1))
+        end = _fd_parse_date(request.args.get('end_date'), now)
+        if start > end:
+            start, end = end, start
+        span = (end - start).days + 1
+        granularity = 'day' if span <= 62 else ('month' if span <= 1100 else 'year')
+        prev_start, prev_end = start - timedelta(days=span), start - timedelta(days=1)
+        label = f'{start.isoformat()} 至 {end.isoformat()}'
+    else:
+        start = end = prev_start = prev_end = None
+        granularity, label = 'year', '全部时间'
+
+    return {
+        'period': period,
+        'label': label,
+        'year': year,
+        'start': start,
+        'end': end,
+        'prev_start': prev_start,
+        'prev_end': prev_end,
+        'granularity': granularity,
+    }
+
+
+def _fd_flow_date(flow):
+    if getattr(flow, 'flow_date', None):
+        return flow.flow_date
+    created = getattr(flow, 'created_at', None)
+    return created.date() if created else None
+
+
+def _fd_bucket_key(value, granularity):
+    if granularity == 'day':
+        return value.isoformat(), f'{value.month}/{value.day}'
+    if granularity == 'month':
+        return f'{value.year}-{value.month:02d}', f'{value.year}-{value.month:02d}'
+    return str(value.year), f'{value.year}年'
+
+
+def _fd_bucket_start(value, granularity):
+    if granularity == 'day':
+        return date(value.year, value.month, value.day)
+    if granularity == 'month':
+        return date(value.year, value.month, 1)
+    return date(value.year, 1, 1)
+
+
+def _fd_next_bucket(value, granularity):
+    if granularity == 'day':
+        return value + timedelta(days=1)
+    if granularity == 'month':
+        year, month = _fd_shift_month(value.year, value.month, 1)
+        return date(year, month, 1)
+    return date(value.year + 1, 1, 1)
+
+
+def _fd_bucket_list(config, flows):
+    granularity = config['granularity']
+    if config['start'] and config['end']:
+        cursor = _fd_bucket_start(config['start'], granularity)
+        last = _fd_bucket_start(config['end'], granularity)
+    else:
+        dates = [d for d in (_fd_flow_date(f) for f in flows) if d]
+        today = now_cn().date()
+        cursor = _fd_bucket_start(min(dates) if dates else today, granularity)
+        last = _fd_bucket_start(max(dates) if dates else today, granularity)
+
+    buckets = []
+    while cursor <= last and len(buckets) < 400:
+        key, label = _fd_bucket_key(cursor, granularity)
+        buckets.append((key, label))
+        cursor = _fd_next_bucket(cursor, granularity)
+    return buckets
+
+
+def _fd_label_map(items):
+    return {item['key']: item['label'] for item in (items or [])}
+
+
+def _fd_money(value):
+    return round(float(value or 0), 2)
+
+
+def _fd_aggregate(flows):
+    total_in = total_out = transfer = 0.0
+    in_count = out_count = matched = unmatched = 0
+    for flow in flows:
+        amount = _fd_money(flow.amount)
+        direction = (flow.direction or '').lower()
+        if direction == 'in':
+            total_in += amount
+            in_count += 1
+        elif direction == 'out':
+            total_out += amount
+            out_count += 1
+        else:
+            transfer += amount
+        if (flow.reconciliation_status or '') == 'matched':
+            matched += 1
+        else:
+            unmatched += 1
+    return {
+        'total_in': round(total_in, 2),
+        'total_out': round(total_out, 2),
+        'net': round(total_in - total_out, 2),
+        'transfer_amount': round(transfer, 2),
+        'count': len(flows),
+        'in_count': in_count,
+        'out_count': out_count,
+        'matched_count': matched,
+        'unmatched_count': unmatched,
+    }
+
+
+def _fd_change(current, previous):
+    if not previous:
+        return None if not current else 100.0
+    return round((current - previous) / abs(previous) * 100, 1)
+
+
+def _fd_dimension(flows, key_func, labels=None, top=None):
+    labels = labels or {}
+    buckets = {}
+    for flow in flows:
+        key = key_func(flow) or 'unlinked'
+        row = buckets.setdefault(key, {
+            'key': key, 'name': labels.get(key, str(key)),
+            'total_in': 0.0, 'total_out': 0.0, 'net': 0.0, 'count': 0,
+        })
+        amount = _fd_money(flow.amount)
+        row['count'] += 1
+        if flow.direction == 'in':
+            row['total_in'] += amount
+            row['net'] += amount
+        elif flow.direction == 'out':
+            row['total_out'] += amount
+            row['net'] -= amount
+    rows = []
+    for row in buckets.values():
+        row['total_in'] = round(row['total_in'], 2)
+        row['total_out'] = round(row['total_out'], 2)
+        row['net'] = round(row['net'], 2)
+        rows.append(row)
+    rows.sort(key=lambda x: (abs(x['net']) + x['total_in'] + x['total_out']), reverse=True)
+    return rows[:top] if top else rows
+
+
+@bp.route('/api/funds/dashboard', methods=['GET'])
+def funds_dashboard():
+    """资金结算看板：按时间维度与合作组织穿透全部资金流水。"""
+    config = _fd_period_config()
+    now = now_cn().date()
+
+    all_flows = FundFlow.query.filter(FundFlow.status != 'void') \
+        .order_by(FundFlow.flow_date.asc(), FundFlow.id.asc()).all()
+    case_map = {c.id: c for c in BusinessCase.query.all()}
+    order_map = {o.id: o for o in Order.query.all()}
+    account_map = {a.id: a for a in Account.query.all()}
+    customer_map = {c.id: c for c in Customer.query.all()}
+
+    def flow_customer_id(flow):
+        if flow.customer_id:
+            return flow.customer_id
+        case = case_map.get(flow.case_id)
+        if case and (case.partner_org_id or case.customer_id):
+            return case.partner_org_id or case.customer_id
+        order = order_map.get(flow.order_id)
+        return order.customer_id if order else None
+
+    raw_customer_id = request.args.get('customer_id', '').strip()
+    try:
+        customer_id = int(raw_customer_id) if raw_customer_id else None
+    except ValueError:
+        customer_id = None
+    fund_type = (request.args.get('fund_type') or '').strip()
+    direction = (request.args.get('direction') or '').strip()
+    category = (request.args.get('category') or '').strip()
+    method = (request.args.get('method') or '').strip()
+    status = (request.args.get('status') or '').strip()
+    keyword = (request.args.get('search') or '').strip().lower()
+
+    def matches_common(flow):
+        if customer_id and flow_customer_id(flow) != customer_id:
+            return False
+        if fund_type and (flow.fund_type or '') != fund_type:
+            return False
+        if direction and (flow.direction or '') != direction:
+            return False
+        if category and (flow.category or '') != category:
+            return False
+        if method and (flow.method or '') != method:
+            return False
+        if status and (flow.status or '') != status:
+            return False
+        if keyword:
+            case = case_map.get(flow.case_id)
+            haystack = ' '.join(str(x or '') for x in (
+                flow.flow_no, flow.reference_no, flow.bank_serial_no,
+                flow.note, flow.payer_name, flow.payee_name,
+                case.case_no if case else '',
+            )).lower()
+            if keyword not in haystack:
+                return False
+        return True
+
+    current_rows, previous_rows = [], []
+    for flow in all_flows:
+        if not matches_common(flow):
+            continue
+        flow_date = _fd_flow_date(flow)
+        if config['start'] and config['end']:
+            if flow_date and config['start'] <= flow_date <= config['end']:
+                current_rows.append(flow)
+            elif flow_date and config['prev_start'] <= flow_date <= config['prev_end']:
+                previous_rows.append(flow)
+        else:
+            current_rows.append(flow)
+
+    summary = _fd_aggregate(current_rows)
+    previous = _fd_aggregate(previous_rows)
+    comparison = {
+        'total_in_change': _fd_change(summary['total_in'], previous['total_in']),
+        'total_out_change': _fd_change(summary['total_out'], previous['total_out']),
+        'net_change': _fd_change(summary['net'], previous['net']),
+        'count_change': _fd_change(summary['count'], previous['count']),
+        'previous': previous,
+    }
+
+    # 趋势：按月看每天，按季/年看每月，全部/长区间看每年
+    trend_counts = {}
+    for flow in current_rows:
+        flow_date = _fd_flow_date(flow)
+        if not flow_date:
+            continue
+        key, _ = _fd_bucket_key(flow_date, config['granularity'])
+        row = trend_counts.setdefault(key, {'in': 0.0, 'out': 0.0, 'count': 0})
+        row['count'] += 1
+        if flow.direction == 'in':
+            row['in'] += _fd_money(flow.amount)
+        elif flow.direction == 'out':
+            row['out'] += _fd_money(flow.amount)
+    trend = []
+    for key, label in _fd_bucket_list(config, current_rows):
+        row = trend_counts.get(key, {'in': 0.0, 'out': 0.0, 'count': 0})
+        trend.append({
+            'key': key, 'label': label, 'count': row['count'],
+            'total_in': round(row['in'], 2), 'total_out': round(row['out'], 2),
+            'net': round(row['in'] - row['out'], 2),
+        })
+
+    customer_names = {cid: (c.company or c.name) for cid, c in customer_map.items()}
+    account_names = {aid: a.name for aid, a in account_map.items()}
+
+    def customer_key(flow):
+        cid = flow_customer_id(flow)
+        return cid or 'unlinked'
+
+    def account_key(flow):
+        if flow.direction == 'in':
+            return flow.to_account_id
+        if flow.direction == 'out':
+            return flow.from_account_id
+        return flow.to_account_id or flow.from_account_id
+
+    distribution = {
+        'fund_types': _fd_dimension(current_rows, lambda f: f.fund_type or 'other',
+                                    _fd_label_map(FUND_TYPES)),
+        'categories': _fd_dimension(current_rows, lambda f: f.category or 'other',
+                                    _fd_label_map(FUND_CATEGORIES)),
+        'methods': _fd_dimension(current_rows, lambda f: f.method or 'other',
+                                 _fd_label_map(FUND_METHODS)),
+        'directions': _fd_dimension(current_rows, lambda f: f.direction or 'other',
+                                    _fd_label_map(FUND_DIRECTIONS)),
+        'customers': _fd_dimension(current_rows, customer_key,
+                                   dict(customer_names, unlinked='未关联组织'), top=12),
+        'accounts': _fd_dimension(current_rows, account_key,
+                                  dict(account_names, unlinked='未指定账户'), top=12),
+    }
+
+    # 本公司账户余额快照：按统计截止时间回算，避免“看历史却显示今天余额”
+    own_accounts = [a for a in account_map.values()
+                    if a.kind == 'own' and a.status != 'archived']
+    balance_rows = FundFlow.query.filter(FundFlow.status != 'void').all()
+    own_balances = {a.id: _fd_money(a.opening_balance) for a in own_accounts}
+    for flow in balance_rows:
+        flow_date = _fd_flow_date(flow)
+        if config['end'] and flow_date and flow_date > config['end']:
+            continue
+        amount = _fd_money(flow.amount)
+        if flow.direction == 'in' and flow.to_account_id in own_balances:
+            own_balances[flow.to_account_id] += amount
+        elif flow.direction == 'out' and flow.from_account_id in own_balances:
+            own_balances[flow.from_account_id] -= amount
+    own_balance_total = round(sum(own_balances.values()), 2)
+
+    recent_flows = []
+    for flow in sorted(current_rows,
+                       key=lambda f: (_fd_flow_date(f) or date.min, f.id), reverse=True)[:15]:
+        item = flow.to_dict()
+        cid = flow_customer_id(flow)
+        item['customer_name'] = customer_names.get(cid, '') if cid else ''
+        case = case_map.get(flow.case_id)
+        item['case_no'] = case.case_no if case else ''
+        order = order_map.get(flow.order_id)
+        item['order_no'] = order.order_no if order else ''
+        recent_flows.append(item)
+
+    customer_options = [
+        {'id': cid, 'name': (c.company or c.name)}
+        for cid, c in sorted(customer_map.items(), key=lambda kv: kv[0])
+        if not c.is_own_company
+    ]
+    for cid, name in customer_names.items():
+        if cid and cid not in {x['id'] for x in customer_options}:
+            customer_options.append({'id': cid, 'name': name})
+
+    return jsonify({
+        'period': {
+            'key': config['period'],
+            'label': config['label'],
+            'start': config['start'].isoformat() if config['start'] else None,
+            'end': config['end'].isoformat() if config['end'] else None,
+            'prev_start': config['prev_start'].isoformat() if config['prev_start'] else None,
+            'prev_end': config['prev_end'].isoformat() if config['prev_end'] else None,
+            'granularity': config['granularity'],
+        },
+        'filters': {
+            'customer_id': customer_id,
+            'fund_type': fund_type,
+            'direction': direction,
+            'category': category,
+            'method': method,
+            'status': status,
+            'search': keyword,
+        },
+        'summary': dict(summary, own_balance=own_balance_total,
+                        own_account_count=len(own_accounts)),
+        'comparison': comparison,
+        'trend': trend,
+        'distribution': distribution,
+        'recent_flows': recent_flows,
+        'meta': {
+            'customer_options': customer_options,
+            'fund_types': FUND_TYPES,
+            'fund_categories': FUND_CATEGORIES,
+            'fund_methods': FUND_METHODS,
+            'fund_directions': FUND_DIRECTIONS,
+            'scope_note': '口径：全部未红冲资金流水；净流入=收款-付款，内部调拨与垫付返还单列。',
+            'generated_at': now.isoformat(),
+        },
     })

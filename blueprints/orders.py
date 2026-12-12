@@ -1078,6 +1078,8 @@ def create_order_refund(order_id):
     )
     db.session.add(payment)
     db.session.flush()
+    # 退款同样进入资金看板：生成一条 out 方向资金流水并挂回结算单
+    _sync_order_fund_flow(payment)
 
     for order_item, qty in return_lines:
         product = Product.query.get(order_item.product_id)
