@@ -1,0 +1,875 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CRM 客户关系管理系统 · 可视化项目说明书</title>
+<style>
+:root{
+  --bg:#eef2f8;
+  --bg2:#e8eef6;
+  --panel:rgba(255,255,255,.60);
+  --panel-strong:rgba(255,255,255,.78);
+  --panel-soft:rgba(255,255,255,.42);
+  --line:rgba(120,130,150,.16);
+  --line-strong:rgba(120,130,150,.28);
+  --text:#2f333a;
+  --text2:#5c626d;
+  --text3:#858b96;
+  --blue:#0A84FF;
+  --blue-soft:rgba(10,132,255,.10);
+  --purple:#7F77DD;
+  --teal:#1D9E75;
+  --amber:#D08A1B;
+  --coral:#D8613C;
+  --pink:#C9567F;
+  --radius:18px;
+  --radius-sm:12px;
+  --shadow:0 8px 32px rgba(60,80,120,.08);
+  --shadow-lg:0 18px 50px rgba(60,80,120,.13);
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  font-family:var(--font);
+  color:var(--text);
+  background:var(--bg);
+  line-height:1.7;
+  font-size:15px;
+  -webkit-font-smoothing:antialiased;
+  min-height:100vh;
+  position:relative;
+  overflow-x:hidden;
+}
+.bg-blob{position:fixed;border-radius:50%;filter:blur(90px);opacity:.45;z-index:-2;pointer-events:none}
+.b1{width:520px;height:520px;background:#bcd8ff;top:-140px;left:-120px}
+.b2{width:480px;height:480px;background:#d6ccf7;top:20%;right:-160px}
+.b3{width:460px;height:460px;background:#c5ecd9;bottom:-120px;left:25%}
+.b4{width:400px;height:400px;background:#f7dcc7;bottom:10%;right:5%;opacity:.35}
+
+/* 顶部滚动进度 */
+#topProgress{position:fixed;top:0;left:0;height:3px;width:0;background:linear-gradient(90deg,var(--blue),var(--purple),var(--teal));z-index:200;transition:width .08s linear}
+
+/* 布局 */
+.layout{display:flex;max-width:1500px;margin:0 auto}
+.sidebar{
+  width:250px;flex-shrink:0;position:sticky;top:0;height:100vh;
+  padding:28px 18px 28px 24px;overflow-y:auto;
+  border-right:1px solid var(--line);
+  background:var(--panel-soft);
+  backdrop-filter:blur(20px) saturate(160%);
+  -webkit-backdrop-filter:blur(20px) saturate(160%);
+  z-index:50;
+}
+.sidebar::-webkit-scrollbar{width:5px}
+.sidebar::-webkit-scrollbar-thumb{background:var(--line-strong);border-radius:10px}
+.brand{display:flex;align-items:center;gap:11px;margin-bottom:6px}
+.brand-logo{width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,#0A84FF,#7F77DD);display:grid;place-items:center;color:#fff;font-weight:600;font-size:19px;box-shadow:0 6px 16px rgba(10,132,255,.28)}
+.brand h1{font-size:15px;font-weight:600;letter-spacing:.2px}
+.brand p{font-size:11px;color:var(--text3);margin-top:-2px}
+.nav-label{font-size:10px;color:var(--text3);letter-spacing:1.5px;text-transform:uppercase;margin:22px 0 10px 10px;font-weight:600}
+.nav a{
+  display:flex;align-items:center;gap:10px;padding:9px 11px;margin:3px 0;
+  border-radius:10px;color:var(--text2);text-decoration:none;font-size:13px;
+  transition:.2s;border:1px solid transparent;
+}
+.nav a:hover{background:var(--panel-strong);color:var(--text)}
+.nav a.active{background:var(--panel-strong);color:var(--blue);border-color:var(--line);font-weight:500;box-shadow:var(--shadow)}
+.nav a .ni{width:20px;text-align:center;font-size:14px;opacity:.85}
+
+.main{flex:1;min-width:0;padding:0 clamp(20px,4vw,60px) 100px}
+
+/* 通用区块 */
+section{padding:70px 0 20px;scroll-margin-top:20px}
+.sec-head{margin-bottom:28px}
+.sec-tag{display:inline-block;font-size:11px;font-weight:600;letter-spacing:1.2px;color:var(--blue);background:var(--blue-soft);padding:5px 12px;border-radius:20px;margin-bottom:12px}
+.sec-head h2{font-size:30px;font-weight:600;letter-spacing:-.5px;line-height:1.3}
+.sec-head p{color:var(--text2);font-size:15px;margin-top:10px;max-width:760px}
+
+/* 毛玻璃卡片 */
+.glass{
+  background:var(--panel);
+  backdrop-filter:blur(22px) saturate(160%);
+  -webkit-backdrop-filter:blur(22px) saturate(160%);
+  border:1px solid rgba(255,255,255,.7);
+  border-radius:var(--radius);
+  box-shadow:var(--shadow);
+}
+.reveal{opacity:0;transform:translateY(22px);transition:opacity .7s cubic-bezier(.2,.7,.2,1),transform .7s cubic-bezier(.2,.7,.2,1)}
+.reveal.in{opacity:1;transform:none}
+
+/* Hero */
+.hero{padding:64px 0 20px}
+.hero-badge{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--teal);background:rgba(29,158,117,.10);padding:7px 14px;border-radius:20px;font-weight:500}
+.hero-badge .dot{width:7px;height:7px;background:var(--teal);border-radius:50%;box-shadow:0 0 0 4px rgba(29,158,117,.15)}
+.hero h1{font-size:clamp(34px,5vw,54px);font-weight:600;letter-spacing:-1.5px;line-height:1.18;margin:20px 0 18px}
+.hero h1 .g{background:linear-gradient(120deg,#0A84FF,#7F77DD 55%,#1D9E75);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero .lead{font-size:17px;color:var(--text2);max-width:720px;line-height:1.85}
+.hero .lead b{color:var(--text);font-weight:600}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-top:38px}
+.stat{padding:22px 20px;text-align:left;position:relative;overflow:hidden}
+.stat .num{font-size:34px;font-weight:600;letter-spacing:-1px;line-height:1;color:var(--text)}
+.stat .num .suf{font-size:16px;font-weight:500;color:var(--text3);margin-left:2px}
+.stat .lbl{font-size:12px;color:var(--text2);margin-top:9px}
+.stat .bar{position:absolute;left:0;top:0;bottom:0;width:3px;border-radius:3px}
+.stat:nth-child(1) .bar{background:var(--blue)}
+.stat:nth-child(2) .bar{background:var(--purple)}
+.stat:nth-child(3) .bar{background:var(--teal)}
+.stat:nth-child(4) .bar{background:var(--amber)}
+.stat:nth-child(5) .bar{background:var(--coral)}
+
+/* 一句话总结 */
+.summary-card{padding:26px 30px;margin-top:26px;display:flex;gap:18px;align-items:flex-start;border-left:3px solid var(--blue)}
+.summary-card .q{font-size:26px;color:var(--blue);line-height:1;flex-shrink:0}
+.summary-card p{font-size:16px;color:var(--text);line-height:1.85}
+.summary-card p b{color:var(--blue);font-weight:600}
+
+/* 需求矩阵 */
+.req-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+.req-card{padding:20px 20px 18px;transition:.25s;cursor:default}
+.req-card:hover{transform:translateY(-4px);box-shadow:var(--shadow-lg)}
+.req-card .top{display:flex;align-items:center;gap:10px;margin-bottom:11px}
+.req-card .ic{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-size:16px;flex-shrink:0}
+.req-card h3{font-size:15px;font-weight:600}
+.req-card .pain{font-size:12px;color:var(--text3);margin-bottom:8px}
+.req-card .solve{font-size:13px;color:var(--text2)}
+.req-card .solve b{color:var(--text);font-weight:600}
+.req-card .mods{margin-top:12px;display:flex;flex-wrap:wrap;gap:5px}
+.req-card .mods span{font-size:10px;padding:3px 8px;border-radius:6px;background:var(--panel-strong);border:1px solid var(--line);color:var(--text2)}
+
+/* 分层架构 */
+.arch-wrap{display:flex;flex-direction:column;gap:12px}
+.layer{
+  display:grid;grid-template-columns:56px 1fr auto;gap:16px;align-items:center;
+  padding:18px 22px;cursor:pointer;transition:.25s;position:relative;
+}
+.layer:hover{transform:translateX(4px)}
+.layer .ln{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-size:13px;font-weight:600;color:#fff}
+.layer .lt h3{font-size:16px;font-weight:600}
+.layer .lt p{font-size:12px;color:var(--text2);margin-top:2px}
+.layer .chev{font-size:18px;color:var(--text3);transition:transform .3s}
+.layer.open .chev{transform:rotate(90deg)}
+.layer-detail{max-height:0;overflow:hidden;transition:max-height .4s ease,opacity .3s;opacity:0}
+.layer-detail.show{max-height:500px;opacity:1;margin:0 0 6px}
+.layer-detail-inner{padding:18px 22px 20px 94px;font-size:13px;color:var(--text2)}
+.layer-detail-inner code{background:var(--panel-strong);border:1px solid var(--line);padding:2px 7px;border-radius:6px;font-family:var(--font);font-size:12px;color:var(--purple)}
+.layer-detail-inner ul{list-style:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px 20px;margin-top:6px}
+.layer-detail-inner li{padding-left:16px;position:relative}
+.layer-detail-inner li::before{content:'';position:absolute;left:0;top:10px;width:5px;height:5px;border-radius:50%;background:var(--blue)}
+
+/* 动态流程播放器 */
+.player{padding:0;overflow:hidden}
+.player-head{padding:22px 26px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px}
+.player-head h3{font-size:17px;font-weight:600}
+.player-head .ctrl{display:flex;gap:8px;align-items:center}
+.btn{border:1px solid var(--line-strong);background:var(--panel-strong);color:var(--text);padding:7px 14px;border-radius:9px;font-size:12px;cursor:pointer;font-family:var(--font);transition:.2s}
+.btn:hover{background:#fff;transform:translateY(-1px)}
+.btn-primary{background:linear-gradient(135deg,var(--blue),#5a9fff);color:#fff;border-color:transparent;font-weight:500}
+.btn-primary:hover{background:linear-gradient(135deg,#0A84FF,#2f95ff)}
+.btn:disabled{opacity:.4;cursor:not-allowed;transform:none}
+.speed{font-size:11px;color:var(--text3);display:flex;align-items:center;gap:6px}
+.speed button{padding:4px 9px;font-size:11px}
+.speed button.on{background:var(--blue-soft);color:var(--blue);border-color:rgba(10,132,255,.3)}
+
+.flow-track{display:flex;gap:0;padding:30px 26px 20px;overflow-x:auto;position:relative}
+.flow-track::-webkit-scrollbar{height:5px}
+.flow-track::-webkit-scrollbar-thumb{background:var(--line-strong);border-radius:10px}
+.fstep{flex:1;min-width:104px;position:relative;text-align:center;cursor:pointer}
+.fstep:not(:last-child)::after{content:'';position:absolute;top:22px;left:calc(50% + 24px);right:calc(-50% + 24px);height:2px;background:var(--line-strong);transition:background .4s}
+.fstep.done:not(:last-child)::after{background:linear-gradient(90deg,var(--teal),var(--blue))}
+.fnode{width:46px;height:46px;border-radius:50%;margin:0 auto 12px;display:grid;place-items:center;font-size:15px;font-weight:600;
+  background:var(--panel-strong);border:2px solid var(--line-strong);color:var(--text3);position:relative;z-index:2;transition:.4s}
+.fstep.active .fnode{background:linear-gradient(135deg,var(--blue),#5a9fff);border-color:transparent;color:#fff;transform:scale(1.12);box-shadow:0 8px 22px rgba(10,132,255,.35)}
+.fstep.done .fnode{background:var(--teal);border-color:transparent;color:#fff}
+.fstep .ft{font-size:12px;font-weight:500;color:var(--text2);transition:.3s}
+.fstep.active .ft{color:var(--blue);font-weight:600}
+.fstep.done .ft{color:var(--text)}
+.fstep .fs{font-size:10px;color:var(--text3);margin-top:3px}
+
+.progress-bar{height:4px;margin:0 26px;background:var(--line);border-radius:4px;overflow:hidden}
+.progress-bar .fill{height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--teal));border-radius:4px;transition:width .5s ease}
+
+.flow-body{padding:24px 26px 28px;display:grid;grid-template-columns:1.3fr 1fr;gap:22px}
+.flow-detail h4{font-size:16px;font-weight:600;margin-bottom:6px;display:flex;align-items:center;gap:9px}
+.flow-detail h4 .pill{font-size:10px;padding:3px 9px;border-radius:20px;background:var(--blue-soft);color:var(--blue);font-weight:500}
+.flow-detail .desc{font-size:13px;color:var(--text2);margin-bottom:14px}
+.flow-detail .codebox{background:rgba(47,51,58,.04);border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:12px;line-height:1.9}
+.flow-detail .codebox .k{color:var(--purple);font-weight:500}
+.flow-detail .codebox .v{color:var(--teal)}
+.flow-detail .auto{margin-top:12px;font-size:12px;color:var(--text2);display:flex;gap:8px;align-items:flex-start}
+.flow-detail .auto::before{content:'⚡';font-size:13px}
+.four-flow{border-left:1px solid var(--line);padding-left:22px}
+.four-flow h4{font-size:13px;font-weight:600;color:var(--text2);margin-bottom:14px;letter-spacing:.5px}
+.ff-item{display:flex;align-items:center;gap:11px;padding:9px 0;border-bottom:1px solid var(--line)}
+.ff-item:last-child{border-bottom:none}
+.ff-led{width:11px;height:11px;border-radius:50%;background:var(--line-strong);flex-shrink:0;transition:.4s;position:relative}
+.ff-item.lit .ff-led{background:var(--teal);box-shadow:0 0 0 4px rgba(29,158,117,.15)}
+.ff-name{font-size:13px;flex:1;color:var(--text3);transition:.3s}
+.ff-item.lit .ff-name{color:var(--text);font-weight:500}
+.ff-state{font-size:10px;color:var(--text3)}
+.ff-item.lit .ff-state{color:var(--teal)}
+.case-status{margin-top:16px;padding:12px 14px;border-radius:10px;background:var(--panel-strong);border:1px solid var(--line);text-align:center;font-size:12px;color:var(--text2)}
+.case-status b{color:var(--blue);font-weight:600;font-size:13px}
+
+/* 状态机 */
+.statemachine{padding:26px}
+.sm-track{display:flex;align-items:center;gap:0;margin:8px 0 24px;flex-wrap:wrap}
+.sm-node{padding:12px 18px;border-radius:12px;background:var(--panel-strong);border:1.5px solid var(--line-strong);font-size:13px;color:var(--text3);transition:.35s;text-align:center;min-width:110px}
+.sm-node .sm-en{font-size:10px;opacity:.7;margin-top:2px}
+.sm-node.active{background:linear-gradient(135deg,rgba(10,132,255,.16),rgba(127,119,221,.14));border-color:var(--blue);color:var(--blue);font-weight:600;transform:translateY(-3px);box-shadow:var(--shadow)}
+.sm-node.passed{background:rgba(29,158,117,.10);border-color:var(--teal);color:var(--teal)}
+.sm-arrow{font-size:18px;color:var(--line-strong);margin:0 8px;transition:color .3s}
+.sm-arrow.lit{color:var(--teal)}
+.sm-effect{padding:18px 20px;border-radius:12px;background:rgba(47,51,58,.035);border:1px solid var(--line);min-height:96px}
+.sm-effect h4{font-size:13px;font-weight:600;margin-bottom:10px;color:var(--text)}
+.sm-effect ul{list-style:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:7px}
+.sm-effect li{font-size:12px;color:var(--text2);padding-left:20px;position:relative;animation:fadeUp .4s both}
+.sm-effect li::before{content:'✓';position:absolute;left:0;color:var(--teal);font-weight:600}
+@keyframes fadeUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+/* 会员演示 */
+.member-demo{padding:26px}
+.md-top{display:flex;gap:26px;flex-wrap:wrap;align-items:center}
+.md-slider{flex:1;min-width:260px}
+.md-slider label{font-size:12px;color:var(--text2);display:flex;justify-content:space-between;margin-bottom:10px}
+.md-slider label b{color:var(--blue);font-size:15px}
+input[type=range]{width:100%;-webkit-appearance:none;height:6px;border-radius:6px;background:linear-gradient(90deg,var(--blue),var(--purple));outline:none}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;border-radius:50%;background:#fff;border:3px solid var(--blue);cursor:pointer;box-shadow:var(--shadow)}
+.md-level-card{width:230px;padding:18px;border-radius:14px;background:var(--panel-strong);border:1px solid var(--line);text-align:center;transition:.4s}
+.md-level-card .lv-icon{font-size:26px;margin-bottom:4px}
+.md-level-card .lv-name{font-size:17px;font-weight:600;color:var(--blue)}
+.md-level-card .lv-disc{font-size:12px;color:var(--text2);margin-top:4px}
+.md-levels{display:flex;gap:6px;margin-top:20px;flex-wrap:wrap}
+.md-lv{flex:1;min-width:90px;padding:9px;border-radius:9px;background:var(--panel-soft);border:1px solid var(--line);text-align:center;font-size:11px;color:var(--text3);transition:.3s}
+.md-lv.active{background:linear-gradient(135deg,rgba(10,132,255,.18),rgba(127,119,221,.14));border-color:var(--blue);color:var(--blue);font-weight:600;transform:translateY(-2px)}
+.md-lv .th{font-size:10px;opacity:.75}
+
+/* ER 图 */
+.er-wrap{padding:18px;overflow-x:auto}
+.er-svg{width:100%;min-width:620px;height:auto;display:block}
+.er-node{cursor:pointer;transition:.3s}
+.er-node:hover .erbox{filter:brightness(.97);transform:translateY(-2px)}
+.erbox{transition:.3s}
+
+/* 模块域卡片 */
+.domain-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
+.domain-card{padding:20px;cursor:pointer;transition:.25s}
+.domain-card:hover{transform:translateY(-3px);box-shadow:var(--shadow-lg)}
+.domain-card.open{grid-column:1/-1}
+.domain-card .dh{display:flex;align-items:center;gap:11px}
+.domain-card .dnum{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;color:#fff;font-size:13px;font-weight:600;flex-shrink:0}
+.domain-card h3{font-size:15px;font-weight:600;flex:1}
+.domain-card .dtog{color:var(--text3);font-size:16px;transition:transform .3s}
+.domain-card.open .dtog{transform:rotate(45deg)}
+.domain-card .dbody{max-height:0;overflow:hidden;transition:max-height .4s;opacity:0}
+.domain-card.open .dbody{max-height:400px;opacity:1;margin-top:14px}
+.domain-card .dbody p{font-size:12px;color:var(--text2);margin-bottom:10px}
+.domain-card .dbody .tags{display:flex;flex-wrap:wrap;gap:6px}
+.domain-card .dbody .tags span{font-size:11px;padding:4px 10px;border-radius:7px;background:var(--panel-strong);border:1px solid var(--line);color:var(--text2)}
+
+/* 目录树 */
+.tree{padding:22px 26px;font-family:var(--font);font-size:13px;line-height:2}
+.tree details{margin:2px 0}
+.tree summary{cursor:pointer;color:var(--text);font-weight:500;padding:3px 0;list-style:none;display:flex;align-items:center;gap:8px}
+.tree summary::-webkit-details-marker{display:none}
+.tree summary .arw{font-size:10px;color:var(--blue);transition:transform .2s;display:inline-block}
+.tree details[open]>summary .arw{transform:rotate(90deg)}
+.tree .children{padding-left:22px;border-left:1px dashed var(--line-strong);margin-left:6px}
+.tree .file{color:var(--text2);padding:2px 0;display:flex;gap:9px;align-items:center}
+.tree .file .fi{font-size:11px}
+.tree .file .fd{color:var(--text3);font-size:11px}
+
+/* 决策表 */
+.dec-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:13px}
+.dec{padding:18px 20px}
+.dec h4{font-size:14px;font-weight:600;margin-bottom:7px;display:flex;gap:9px;align-items:center}
+.dec h4 .n{width:22px;height:22px;border-radius:7px;background:var(--blue-soft);color:var(--blue);display:grid;place-items:center;font-size:11px;flex-shrink:0}
+.dec p{font-size:12px;color:var(--text2)}
+.dec p b{color:var(--text)}
+
+/* 运行步骤 */
+.run-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.run-card{padding:22px}
+.run-card h3{font-size:15px;font-weight:600;margin-bottom:12px;display:flex;align-items:center;gap:9px}
+.run-card .chip{font-size:10px;padding:3px 9px;border-radius:20px;background:var(--blue-soft);color:var(--blue)}
+.run-card pre{background:rgba(47,51,58,.04);border:1px solid var(--line);border-radius:9px;padding:12px;font-size:11px;line-height:1.7;overflow-x:auto;color:var(--text2);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.run-card p{font-size:12px;color:var(--text2);margin-top:10px}
+
+.note{padding:16px 20px;border-radius:12px;background:rgba(208,138,27,.08);border:1px solid rgba(208,138,27,.2);font-size:12px;color:var(--text2);margin-top:16px}
+.note b{color:var(--amber)}
+.footer{padding:50px 0 20px;text-align:center;color:var(--text3);font-size:12px;border-top:1px solid var(--line);margin-top:60px}
+
+#toTop{position:fixed;right:26px;bottom:26px;width:44px;height:44px;border-radius:50%;background:var(--panel-strong);backdrop-filter:blur(10px);border:1px solid var(--line-strong);box-shadow:var(--shadow);color:var(--blue);font-size:18px;cursor:pointer;opacity:0;pointer-events:none;transition:.3s;z-index:60}
+#toTop.show{opacity:1;pointer-events:auto}
+
+@media(max-width:900px){
+  .sidebar{display:none}
+  .flow-body{grid-template-columns:1fr}
+  .four-flow{border-left:none;border-top:1px solid var(--line);padding-left:0;padding-top:18px}
+  .hero h1{font-size:34px}
+  .sec-head h2{font-size:25px}
+}
+@media(prefers-reduced-motion:reduce){
+  *{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+  .reveal{opacity:1!important;transform:none!important}
+}
+</style>
+</head>
+<body>
+<div class="bg-blob b1"></div><div class="bg-blob b2"></div><div class="bg-blob b3"></div><div class="bg-blob b4"></div>
+<div id="topProgress"></div>
+
+<div class="layout">
+<aside class="sidebar">
+  <div class="brand">
+    <div class="brand-logo">C</div>
+    <div><h1>CRM 可视化说明书</h1><p>结构 · 业务 · 需求 · 实现</p></div>
+  </div>
+  <div class="nav-label">导览</div>
+  <nav class="nav">
+    <a href="#hero" class="active"><span class="ni">◈</span>项目概览</a>
+    <a href="#requirements"><span class="ni">◎</span>需求满足矩阵</a>
+    <a href="#architecture"><span class="ni">▤</span>结构架构</a>
+    <a href="#structure"><span class="ni">▦</span>目录结构</a>
+    <a href="#data"><span class="ni">◍</span>数据架构</a>
+    <a href="#fourflow"><span class="ni">▶</span>核心业务动态流程</a>
+    <a href="#orderstate"><span class="ni">⇄</span>订单状态机</a>
+    <a href="#member"><span class="ni">◇</span>会员成长体系</a>
+    <a href="#domains"><span class="ni">▩</span>业务模块域</a>
+    <a href="#decisions"><span class="ni">✦</span>关键设计决策</a>
+    <a href="#running"><span class="ni">⚙</span>运行与部署</a>
+  </nav>
+  <div class="nav-label">关于</div>
+  <nav class="nav">
+    <a href="#summary"><span class="ni">✓</span>一句话总结</a>
+  </nav>
+</aside>
+
+<main class="main">
+
+  <!-- HERO -->
+  <section id="hero" class="hero">
+    <div class="reveal">
+      <span class="hero-badge"><span class="dot"></span>面向个人与小团队的全功能 CRM</span>
+      <h1>把一笔生意的<span class="g">合同 · 发票 · 钱 · 货</span><br>串成一条能对账的线</h1>
+      <p class="lead">这是一个 <b>Flask + SQLite</b> 单体应用，覆盖「合作组织 → 商机 → 合同 → 订单 → 收银 → 物流 → 财务」完整链路。它最核心的创新是 <b>四流合一</b>：每笔生意自动开一张结算单，把四条业务线挂在一起，随时看清账目是否齐全、是否可以结算。</p>
+      <div class="stats">
+        <div class="glass stat reveal"><div class="bar"></div><div class="num"><span class="cnt" data-to="12">0</span></div><div class="lbl">业务模块 / 蓝图</div></div>
+        <div class="glass stat reveal"><div class="bar"></div><div class="num"><span class="cnt" data-to="35">0</span></div><div class="lbl">数据模型</div></div>
+        <div class="glass stat reveal"><div class="bar"></div><div class="num"><span class="cnt" data-to="36">0</span></div><div class="lbl">数据库表</div></div>
+        <div class="glass stat reveal"><div class="bar"></div><div class="num"><span class="cnt" data-to="48">0</span></div><div class="lbl">自动化测试</div></div>
+        <div class="glass stat reveal"><div class="bar"></div><div class="num"><span class="cnt" data-to="4.3">0</span><span class="suf">万行</span></div><div class="lbl">代码规模</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 需求矩阵 -->
+  <section id="requirements">
+    <div class="sec-head reveal">
+      <span class="sec-tag">01 / REQUIREMENTS</span>
+      <h2>满足的需求：从痛点到能力</h2>
+      <p>下面每一张卡片，左边是小团队做业务时的真实痛点，右边是系统给出的解决方案。这是整个项目的价值所在。</p>
+    </div>
+    <div class="req-grid" id="reqGrid"></div>
+  </section>
+
+  <!-- 结构架构 -->
+  <section id="architecture">
+    <div class="sec-head reveal">
+      <span class="sec-tag">02 / ARCHITECTURE</span>
+      <h2>结构架构：系统是怎么分层的</h2>
+      <p>从你点击鼠标，到数据落进数据库，中间经过四层。<b>点击每一层可以展开</b>，看清里面具体装了什么。</p>
+    </div>
+    <div class="arch-wrap" id="archWrap"></div>
+  </section>
+
+  <!-- 目录结构 -->
+  <section id="structure">
+    <div class="sec-head reveal">
+      <span class="sec-tag">03 / STRUCTURE</span>
+      <h2>目录结构：每个文件是干什么的</h2>
+      <p>点击文件夹可以展开查看。运行时数据不在代码目录里，而在系统用户目录，升级软件不会丢数据。</p>
+    </div>
+    <div class="glass tree reveal">
+      <details open><summary><span class="arw">▶</span>📁 项目根目录 /Users/mac/Downloads/code_lib/6adeee18ce13b103836245a2</summary>
+        <div class="children">
+          <div class="file"><span class="fi">🐍</span><b>app.py</b><span class="fd">— 应用总装配：配置、建表迁移、注册模块、权限守卫、操作留痕</span></div>
+          <div class="file"><span class="fi">⚙</span><b>config.py</b><span class="fd">— 数据目录、数据库路径、密钥、端口、调试开关</span></div>
+          <div class="file"><span class="fi">📐</span><b>models.py</b><span class="fd">— 35 个数据模型 + 41 个枚举常量（约 2900 行）</span></div>
+          <div class="file"><span class="fi">🔧</span><b>migrate.py</b><span class="fd">— 老库升级脚本：补字段、修外键、迁数据，全部幂等</span></div>
+          <div class="file"><span class="fi">🤖</span><b>crm_mcp_server.py</b><span class="fd">— MCP 服务，让 AI 助手查询/操作本系统数据</span></div>
+          <div class="file"><span class="fi">📄</span><b>README.md</b><span class="fd">— 快速参考；<b style="color:var(--blue)">项目结构与实现方案.md</b> / <b style="color:var(--blue)">项目可视化文档.html</b> — 说明文档</span></div>
+          <details><summary><span class="arw">▶</span>📁 blueprints/ — 业务模块（12 个）</summary>
+            <div class="children">
+              <div class="file"><span class="fi">🧩</span><b>common.py</b><span class="fd">— 公共地基：单号、库存、结算单、资金流、积分、金额、留痕（被所有模块调用）</span></div>
+              <div class="file"><span class="fi">📄</span><b>pages.py</b><span class="fd">— 页面路由，只负责渲染 HTML</span></div>
+              <div class="file"><span class="fi">🔐</span><b>auth.py</b><span class="fd">— 登录、用户管理、全站权限守卫</span></div>
+              <div class="file"><span class="fi">👥</span><b>customers.py</b><span class="fd">— 合作组织、联系人、账户、画像、跟进、专属价</span></div>
+              <div class="file"><span class="fi">📝</span><b>contracts.py / orders.py / members.py</b><span class="fd">— 合同 / 订单 / 会员</span></div>
+              <div class="file"><span class="fi">💰</span><b>funds.py / finance.py</b><span class="fd">— 资金结算与看板 / 财务成本</span></div>
+              <div class="file"><span class="fi">📦</span><b>products.py / operations.py / team.py / dashboard.py</b><span class="fd">— 产品库存 / 物流 / 团队薪酬 / 工作台与数据管理</span></div>
+            </div>
+          </details>
+          <details><summary><span class="arw">▶</span>📁 templates/ — 页面模板（24 个 HTML）</summary>
+            <div class="children"><div class="file"><span class="fi">🎨</span>base.html 为全站骨架；每个页面一个 HTML，末尾引入同名 JS</div></div>
+          </details>
+          <details><summary><span class="arw">▶</span>📁 static/ — 前端资源</summary>
+            <div class="children">
+              <div class="file"><span class="fi">📜</span><b>js/app.js</b><span class="fd">— 接口封装、提示、弹窗、提醒中心</span></div>
+              <div class="file"><span class="fi">🔀</span><b>js/spa-router.js</b><span class="fd">— 单页路由，无刷新切页</span></div>
+              <div class="file"><span class="fi">🔍</span><b>js/entity-picker.js</b><span class="fd">— 带搜索的客户/商品/公司放大镜</span></div>
+              <div class="file"><span class="fi">💅</span><b>css/style.css</b><span class="fd">— 全局毛玻璃主题（约 6800 行）</span></div>
+            </div>
+          </details>
+          <details><summary><span class="arw">▶</span>📁 tests/ — 自动化测试（8 文件 / 48 用例）</summary>
+            <div class="children"><div class="file"><span class="fi">✅</span>联系人 / 主链路 / 四流 / 资金看板 / 合同 / 本公司 / 选择器 / 画像评级</div></div>
+          </details>
+          <details><summary><span class="arw">▶</span>📁 启动项目/ 与 packaging/ — 部署</summary>
+            <div class="children"><div class="file"><span class="fi">🖥</span>Windows / macOS 的启动、停止、安装、打包脚本；PyInstaller 配置与启动器</div></div>
+          </details>
+          <details><summary><span class="arw">▶</span>📁 运行时数据目录（在代码外，不会被升级删除）</summary>
+            <div class="children">
+              <div class="file"><span class="fi">🗄</span>macOS: <b>~/Library/Application Support/CRM/</b> ｜ Windows: <b>%APPDATA%\CRM\</b></div>
+              <div class="file"><span class="fi">📦</span>crm.db（数据库）· secret_key（密钥）· uploads/（附件）· *.log（日志）</div>
+            </div>
+          </details>
+        </div>
+      </details>
+    </div>
+  </section>
+
+  <!-- 数据架构 -->
+  <section id="data">
+    <div class="sec-head reveal">
+      <span class="sec-tag">04 / DATA MODEL</span>
+      <h2>数据架构：35 个模型如何组织</h2>
+      <p>一切以 <b>合作组织（客户公司）</b>为中心。公司下面挂联系人、账户、会员卡、合同、订单；而结算单是四流合一的枢纽。把鼠标移到节点上可以看到高亮。</p>
+    </div>
+    <div class="glass er-wrap reveal">
+      <svg class="er-svg" viewBox="0 0 680 460" role="img" xmlns="http://www.w3.org/2000/svg">
+        <title>核心数据关系图</title>
+        <desc>合作组织为中心，连接联系人、账户、会员、合同、订单，订单汇入结算单，结算单再连接四条流。</desc>
+        <g class="er-node"><rect class="erbox" x="270" y="24" width="140" height="50" rx="12" fill="#E6F1FB" stroke="#0A84FF" stroke-width="1.2"/><text x="340" y="45" text-anchor="middle" font-size="13" font-weight="600" fill="#0C447C">合作组织</text><text x="340" y="61" text-anchor="middle" font-size="10" fill="#185FA5">Customer 主角</text></g>
+        <path d="M300 74 L110 118" fill="none" stroke="#B4B2A9" stroke-width="1.2"/>
+        <path d="M340 74 L340 118" fill="none" stroke="#B4B2A9" stroke-width="1.2"/>
+        <path d="M380 74 L570 118" fill="none" stroke="#B4B2A9" stroke-width="1.2"/>
+        <g class="er-node"><rect class="erbox" x="42" y="118" width="130" height="46" rx="11" fill="#F1EFE8" stroke="#888780" stroke-width="1"/><text x="107" y="137" text-anchor="middle" font-size="12" font-weight="500" fill="#2C2C2A">联系人</text><text x="107" y="152" text-anchor="middle" font-size="10" fill="#5F5E5A">Contact · 1:N</text></g>
+        <g class="er-node"><rect class="erbox" x="272" y="118" width="136" height="46" rx="11" fill="#F1EFE8" stroke="#888780" stroke-width="1"/><text x="340" y="137" text-anchor="middle" font-size="12" font-weight="500" fill="#2C2C2A">往来账户</text><text x="340" y="152" text-anchor="middle" font-size="10" fill="#5F5E5A">Account · 1:N</text></g>
+        <g class="er-node"><rect class="erbox" x="506" y="118" width="132" height="46" rx="11" fill="#F1EFE8" stroke="#888780" stroke-width="1"/><text x="572" y="137" text-anchor="middle" font-size="12" font-weight="500" fill="#2C2C2A">会员卡 / 画像</text><text x="572" y="152" text-anchor="middle" font-size="10" fill="#5F5E5A">Member · 1:1</text></g>
+        <path d="M175 164 L230 210" fill="none" stroke="#B4B2A9" stroke-width="1.2"/>
+        <path d="M340 164 L340 210" fill="none" stroke="#B4B2A9" stroke-width="1.2"/>
+        <g class="er-node"><rect class="erbox" x="150" y="210" width="130" height="46" rx="11" fill="#EEEDFE" stroke="#7F77DD" stroke-width="1"/><text x="215" y="229" text-anchor="middle" font-size="12" font-weight="500" fill="#3C3489">合同</text><text x="215" y="244" text-anchor="middle" font-size="10" fill="#534AB7">Contract</text></g>
+        <g class="er-node"><rect class="erbox" x="278" y="210" width="124" height="46" rx="11" fill="#EEEDFE" stroke="#7F77DD" stroke-width="1"/><text x="340" y="229" text-anchor="middle" font-size="12" font-weight="500" fill="#3C3489">订单</text><text x="340" y="244" text-anchor="middle" font-size="10" fill="#534AB7">Order</text></g>
+        <path d="M215 256 L300 300" fill="none" stroke="#B4B2A9" stroke-width="1.2"/>
+        <path d="M340 256 L340 300" fill="none" stroke="#B4B2A9" stroke-width="1.2"/>
+        <g class="er-node"><rect class="erbox" x="190" y="300" width="300" height="54" rx="13" fill="#E1F5EE" stroke="#1D9E75" stroke-width="1.6"/><text x="340" y="321" text-anchor="middle" font-size="13" font-weight="600" fill="#085041">结算单 · 四流合一中枢</text><text x="340" y="339" text-anchor="middle" font-size="10" fill="#0F6E56">BusinessCase · 自动建单，状态自动刷新</text></g>
+        <path d="M235 354 L100 400" fill="none" stroke="#B4B2A9" stroke-width="1.2"/>
+        <path d="M305 354 L260 400" fill="none" stroke="#B4B2A9" stroke-width="1.2"/>
+        <path d="M375 354 L420 400" fill="none" stroke="#B4B2A9" stroke-width="1.2"/>
+        <path d="M445 354 L580 400" fill="none" stroke="#B4B2A9" stroke-width="1.2"/>
+        <g class="er-node"><rect class="erbox" x="40" y="400" width="118" height="42" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="1"/><text x="99" y="426" text-anchor="middle" font-size="12" fill="#0C447C">合同流</text></g>
+        <g class="er-node"><rect class="erbox" x="200" y="400" width="118" height="42" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="1"/><text x="259" y="426" text-anchor="middle" font-size="12" fill="#0C447C">发票流</text></g>
+        <g class="er-node"><rect class="erbox" x="360" y="400" width="118" height="42" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="1"/><text x="419" y="426" text-anchor="middle" font-size="12" fill="#0C447C">资金流</text></g>
+        <g class="er-node"><rect class="erbox" x="522" y="400" width="118" height="42" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="1"/><text x="581" y="426" text-anchor="middle" font-size="12" fill="#0C447C">货物流</text></g>
+      </svg>
+    </div>
+    <div class="note reveal"><b>说明：</b>代码里的 <code>partner_org_id</code>（合作组织）就是客户 ID，是历史命名遗留，和 <code>customer_id</code> 是一回事。项目经历过「把合作组织合并进客户」的重构，模型里保留了旧字段别名做兼容。</div>
+  </section>
+
+  <!-- 动态四流流程 -->
+  <section id="fourflow">
+    <div class="sec-head reveal">
+      <span class="sec-tag">05 / LIVE FLOW</span>
+      <h2>核心业务流程：四流合一动态演示</h2>
+      <p>这是一个可播放的流程：点击 <b>自动播放</b> 看一笔生意从建档到结算的全过程，或用上一步/下一步手动控制。右侧四流指示灯会随步骤点亮。</p>
+    </div>
+    <div class="glass player reveal">
+      <div class="player-head">
+        <h3>一笔生意的完整旅程 · 7 步</h3>
+        <div class="ctrl">
+          <div class="speed">速度
+            <button class="btn spd" data-speed="1600">慢</button>
+            <button class="btn spd on" data-speed="1000">中</button>
+            <button class="btn spd" data-speed="550">快</button>
+          </div>
+          <button class="btn" id="prevBtn">← 上一步</button>
+          <button class="btn btn-primary" id="playBtn">▶ 自动播放</button>
+          <button class="btn" id="nextBtn">下一步 →</button>
+        </div>
+      </div>
+      <div class="flow-track" id="flowTrack"></div>
+      <div class="progress-bar"><div class="fill" id="flowProgress"></div></div>
+      <div class="flow-body">
+        <div class="flow-detail">
+          <h4><span id="fStepNum">步骤 1</span><span class="pill" id="fPill">建档</span></h4>
+          <div class="desc" id="fDesc"></div>
+          <div class="codebox" id="fCode"></div>
+          <div class="auto"><span id="fAuto"></span></div>
+        </div>
+        <div class="four-flow">
+          <h4>四流完成状态</h4>
+          <div class="ff-item" data-flow="contract"><div class="ff-led"></div><div class="ff-name">合同流</div><div class="ff-state">未完成</div></div>
+          <div class="ff-item" data-flow="invoice"><div class="ff-led"></div><div class="ff-name">发票流</div><div class="ff-state">未完成</div></div>
+          <div class="ff-item" data-flow="fund"><div class="ff-led"></div><div class="ff-name">资金流</div><div class="ff-state">未完成</div></div>
+          <div class="ff-item" data-flow="goods"><div class="ff-led"></div><div class="ff-name">货物流</div><div class="ff-state">未完成</div></div>
+          <div class="case-status">结算单状态：<b id="caseStatus">草稿</b></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 订单状态机 -->
+  <section id="orderstate">
+    <div class="sec-head reveal">
+      <span class="sec-tag">06 / STATE MACHINE</span>
+      <h2>订单状态机：每前进一步，自动做哪些事</h2>
+      <p>订单只能单向前进。点击「推进订单」按钮，看看每一步系统替你做了什么——这些自动化正是减少手工差错的关键。</p>
+    </div>
+    <div class="glass statemachine reveal">
+      <div class="sm-track" id="smTrack"></div>
+      <div style="text-align:center;margin-bottom:18px">
+        <button class="btn btn-primary" id="smNext">推进订单 →</button>
+        <button class="btn" id="smReset" style="margin-left:8px">重置</button>
+      </div>
+      <div class="sm-effect" id="smEffect"></div>
+      <div class="note"><b>防重复设计：</b>状态推进用「带条件的更新」抢占，两个请求同时点发货，只有一个能成功，不会重复扣库存、重复建运单。发货扣库存也用「库存 ≥ 数量才扣」的条件更新，绝不出现负库存。</div>
+    </div>
+  </section>
+
+  <!-- 会员演示 -->
+  <section id="member">
+    <div class="sec-head reveal">
+      <span class="sec-tag">07 / MEMBERSHIP</span>
+      <h2>会员成长体系：采购额决定等级</h2>
+      <p>拖动滑块改变「近 12 个月采购额」，看看会员等级和权益怎么变化。等级按滚动窗口计算——一年不采购会掉级，充值的预付款不计入等级。</p>
+    </div>
+    <div class="glass member-demo reveal">
+      <div class="md-top">
+        <div class="md-slider">
+          <label>近 12 个月采购额 <b id="mdAmount">¥0</b></label>
+          <input type="range" id="mdRange" min="0" max="200" value="0" step="1">
+          <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--text3);margin-top:6px"><span>¥0</span><span>¥100万</span><span>¥200万</span></div>
+        </div>
+        <div class="md-level-card" id="mdCard">
+          <div class="lv-icon" id="mdIcon">🎫</div>
+          <div class="lv-name" id="mdName">普通会员</div>
+          <div class="lv-disc" id="mdDisc">原价 · 1.0× 积分</div>
+        </div>
+      </div>
+      <div class="md-levels" id="mdLevels"></div>
+      <div class="note"><b>积分闭环：</b>1 元 = 1 积分 × 等级倍率，订单完成发放；100 积分 = 1 元，收银台最多抵单笔 30%。充值按档位赠送（满 1000 赠 3%、满 2 万赠 12% 等），但预付款不影响等级。</div>
+    </div>
+  </section>
+
+  <!-- 业务模块域 -->
+  <section id="domains">
+    <div class="sec-head reveal">
+      <span class="sec-tag">08 / DOMAINS</span>
+      <h2>业务架构：九大功能域</h2>
+      <p>系统按业务域组织功能。点击任一卡片展开，查看这个域包含哪些具体能力和对应模块。</p>
+    </div>
+    <div class="domain-grid" id="domainGrid"></div>
+  </section>
+
+  <!-- 设计决策 -->
+  <section id="decisions">
+    <div class="sec-head reveal">
+      <span class="sec-tag">09 / DECISIONS</span>
+      <h2>关键设计决策：为什么这么做</h2>
+      <p>这些决定决定了系统的可靠性与可维护性。每条都写明「做了什么」和「为什么」。</p>
+    </div>
+    <div class="dec-grid" id="decGrid"></div>
+  </section>
+
+  <!-- 运行部署 -->
+  <section id="running">
+    <div class="sec-head reveal">
+      <span class="sec-tag">10 / RUN & DEPLOY</span>
+      <h2>运行、部署与测试</h2>
+      <p>既能用命令直接跑，也能双击脚本给非技术人员用，还能打包成桌面 App。</p>
+    </div>
+    <div class="run-grid">
+      <div class="glass run-card reveal">
+        <h3>🚀 直接运行 <span class="chip">开发</span></h3>
+        <pre>pip install -r requirements.txt
+python3 app.py
+# 打开 http://127.0.0.1:5001</pre>
+        <p>自定义：<code style="color:var(--purple)">PORT=5002 FLASK_DEBUG=0 python3 app.py</code>。首次启动自动创建管理员 <b>admin / admin123</b>，登录后请立即改密码。</p>
+      </div>
+      <div class="glass run-card reveal">
+        <h3>🖥 一键脚本 <span class="chip">非技术人员</span></h3>
+        <pre>启动项目/
+  Windows-启动.bat / 停止 / 打包
+  macOS-启动.command / 安装
+  macOS-卸载 / 停止 / 打包</pre>
+        <p>自动建虚拟环境、装依赖、后台启动、开浏览器。macOS 双击 <b>CRM.app</b> 即可启动。</p>
+      </div>
+      <div class="glass run-card reveal">
+        <h3>📦 打包桌面 App <span class="chip">交付</span></h3>
+        <pre>packaging/
+  crm.spec        macOS / 通用
+  crm-windows.spec Windows
+  launcher.py     启动器</pre>
+        <p>用 PyInstaller 把解释器 + 代码 + 模板 + 静态文件打进一个包。端口占用自动顺延，已有实例直接开浏览器。</p>
+      </div>
+      <div class="glass run-card reveal">
+        <h3>✅ 测试 <span class="chip">质量</span></h3>
+        <pre>pip install -r requirements-dev.txt
+python -m pytest tests/ -v</pre>
+        <p>测试在导入应用前把数据库指向临时库 <code style="color:var(--purple)">/tmp/crm_pytest.db</code>，绝不碰真实数据。48 个用例覆盖全部核心链路。</p>
+      </div>
+      <div class="glass run-card reveal">
+        <h3>🤖 AI 接入 <span class="chip">MCP</span></h3>
+        <pre>crm_mcp_server.py
+  .trae/mcp.json 配置接入</pre>
+        <p>零第三方依赖的 MCP 服务，让 AI 助手查客户、查订单、推进订单、登记收款、查低库存。它调用系统 HTTP 接口，同样受权限控制。</p>
+      </div>
+      <div class="glass run-card reveal">
+        <h3>🌱 演示数据 <span class="chip">体验</span></h3>
+        <pre>seed_demo_data.py
+seed_profile_grades.py
+fix_demo_contacts.py</pre>
+        <p>走真实 HTTP 接口造 5 条完整四流数据，可重复执行，执行前自动备份数据库。画像植入 A–F 等级梯度。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 一句话总结 -->
+  <section id="summary">
+    <div class="glass summary-card reveal">
+      <div class="q">“</div>
+      <p>这套系统的核心可以浓缩成一句话：<b>以客户公司为中心，用结算单把一笔生意的合同、发票、钱、货串成一条能对账的线，并让所有操作自动联动、有据可查。</b>看懂第 4 章的数据关系图和第 5 章的动态流程，就看懂了整个项目。</p>
+    </div>
+  </section>
+
+  <div class="footer">CRM 客户关系管理系统 · 可视化项目说明书 ｜ 基于实际代码逐行梳理生成 ｜ 2026-12-13</div>
+</main>
+</div>
+
+<button id="toTop" title="回到顶部">↑</button>
+
+<script>
+/* ---------- 数据 ---------- */
+const reqs=[
+  {ic:'👥',c:'blue',t:'客户资源分散',p:'痛点：客户信息散在微信与 Excel',s:'统一<b>合作组织档案</b>，联系人、账户、会员、合同、订单全挂在一页',m:['客户','联系人','画像']},
+  {ic:'📈',c:'purple',t:'销售过程不可见',p:'痛点：不知道商机走到哪一步',s:'<b>商机漏斗</b>按阶段统计客户与预计金额，跟进待办 + 提醒中心',m:['漏斗','跟进','提醒']},
+  {ic:'📝',c:'teal',t:'合同管理混乱',p:'痛点：合同找不到、回款对不上',s:'模板化合同 + Word 导出 + 附件 + 到期提醒 + <b>一键生成订单</b>',m:['合同','订单']},
+  {ic:'📦',c:'amber',t:'履约与库存脱节',p:'痛点：发货不扣库存、货到哪不知道',s:'订单状态机 + 发货自动扣库存 + <b>物流轨迹</b> + 防超卖',m:['订单','物流','产品']},
+  {ic:'💵',c:'coral',t:'收款对账困难',p:'痛点：收了多少、欠多少记不清',s:'分次收款、应收/已收/未收实时计算、逾期识别、客户对账单',m:['订单','收银台','财务']},
+  {ic:'🔗',c:'blue',t:'四流不一致',p:'痛点：合同/票/钱/货各记各的账',s:'<b>结算单</b>串起四流，随时判断能否结算，关闭前自动体检',m:['资金结算','四流']},
+  {ic:'📊',c:'purple',t:'资金去向不清',p:'痛点：钱在哪个卡、和谁往来',s:'资金账户 + 资金流水 + <b>资金看板</b>（月/季/年 + 组织穿透）',m:['资金','看板']},
+  {ic:'🧮',c:'teal',t:'利润算不清',p:'痛点：营收、成本、工资混在一起',s:'营收/回款/费用/工资自动汇总 → <b>利润与利润率</b>，含预算超支提醒',m:['财务','团队']},
+  {ic:'🎁',c:'pink',t:'客户忠诚度弱',p:'痛点：没有会员成长与复购激励',s:'5 级会员 + 充值赠送 + 积分抵现 + <b>RFM 分层</b>营销建议',m:['会员','收银台']},
+  {ic:'👔',c:'amber',t:'团队协作与提成',p:'痛点：业绩、工资靠人工算',s:'员工档案 + 业绩看板 + 工资单 + 折扣审批留痕',m:['团队','审批']},
+  {ic:'🔐',c:'blue',t:'数据安全与追溯',p:'痛点：权限混乱、改动无记录',s:'四种角色 RBAC + <b>全站写操作留痕</b> + 备份/导入导出',m:['权限','日志','数据']},
+  {ic:'📱',c:'purple',t:'老板看不清全局',p:'痛点：没有一屏经营驾驶舱',s:'工作台 KPI + 趋势图 + 风险条 + 待办一屏处理',m:['工作台','提醒']},
+];
+
+const layers=[
+  {n:'01',c:'linear-gradient(135deg,#0A84FF,#5aa8ff)',t:'展示层 · 用户看到的界面',p:'HTML 页面骨架 + 原生 JS 交互 + 毛玻璃 CSS',d:'没有构建步骤，改完刷新即生效。base.html 是全站骨架；每个页面一个同名 HTML + JS；全局工具集中在 app.js；spa-router.js 实现无刷新切页；entity-picker.js 是带搜索的通用选择器。',li:['templates/base.html — 侧边栏 / 顶栏 / 弹窗 / 提醒中心','templates/*.html — 24 个业务页面','static/js/app.js — 接口封装 / Toast / 弹窗','static/js/spa-router.js — 单页路由','static/css/style.css — 毛玻璃主题（系统字体，不动字体）']},
+  {n:'02',c:'linear-gradient(135deg,#7F77DD,#a49df0)',t:'应用层 · 12 个业务模块',p:'Flask 蓝图 + 登录权限守卫 + 操作留痕',d:'app.py 的 create_app 创建应用并注册 12 个蓝图。auth.py 的全站守卫先确认「你是谁、有没有权限」。common.py 是被所有模块调用的公共地基，提供单号、库存、结算单同步、金额统计等能力。',li:['auth.py — 登录 / RBAC / 用户管理','customers / contracts / orders / members','funds / finance / products / operations','team / dashboard / pages','common.py — 公共地基（被所有模块调用）']},
+  {n:'03',c:'linear-gradient(135deg,#1D9E75,#57c5a0)',t:'领域层 · 35 个数据模型',p:'SQLAlchemy 模型 + 41 个枚举常量',d:'models.py 定义了所有数据的「图纸」。41 组枚举常量让前端下拉框与后端校验共用同一份定义，改一处全站生效。Money 类型保证金额精度，now_cn() 统一北京时间。',li:['Customer / Contact / Account / Member','Order / Payment / Contract / BusinessCase','FundFlow / Invoice / GoodsFlow / Shipment','Product / StockMovement / Expense / Employee','CustomerProfile（A–F 评级）/ User / OperationLog']},
+  {n:'04',c:'linear-gradient(135deg,#D08A1B,#e6ad52)',t:'数据层 · SQLite 数据库',p:'crm.db 单文件 + 幂等迁移 + 用户目录',d:'整个数据库就是一个 crm.db 文件，免运维。数据放在系统用户目录（App 外面），升级软件不丢数据。启动时 migrate.py 执行幂等迁移，给老库补字段、修外键，单步失败只告警不阻塞。',li:['crm.db — 36 张表','secret_key — 会话密钥','uploads/ — 合同附件','migrate.py — 自动迁移 / 金额规范化 / 北京时间平移']},
+];
+
+const flowSteps=[
+  {t:'合作组织建档',s:'Customer',pill:'建档',desc:'先建立客户公司档案。公司下面可以挂多个联系人（区分业务/财务/负责人/技术角色）、多个往来账户、一张会员卡和八项人物画像指标。',code:'<span class="k">Customer</span>  →  Contact（1:N）\n          →  Account（1:N）\n          →  Member / CustomerProfile（1:1）',auto:'所有业务都以这家公司为中心展开，查一家公司即可看全往来。',flows:[]},
+  {t:'签订合同',s:'Contract',pill:'合同流 ✓',desc:'按「订购合同」模板签约，甲乙双方抬头、税号、开户行、产品明细、九条条款一应俱全，支持 Word 导出与附件上传。合同生成订单时会自动建好结算单并挂上合同。',code:'<span class="k">Contract</span> → 生成订单\n<span class="k">_ensure_case_for_order</span>() → 建结算单 + 挂合同',auto:'合同流一开始就补齐，合同状态转为「执行中」。',flows:['contract']},
+  {t:'创建订单',s:'Order',pill:'自动建单',desc:'订单一落地，系统就自动开一张结算单（BusinessCase）作为后续所有单据的挂靠点。订单明细会冗余产品快照，防止历史数据漂移。',code:'<span class="k">Order</span> → OrderItem（产品快照）\n<span class="k">_ensure_case_for_order</span>() → BusinessCase',auto:'结算单按订单号查重，点 5 次也只会有 1 张，绝不重复。',flows:[]},
+  {t:'登记收款',s:'Payment → FundFlow',pill:'资金流 ✓',desc:'订单可分多次收款（定金 + 尾款）。每次登记收款，系统自动生成一条对公资金流水挂到结算单；退款则生成一条出账流水。',code:'<span class="k">Payment</span> → <span class="k">_sync_order_fund_flow</span>()\n→ FundFlow（标记 PAYMENT#id / REFUND#id 去重）',auto:'「订单收了多少钱」与「资金结算里的流水」是同一笔，不再两张皮。',flows:['fund']},
+  {t:'开具发票',s:'Invoice',pill:'发票流 ✓',desc:'补录发票信息（专票/普票/电子票），记录开票金额。发票支持红冲，红冲后不再计入完成状态。开票/红冲都会触发结算单状态重算。',code:'<span class="k">Invoice</span> → case_id 挂结算单\n<span class="k">_refresh_case</span>() → 重算四流状态',auto:'有发票且开票金额 > 0，发票流才算齐。',flows:['invoice']},
+  {t:'发货出库',s:'Shipment + GoodsFlow',pill:'货物流',desc:'推进到「已发货」时，系统自动生成运单和揽收轨迹，逐项扣减库存，并写一条货物流挂到结算单。库存用「库存 ≥ 数量才扣」防超卖。',code:'<span class="k">Shipment</span> + 轨迹\n<span class="k">GoodsFlow</span>（出库）→ 扣库存\n<span class="k">_sync_shipment_case</span>()',auto:'一次发货自动完成：建运单 + 扣库存 + 写货物流，不用手工记三遍。',flows:[]},
+  {t:'签收结算',s:'四流齐全',pill:'可结算',desc:'客户签收后写入签收记录，货物流补齐。此刻合同、发票、资金、货物四流全部齐全，结算单自动变为「对账中」，可以走结算关闭。',code:'四流齐全 → <span class="v">reconciling（对账中）</span>\n关闭前体检：金额是否超限 / 签收数是否 > 出库数 / 垫付是否结清',auto:'四流不齐不允许关闭，这道关卡保证「账实相符」。',flows:['goods']},
+];
+
+const smStates=[
+  {n:'待确认',en:'pending',eff:['订单落地','自动建结算单','锁定产品与价格快照']},
+  {n:'已确认',en:'confirmed',eff:['合同流补齐','订单金额锁定','历史单幂等补结算单']},
+  {n:'已发货',en:'shipped',eff:['自动生成运单与轨迹','逐项扣减库存','写货物流挂结算单','库存不足则拒绝发货']},
+  {n:'已完成',en:'completed',eff:['发放会员积分','重算会员等级','自动生成销售合同','回填结算单合同流']},
+];
+
+const memberLevels=[
+  {min:0,name:'普通会员',icon:'🎫',disc:'原价 · 1.0× 积分',color:'#888780'},
+  {min:5, name:'银卡会员',icon:'🥈',disc:'9.8 折 · 1.2× · 1% 返点',color:'#5F5E5A'},
+  {min:15,name:'金卡会员',icon:'🥇',disc:'9.5 折 · 1.5× · 2% 返点',color:'#D08A1B'},
+  {min:50,name:'铂金会员',icon:'💎',disc:'9.2 折 · 2.0× · 3% 返点',color:'#0A84FF'},
+  {min:150,name:'战略伙伴',icon:'👑',disc:'8.8 折 · 3.0× · 5% 返点',color:'#7F77DD'},
+];
+
+const domains=[
+  {n:'1',c:'#0A84FF',t:'客户与组织',d:'以合作组织为中心管理所有往来。',tags:['客户档案','联系人（首要互斥）','往来账户','客户专属价','客户关系网','客户经理绑定']},
+  {n:'2',c:'#7F77DD',t:'商机与跟进',d:'把潜在客户推进成正式订单。',tags:['销售阶段漏斗','预计金额','跟进待办','互动记录','职业履历','提醒中心']},
+  {n:'3',c:'#1D9E75',t:'合同管理',d:'模板化合同，一键生成订单。',tags:['九条条款模板','Word 导出','附件上传','到期提醒','回款进度','一键生成订单']},
+  {n:'4',c:'#D08A1B',t:'订单与收银',d:'订单全生命周期与快速收银。',tags:['订单状态机','分次收款','退款退货','应收逾期','收银台点单','会员余额支付']},
+  {n:'5',c:'#D8613C',t:'四流结算',d:'项目的核心创新，账实相符的保障。',tags:['结算单 BusinessCase','资金流水','发票（红冲）','货物流','个人垫付','四流完成状态']},
+  {n:'6',c:'#C9567F',t:'会员体系',d:'B2B 采购成长与复购激励。',tags:['5 级会员','滚动12月定级','充值赠送','积分抵现','RFM 分层','经营看板']},
+  {n:'7',c:'#0A84FF',t:'产品与物流',d:'库存准确、货物可追踪。',tags:['产品与库存','出入库流水','批次入库','防超卖','销售排行','运单轨迹']},
+  {n:'8',c:'#7F77DD',t:'财务与团队',d:'算清利润，管好团队。',tags:['营收/回款/成本','利润与利润率','费用与预算','员工工资单','折扣审批','业绩看板']},
+  {n:'9',c:'#1D9E75',t:'系统与数据',d:'安全、可迁移、可扩展。',tags:['登录与 RBAC','操作留痕','备份/导入/导出','自动迁移','MCP 服务','毛玻璃 UI']},
+];
+
+const decisions=[
+  {t:'单体应用 + SQLite',d:'小团队用，部署简单、免运维，<b>一个文件就是整个数据库</b>。'},
+  {t:'数据放在代码目录外',d:'放在系统用户目录，<b>升级 / 重装软件不丢数据</b>。'},
+  {t:'四流合一用结算单做中枢',d:'让合同 / 发票 / 资金 / 货物四本账对得上，随时能判断<b>能否结算</b>。'},
+  {t:'一切以合作组织为中心',d:'联系人、账户、会员、合同、订单都挂公司下，<b>查一家公司一目了然</b>。'},
+  {t:'自动联动 + 幂等',d:'一次操作多处更新；重复操作<b>不会产生脏数据</b>（查重标记 + 单号冲突重试）。'},
+  {t:'库存条件更新防超卖',d:'只有当库存 ≥ 数量才扣，<b>并发下也不会出现负库存</b>。'},
+  {t:'金额 Money 类型',d:'按「分」精度四舍五入，<b>避免对账差一分钱</b>。'},
+  {t:'全站北京时间',d:'统计口径统一，<b>不随电脑时区变化</b>；老数据自动 +8 小时平移一次。'},
+  {t:'原生 JS 无构建',d:'免 npm、免编译，<b>改完刷新即生效</b>。'},
+  {t:'毛玻璃 UI 且不动字体',d:'统一视觉质感，<b>字体用系统栈保证清晰</b>。'},
+  {t:'迁移幂等 + 失败不阻塞',d:'老库升级安全，<b>升级出问题也不影响系统启动</b>。'},
+  {t:'所有写操作自动留痕',d:'出问题能追溯<b>谁在什么时候改了什么</b>，敏感字段脱敏。'},
+];
+
+/* ---------- 渲染 ---------- */
+const $=s=>document.querySelector(s);
+const colorVar={'blue':'var(--blue)','purple':'var(--purple)','teal':'var(--teal)','amber':'var(--amber)','coral':'var(--coral)','pink':'var(--pink)'};
+const colorSoft={'blue':'var(--blue-soft)','purple':'rgba(127,119,221,.10)','teal':'rgba(29,158,117,.10)','amber':'rgba(208,138,27,.10)','coral':'rgba(216,97,60,.10)','pink':'rgba(201,86,127,.10)'};
+
+$('#reqGrid').innerHTML=reqs.map(r=>`<div class="glass req-card reveal">
+  <div class="top"><div class="ic" style="background:${colorSoft[r.c]}">${r.ic}</div><h3>${r.t}</h3></div>
+  <div class="pain">${r.p}</div><div class="solve">${r.s}</div>
+  <div class="mods">${r.m.map(x=>`<span>${x}</span>`).join('')}</div></div>`).join('');
+
+$('#archWrap').innerHTML=layers.map((l,i)=>`<div>
+  <div class="glass layer reveal" data-layer="${i}"><div class="ln" style="background:${l.c}">${l.n}</div>
+    <div class="lt"><h3>${l.t}</h3><p>${l.p}</p></div><div class="chev">›</div></div>
+  <div class="layer-detail" id="ld-${i}"><div class="layer-detail-inner glass"><div>${l.d}</div><ul>${l.li.map(x=>`<li>${x}</li>`).join('')}</ul></div></div>
+</div>`).join('');
+
+$('#flowTrack').innerHTML=flowSteps.map((s,i)=>`<div class="fstep" data-i="${i}"><div class="fnode">${i+1}</div><div class="ft">${s.t}</div><div class="fs">${s.s}</div></div>`).join('');
+
+$('#smTrack').innerHTML=smStates.map((s,i)=>`${i?`<span class="sm-arrow" data-a="${i}">→</span>`:''}<div class="sm-node" data-s="${i}">${s.n}<div class="sm-en">${s.en}</div></div>`).join('');
+
+$('#mdLevels').innerHTML=memberLevels.map((l,i)=>`<div class="md-lv" data-lv="${i}">${l.icon} ${l.name}<div class="th">≥ ¥${l.min}万</div></div>`).join('');
+
+$('#domainGrid').innerHTML=domains.map(d=>`<div class="glass domain-card reveal" data-dom="${d.n}">
+  <div class="dh"><div class="dnum" style="background:${d.c}">${d.n}</div><h3>${d.t}</h3><div class="dtog">+</div></div>
+  <div class="dbody"><p>${d.d}</p><div class="tags">${d.tags.map(t=>`<span>${t}</span>`).join('')}</div></div></div>`).join('');
+
+$('#decGrid').innerHTML=decisions.map((d,i)=>`<div class="glass dec reveal"><h4><span class="n">${i+1}</span>${d.t}</h4><p>${d.d}</p></div>`).join('');
+
+/* ---------- 交互 ---------- */
+// 分层展开
+document.querySelectorAll('.layer').forEach(l=>l.addEventListener('click',()=>{
+  const i=l.dataset.layer, det=$('#ld-'+i);
+  l.classList.toggle('open'); det.classList.toggle('show');
+}));
+// 模块域展开
+document.querySelectorAll('.domain-card').forEach(c=>c.addEventListener('click',()=>c.classList.toggle('open')));
+// ER 节点点击提示
+document.querySelectorAll('.er-node').forEach(n=>n.addEventListener('click',()=>{
+  n.style.opacity='.6'; setTimeout(()=>n.style.opacity='1',200);
+}));
+
+// 动态流程播放器
+let cur=0, playing=false, timer=null, speed=1000;
+const litFlows=new Set();
+function renderFlow(){
+  document.querySelectorAll('.fstep').forEach((el,i)=>{
+    el.classList.toggle('active',i===cur); el.classList.toggle('done',i<cur);
+  });
+  $('#flowProgress').style.width=(cur/(flowSteps.length-1)*100)+'%';
+  const s=flowSteps[cur];
+  $('#fStepNum').textContent='步骤 '+(cur+1)+' / '+flowSteps.length;
+  $('#fPill').textContent=s.pill; $('#fDesc').textContent=s.desc;
+  $('#fCode').innerHTML=s.code; $('#fAuto').textContent=s.auto;
+  litFlows.clear(); flowSteps.slice(0,cur+1).forEach(x=>x.flows.forEach(f=>litFlows.add(f)));
+  document.querySelectorAll('.ff-item').forEach(it=>{
+    const on=litFlows.has(it.dataset.flow);
+    it.classList.toggle('lit',on);
+    it.querySelector('.ff-state').textContent=on?'已完成':'未完成';
+  });
+  let status='草稿';
+  if(cur>=6) status='对账中（四流齐全）';
+  else if(litFlows.size>0) status='部分完成';
+  $('#caseStatus').textContent=status;
+  $('#prevBtn').disabled=cur===0;
+  $('#nextBtn').disabled=cur===flowSteps.length-1;
+}
+function stop(){playing=false;clearInterval(timer);$('#playBtn').textContent='▶ 自动播放';$('#playBtn').classList.add('btn-primary')}
+$('#nextBtn').onclick=()=>{if(cur<flowSteps.length-1){cur++;renderFlow();}else stop();};
+$('#prevBtn').onclick=()=>{stop();if(cur>0){cur--;renderFlow();}};
+$('#playBtn').onclick=()=>{
+  if(playing){stop();return;}
+  if(cur===flowSteps.length-1){cur=0;renderFlow();}
+  playing=true;$('#playBtn').textContent='❚❚ 暂停';$('#playBtn').classList.remove('btn-primary');
+  timer=setInterval(()=>{if(cur>=flowSteps.length-1){stop();return;}cur++;renderFlow();},speed);
+};
+document.querySelectorAll('.spd').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.spd').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');speed=+b.dataset.speed;
+  if(playing){clearInterval(timer);timer=setInterval(()=>{if(cur>=flowSteps.length-1){stop();return;}cur++;renderFlow();},speed);}
+});
+document.querySelectorAll('.fstep').forEach(el=>el.onclick=()=>{stop();cur=+el.dataset.i;renderFlow();});
+renderFlow();
+
+// 订单状态机
+let smCur=0;
+function renderSM(){
+  document.querySelectorAll('.sm-node').forEach((n,i)=>{
+    n.classList.toggle('active',i===smCur);n.classList.toggle('passed',i<smCur);
+  });
+  document.querySelectorAll('.sm-arrow').forEach(a=>a.classList.toggle('lit',+a.dataset.a<=smCur));
+  const eff=smStates[smCur].eff;
+  $('#smEffect').innerHTML=`<h4>${smStates[smCur].n} · 自动发生的事</h4><ul>${eff.map((e,i)=>`<li style="animation-delay:${i*.08}s">${e}</li>`).join('')}</ul>`;
+  $('#smNext').disabled=smCur===smStates.length-1;
+}
+$('#smNext').onclick=()=>{if(smCur<smStates.length-1){smCur++;renderSM();}};
+$('#smReset').onclick=()=>{smCur=0;renderSM();};
+renderSM();
+
+// 会员等级
+const fmt=v=>'¥'+(v*10000).toLocaleString('zh-CN');
+function renderMember(){
+  const v=+$('#mdRange').value;
+  $('#mdAmount').textContent=fmt(v);
+  let lv=0;memberLevels.forEach((l,i)=>{if(v>=l.min)lv=i;});
+  const l=memberLevels[lv];
+  $('#mdIcon').textContent=l.icon;$('#mdName').textContent=l.name;$('#mdDisc').textContent=l.disc;
+  $('#mdName').style.color=l.color;
+  $('#mdCard').style.borderColor=l.color;
+  document.querySelectorAll('.md-lv').forEach((el,i)=>el.classList.toggle('active',i===lv));
+}
+$('#mdRange').oninput=renderMember;renderMember();
+
+// 滚动进度条 + 目录高亮 + 回顶部
+const sections=[...document.querySelectorAll('section[id]')];
+const navLinks=[...document.querySelectorAll('.nav a')];
+function onScroll(){
+  const h=document.documentElement;
+  const p=h.scrollTop/(h.scrollHeight-h.clientHeight)*100;
+  $('#topProgress').style.width=p+'%';
+  $('#toTop').classList.toggle('show',h.scrollTop>500);
+  let curId='';
+  sections.forEach(s=>{if(s.getBoundingClientRect().top<=160)curId=s.id;});
+  navLinks.forEach(a=>a.classList.toggle('active',a.getAttribute('href')==='#'+curId));
+}
+window.addEventListener('scroll',onScroll,{passive:true});onScroll();
+$('#toTop').onclick=()=>window.scrollTo({top:0,behavior:'smooth'});
+
+// 进入视口动画 + 数字动画
+const io=new IntersectionObserver(es=>es.forEach(e=>{
+  if(e.isIntersecting){
+    e.target.classList.add('in');
+    e.target.querySelectorAll?.('.cnt').forEach(c=>{
+      if(c.dataset.done)return;c.dataset.done=1;
+      const to=+c.dataset.to,dec=c.dataset.to.includes('.');
+      let st=null;const dur=1100;
+      const step=ts=>{if(!st)st=ts;const p=Math.min((ts-st)/dur,1);
+        const val=to*(1-Math.pow(1-p,3));
+        c.textContent=dec?val.toFixed(1):Math.round(val);
+        if(p<1)requestAnimationFrame(step);};
+      requestAnimationFrame(step);
+    });
+    io.unobserve(e.target);
+  }
+}),{threshold:.12});
+document.querySelectorAll('.reveal').forEach(el=>io.observe(el));
+</script>
+</body>
+</html>
